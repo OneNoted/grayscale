@@ -6,7 +6,8 @@ prefix="${PREFIX:-$HOME/.local}"
 app="$prefix/lib/grayscale"
 
 install -Dm755 "$root/dist/grayscale" "$app/grayscale"
-install -Dm755 "$root/dist/lib/libwgpu_native.so" "$app/lib/libwgpu_native.so"
+rm -f "$app/lib/libwgpu_native.so"
+rmdir "$app/lib" 2>/dev/null || true
 install -Dm644 -t "$app/fonts" "$root"/dist/fonts/*
 mkdir -p "$prefix/bin"
 ln -sfn "$app/grayscale" "$prefix/bin/grayscale"

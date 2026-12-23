@@ -32,7 +32,7 @@ run = "blood --frozen test $(ls exposure/*_tests.blood tailscale/*_tests.blood f
 [tasks."test:window"]
 description = "Test the interface against the pretend daemon and the real text engine"
 depends = ["sync"]
-run = "env -u DISPLAY -u WAYLAND_DISPLAY LIBRARY_PATH=$PWD/app/vendor/lib LD_LIBRARY_PATH=$PWD/app/vendor/lib blood --frozen test app/native/*_tests.blood app/fixtures_tests.blood"
+run = "env -u DISPLAY -u WAYLAND_DISPLAY LIBRARY_PATH=$PWD/app/vendor/lib blood --frozen test app/native/*_tests.blood app/fixtures_tests.blood"
 
 [tasks.test]
 description = "Run every test"
@@ -41,10 +41,7 @@ depends = ["test:app", "test:client", "test:window"]
 [tasks.resources]
 hide = true
 depends = ["setup"]
-run = """
-install -Dm755 app/vendor/lib/libwgpu_native.so dist/lib/libwgpu_native.so
-install -Dm644 -t dist/fonts assets/fonts/*
-"""
+run = "install -Dm644 -t dist/fonts assets/fonts/*"
 
 [tasks.dev]
 description = "Build quickly without optimisation"

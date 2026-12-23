@@ -82,7 +82,15 @@ An old control inside a virtual list sets `listed: true`. The focus ring needs a
 
 ## Pinned dependencies
 
-Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `xml` package comes the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.
+Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `xml` package comes the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. Neither is committed.
+
+Blood draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native) on Linux. The usual build brings along OpenGL, two more shader languages and a 200 MB reservation of graphics memory ([anomalyco/blood#812](https://github.com/anomalyco/blood/issues/812)), so `graphics/build.sh` builds it with only Vulkan and one patched line. The Graphics library workflow runs that script and publishes the result as a release of its own. `scripts/setup.sh` downloads it and checks its SHA-256 digest, and it becomes part of the program. To move to a new version, change the tag and commit in `graphics/build.sh`, run the workflow with a new release name, then change the name and digests in `scripts/setup.sh`.
+
+## Speed
+
+Motion runs at the full rate of the display, and nothing is drawn when nothing moves. `State.pace` decides how often the app asks Tailscale for news: every two seconds while something live is on screen, every ten otherwise. Tailscale pushes most changes by itself.
+
+`mise run measure` opens the app on an invisible screen and prints its CPU and memory use. It needs `sway`. `HERTZ=240` tries a fast display, and `SECONDS_TO_SETTLE=20` waits until the pretend tailnet has played its opening. An Overview that uses more than 1 % of a core at 60 Hz has a problem.
 
 ## Releases
 

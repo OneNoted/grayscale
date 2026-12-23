@@ -5,6 +5,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 app=$(realpath "${APP:-$root/dist/grayscale}")
 faked=$(realpath "${FAKED:-$root/dist/faked}")
 seconds=${SECONDS_TO_WATCH:-10}
+settle=${SECONDS_TO_SETTLE:-5}
 size=${SIZE:-1100x720}
 hertz=${HERTZ:-60}
 [ $# -gt 0 ] || set -- overview settings
@@ -30,7 +31,7 @@ weigh() {
   done
   WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --screen "$screen" > "$room/app.log" 2>&1 &
   window=$!
-  sleep 5
+  sleep "$settle"
 
   if kill -0 "$window" 2>/dev/null; then
     snapshot "$window" > "$room/before"
