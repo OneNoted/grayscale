@@ -73,6 +73,11 @@ pub fn Places.short(p: Places, path: str) -> str {
     if p.home != "/" && path.starts_with("${p.home}/") { "~${path[p.home.len()..path.len()]}" } else { path.clone() }
 }
 
+pub fn plain_name(name: str) -> str {
+    let plain = exposure.without_hidden(name)
+    match plain.trim() { "" | "." | ".." => "A file without a name", _ => move plain }
+}
+
 pub fn file_name(path: str) -> str {
     let parts = path.split("/")
     parts[parts.len() - 1].clone()

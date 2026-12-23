@@ -5,6 +5,7 @@ priv const PRINT: f32 = 8.5
 
 priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
     let name = cell.name.clone()
+    let shown = plain_name(name)
     let key = cell.key()
     let tile = v.scope_id().child(key).child("tile")
     let id = tile.child("picture")
@@ -25,17 +26,17 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
             let frame = v.style(ui.Style { radius: 12.0, corners: .Squircle, clip_children: true, bg: .Some(if over { t.c.hover } else { t.c.panel }), focus_for: id })
             v.stack("picture", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: frame }) { mut v =>
                 v.on_click(if saved { .Open(cell.path.clone()) } else { .Look(name.clone()) })
-                v.describe(0, "$name, ${if saved { "saved" } else { value }}")
+                v.describe(0, "$shown, ${if saved { "saved" } else { value }}")
                 draw_inside(cell, f, t, size, mut v)
                 if x is .Some(going) && moving { draw_part(going, t, size, mut v) }
                 v.col("signs", ui.Box { pad: ui.Insets { top: 8.0, right: 8.0 } }) { mut v =>
                     v.row("line", ui.Box { h: .Fixed(30.0), gap: 4.0, justify: .End }) { mut v =>
                         if !over { return }
-                        if x is .Some(going) && moving { t.over_sign(mut v, "stop", .Close, "Stop saving $name", .Stop(going.load.id)) }
-                        else if saved { t.over_sign(mut v, "folder", .Files, "Open the folder of $name", .Open(std.path.parent(cell.path) ?? "/")) }
+                        if x is .Some(going) && moving { t.over_sign(mut v, "stop", .Close, "Stop saving $shown", .Stop(going.load.id)) }
+                        else if saved { t.over_sign(mut v, "folder", .Files, "Open the folder of $shown", .Open(std.path.parent(cell.path) ?? "/")) }
                         else {
-                            t.over_sign(mut v, "save", if why.is_empty() { .Download } else { .Refresh }, if why.is_empty() { "Save $name" } else { "Try to save $name again" }, .Save(name.clone()))
-                            t.over_sign(mut v, "delete", .Trash, "Delete $name", .AskDelete(name.clone()))
+                            t.over_sign(mut v, "save", if why.is_empty() { .Download } else { .Refresh }, if why.is_empty() { "Save $shown" } else { "Try to save $shown again" }, .Save(name.clone()))
+                            t.over_sign(mut v, "delete", .Trash, "Delete $shown", .AskDelete(name.clone()))
                         }
                     }
                 }
@@ -54,7 +55,7 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
         v.row("name", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .End }) { mut v =>
             if saved { t.icon(mut v, "saved", .Check, 16.0, t.c.success) }
             let room = size.w - (if saved { 22.0 } else { 0.0 })
-            t.short_name(mut v, "words", name, .Label, .Text, room)
+            t.short_name(mut v, "words", shown, .Label, .Text, room)
         }
         if !why.is_empty() { t.prose(mut v, "why", "$why.", .Fact, .Danger) }
         else { t.line(mut v, "fact", if saved { "Saved to ${s.places.title(std.path.parent(cell.path) ?? "/")}" } else { value }, .Fact, .Muted) }

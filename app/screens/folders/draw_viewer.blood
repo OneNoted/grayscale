@@ -55,7 +55,7 @@ priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.
         t.sign(mut v, "back", .ChevronLeft, "Back", .Eye(.Close), .Below)
         if !plain {
             let room = std.f32.max(w.page_width() - 460.0, 120.0)
-            let name = grayscale.shortened(mut v, subject.name, grayscale.Type.Name.font(), room)
+            let name = grayscale.shortened(mut v, grayscale.files.plain_name(subject.name), grayscale.Type.Name.font(), room)
             t.word(mut v, "name", name, .Name, .Text)
             t.word(mut v, "where", if subject.kind is .Words { subject.place.clone() } else if viewer.subjects.len() > 1 { "${viewer.at + 1} of ${viewer.subjects.len()}" } else { "" }, .Fact, .Muted)
         } else { t.word(mut v, "where", subject.place, .Fact, .Muted) }
@@ -183,7 +183,7 @@ priv fn draw_heavy(subject: Subject, t: grayscale.Theme, grown: f32, mut v: ui.V
 
 priv fn draw_trouble(fate: Fate, subject: Subject, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
     let (title, words) = match fate {
-        .Silent(why) => ("“${subject.name}” didn’t come", why.clone())
+        .Silent(why) => ("“${grayscale.files.plain_name(subject.name)}” didn’t come", why.clone())
         .Unclear => ("Grayscale can’t show this", "The file is damaged or isn’t what its name says. Another app may still open it.")
         .Heavy => ("Too large to show", "Save the file and open it with another app.")
     }
@@ -196,7 +196,7 @@ priv fn draw_other(subject: Subject, s: State, f: grayscale.files.State, w: gray
     v.col("card", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets { bottom: BAR } }) { mut v =>
         t.icon(mut v, "icon", if subject.kind is .Playable { .Play } else { .Document }, 40.0, t.c.muted)
         v.spacer("air", .Fixed(1.0), .Fixed(8.0))
-        let name = grayscale.shortened(mut v, subject.name, grayscale.Type.Title.font(), std.f32.min(w.page_width() - 96.0, 640.0))
+        let name = grayscale.shortened(mut v, grayscale.files.plain_name(subject.name), grayscale.Type.Title.font(), std.f32.min(w.page_width() - 96.0, 640.0))
         t.word(mut v, "name", name, .Title, .Text)
         let age = if subject.changed == 0 { "" } else { ", changed ${grayscale.since(w.now, std.time.Timestamp { ns: subject.changed })}" }
         t.word(mut v, "about", "${grayscale.bytes(subject.size.to_f64())}$age", .Small, .Muted)

@@ -36,7 +36,7 @@ test "folders on other devices are found, opened and saved without overwriting" 
                 assert tailscale.list_folder(at, ["Harbour Finch", "lantern", "scans"], go)? == .Some([])
                 std.sys.write_text(den.path("harbour 100%.jpg"), "mine")?
                 let steps: Vec<u64> = []
-                let .Some(saved) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "harbour 100%.jpg"], den.folder, go) { got, size =>
+                let .Some(saved) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "harbour 100%.jpg"], den.folder, "harbour 100%.jpg", go) { got, size =>
                     assert size == 420_000
                     steps.push(got)
                 }? else { assert false; return }
@@ -44,7 +44,7 @@ test "folders on other devices are found, opened and saved without overwriting" 
                 assert std.sys.Fs.read_text(den.path("harbour 100%.jpg"))? == "mine"
                 assert std.sys.Fs.read(saved)?.len() == 420_000
                 assert steps.len() > 2 && steps[steps.len() - 1] == 420_000
-                let .Some(empty) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], den.folder, go) { _, _ => () }? else { assert false; return }
+                let .Some(empty) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], den.folder, "nothing yet.txt", go) { _, _ => () }? else { assert false; return }
                 assert std.sys.Fs.read(empty)?.is_empty()
                 let notes = ["Harbour Finch", "attic-nas", "photos", "läsmig.txt"].to_vec()
                 assert tailscale.read_remote(at, notes, 0, 5, .None, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("abcde"), whole: 12 })
@@ -111,7 +111,7 @@ fn reply_by(asking: Asking, reply: str, folder: str, manner: Manner) -> str need
                     let piece = tailscale.read_remote(at, ["net", "nas", "a.txt"], 10, 20, .None, never)? ?? tailscale.Piece { bytes: [], whole: 0 }
                     "${std.text.from_utf8_lossy(piece.bytes)} of ${piece.whole}"
                 }
-                .Saving => { let _ = tailscale.save_remote(at, ["net", "nas", "films", "a.mp4"], folder, never) { _, _ => () }?; "saved" }
+                .Saving => { let _ = tailscale.save_remote(at, ["net", "nas", "films", "a.mp4"], folder, "a.mp4", never) { _, _ => () }?; "saved" }
             }
         } catch {
             tailscale.ApiError.Garbled(what) => "garbled: $what"
@@ -195,7 +195,7 @@ test "looking and saving can be stopped at any moment" {
             let halt = std.sync.WaitFlag.new()
             defer halt.close()
             let film: Vec<str> = ["Harbour Finch", "attic-nas", "films", "ferry crossing.mp4"]
-            assert tailscale.save_remote(at, film, folder.path(), halt) { _, _ => halt.notify_all() }? is .None
+            assert tailscale.save_remote(at, film, folder.path(), "film.mp4", halt) { _, _ => halt.notify_all() }? is .None
             assert !std.sys.Fs.exists(den.path("ferry crossing.mp4"))?
             provide { tailscale.Daemon.Unix(den.socket.clone()) } { poke("pretend/stall")? }
             let asked = std.sys.Clock.now()

@@ -67,13 +67,13 @@ pub fn delete_waiting(name: str) needs { Daemon } fails { ApiError } {
     let _ = Daemon.call(Request { method: .Delete, path: "files/${escaped(name)}" })?
 }
 
-pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress: |u64|) -> Option<str>
+pub fn save_waiting(name: str, folder: str, called: str, stop: std.sync.WaitFlag, on_progress: |u64|) -> Option<str>
     needs { Daemon, std.sys.Fs } fails { ApiError, FileError }
 {
-    if !is_plain_name(name) {
+    if !is_plain_name(name) || !is_plain_name(called) {
         fail FileError { path: name.clone(), message: "This is not a safe file name" }
     }
-    let (file, path) = create_beside(folder, name)?
+    let (file, path) = create_beside(folder, called)?
     let complete = false
     defer {
         std.sys.Fs.close_quiet(move file)

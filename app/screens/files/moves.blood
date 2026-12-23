@@ -29,9 +29,9 @@ priv fn draw_moving(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg
         t.heading(mut v, "head", "On the way", "${coming.len() + going.len()}") { _v => () }
         for file in coming {
             let part: grayscale.Progress = if file.size is .Some(size) && size > 0 { .Part((file.received.to_f64() / size.to_f64()).to_f32()) } else { .Unknown }
-            draw_move(Moving { key: "in-${file.name}", name: file.name.clone(), fact: "to this computer", value: part_of(file.received, file.size ?? 0), part }, t, width, mut v)
+            draw_move(Moving { key: "in-${file.name}", name: plain_name(file.name), fact: "to this computer", value: part_of(file.received, file.size ?? 0), part }, t, width, mut v)
         }
-        for x in going { draw_move(Moving { key: "out-${x.load.id}", name: x.load.name.clone(), fact: "to ${x.load.peer}", value: x.progress_words(), part: if x.stage is .Queued { .Part(0.0) } else { x.part() }, stop: if x.stage is .Stopping { .None } else { .Some(x.load.id) } }, t, width, mut v) }
+        for x in going { draw_move(Moving { key: "out-${x.load.id}", name: plain_name(x.load.name), fact: "to ${x.load.peer}", value: x.progress_words(), part: if x.stage is .Queued { .Part(0.0) } else { x.part() }, stop: if x.stage is .Stopping { .None } else { .Some(x.load.id) } }, t, width, mut v) }
     }
 }
 
@@ -76,7 +76,7 @@ priv fn draw_failed(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg
             let id = x.load.id
             let refused = x.stage is .Over(.Refused(_))
             t.row(mut v, "ended-$id", grayscale.Row {
-                icon: .Some(if refused { .Failed } else { .Close }), ink: if refused { .Danger } else { .Muted }, name: x.load.name.clone(), name_type: .Label
+                icon: .Some(if refused { .Failed } else { .Close }), ink: if refused { .Danger } else { .Muted }, name: plain_name(x.load.name), name_type: .Label
                 fact: if refused { x.fact(false) } else { "to ${x.load.peer}, stopped" }, fact_ink: if refused { .Danger } else { .Muted }, value: x.value(), acts: .Always, width
             }, .Some(.Retry(id))) { mut v => t.act(mut v, "retry", "Try again", .Label, .Retry(id)) }
         }
@@ -84,7 +84,7 @@ priv fn draw_failed(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg
 }
 
 pub fn sent_name(one: Sent) -> str {
-    let first = one.names[0].clone()
+    let first = plain_name(one.names[0])
     if one.names.len() == 1 { first } else { "$first and ${one.names.len() - 1} more" }
 }
 

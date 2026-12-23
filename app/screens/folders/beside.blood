@@ -24,7 +24,7 @@ priv fn draw_beside(room: Room, item: Item, s: State, f: grayscale.files.State, 
     let busy = if x is .Some(going) && !going.is_over() { going.value() } else { "" }
     v.col("detail", ui.Box { w: .Fixed(PANE), h: .Fill, gap: 14.0, pad: ui.Insets { left: 20.0 - grayscale.EDGE, right: 20.0 - grayscale.EDGE, top: 16.0, bottom: 16.0 } }) { mut v =>
         v.row("title", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
-            t.short_name(mut v, "name", item.name, .Strong, .Text, INNER - 40.0)
+            t.short_name(mut v, "name", grayscale.files.plain_name(item.name), .Strong, .Text, INNER - 40.0)
             t.sign(mut v, "close", .Close, "Close", .Unpoint, .Below)
         }
         v.col("frame", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
@@ -32,7 +32,7 @@ priv fn draw_beside(room: Room, item: Item, s: State, f: grayscale.files.State, 
             let style = v.style(ui.Style { radius: 12.0, corners: .Squircle, clip_children: true, focus_for: id, bg: .Some(t.c.canvas), pressed_bg: .Some(t.c.pressed) })
             v.stack("sheet", ui.Box { w: .Fixed(INNER), h: .Fixed(tall), style }) { mut v =>
                 v.on_click(.Look(path.clone()))
-                v.describe(0, "Look at ${item.name}")
+                v.describe(0, "Look at ${grayscale.files.plain_name(item.name)}")
                 if s.album.excerpts.get_view(key) is .Some(words) && !words.text.trim().is_empty() {
                     v.col("print", ui.Box { pad: ui.Insets.all(14.0) }) { mut v =>
                         let across = ((INNER - 28.0) / v.measure_text("0", ui.Font.sized(PRINT, ui.FACE_MONO))).to_u64()

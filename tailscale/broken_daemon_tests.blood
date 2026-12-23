@@ -90,7 +90,7 @@ test "a download that ends early is removed" {
             defer std.tasks.Task.join_ok(move server)
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
-                let cut = try { let _ = tailscale.save_waiting("tide.csv", den.folder, den.stop) { _ => () }?; false } catch { tailscale.ApiError.Garbled(_) => true, _ => ? }
+                let cut = try { let _ = tailscale.save_waiting("tide.csv", den.folder, "tide.csv", den.stop) { _ => () }?; false } catch { tailscale.ApiError.Garbled(_) => true, _ => ? }
                 assert cut
             }
             assert !std.sys.Fs.exists(den.path("tide.csv"))?

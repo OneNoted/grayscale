@@ -191,3 +191,27 @@ test "a picture still on its way is called off when another file takes its name"
     hung(mut s, late)
     assert s.folders.album.shots.is_empty() && s.folders.freed == [image_of(late)]
 }
+
+test "a received name can't turn its letters around or break its line, and every button still reaches the file" {
+    for (name, plain) in [("harbour \u{202e}gpj.sh", "harbour gpj.sh"), ("two\nlines\u{7}.txt", "two lines.txt"), ("\u{200f}\u{202e}", "A file without a name")] {
+        let s = at_files([arrived_file(name)])
+        told(mut s, .Files(.Look(name.clone())))
+        let .Some(viewer) = s.folders.viewer else { assert false; return }
+        assert viewer.subject().name == plain
+        assert viewer.subject().source is .Waiting { name: asked, .. } && asked == name
+        told(mut s, .Files(.AskDelete(name.clone())))
+        let .Confirm(question) = s.overlay else { assert false; return }
+        assert question.words.starts_with("“$plain” hasn’t been saved.")
+        assert question.ask.get() == grayscale.Ask.Files(.Delete(name.clone()))
+        told(mut s, .Files(.Save(name.clone())))
+        assert s.files.transfers[0].load.name == name
+        told(mut s, .Ask(.Go(.Overview)))
+        news(mut s, .Ended { id: s.files.transfers[0].load.id, ending: .Refused("the disk is full") })
+        assert s.toast is .Some(toast) && toast.words == "“$plain” wasn’t saved: the disk is full."
+        answered(mut s, .Waiting([]))
+        answered(mut s, .Waiting([arrived_file(name)]))
+        let .Some(toast) = s.toast else { assert false; return }
+        assert toast.words == "“$plain” arrived, 400 KB."
+        assert toast.offer is .Some(offer) && offer.ask == .Files(.Save(name.clone()))
+    }
+}

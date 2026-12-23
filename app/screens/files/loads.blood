@@ -55,7 +55,7 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
         .Save(folder) => try {
             if !is_still(load.account)? { return .Refused("this device switched accounts") }
             std.sys.Fs.make_dir_all(folder)?
-            let saved = tailscale.save_waiting(load.name, folder, halt) { got => report(got) }?
+            let saved = tailscale.save_waiting(load.name, folder, plain_name(load.name), halt) { got => report(got) }?
             if saved is .Some(path) {
                 if is_still(load.account) ?? false { tailscale.delete_waiting(load.name) ?? () }
                 Ending.Saved(path.clone())
@@ -67,7 +67,7 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
         }
         .Fetch { at, path, folder } => try {
             std.sys.Fs.make_dir_all(folder)?
-            let saved = tailscale.save_remote(at, path, folder, halt) { got, _size => report(got) }?
+            let saved = tailscale.save_remote(at, path, folder, plain_name(load.name), halt) { got, _size => report(got) }?
             if saved is .Some(path) { Ending.Saved(path.clone()) } else { .Stopped }
         } catch {
             tailscale.FileError { message, .. } => .Refused("couldn’t be saved. ${message}")
