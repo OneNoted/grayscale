@@ -13,10 +13,10 @@ daemon=$!
 trap 'kill "$daemon" 2>/dev/null; rm -rf "$work"' EXIT
 while [ ! -S "$work/tailscale.sock" ]; do sleep 0.05; done
 
-while read -r name screen theme size frames; do
+while read -r name screen theme size frames play; do
   timeout 40 "$app" --socket "$work/tailscale.sock" --netcheck "$root/dist/faked" --every 60 \
     --screen "$screen" --theme "$theme" --size "$size" \
-    --headless-render "$out/$name.png" --frames "$frames" >/dev/null 2>&1 &
+    --headless-render "$out/$name.png" --frames "$frames" --play "${play:-}" >/dev/null 2>&1 &
   shots="${shots:-} $!"
   count=$((${count:-0} + 1))
   if [ $((count % 4)) -eq 0 ]; then for shot in $shots; do wait "$shot"; done; shots=; fi

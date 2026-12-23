@@ -67,6 +67,8 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     move s
 }
 
+pub fn State.is_opened(s: State) -> bool { s.opening.is_empty() && !(s.world.link is .Looking) }
+
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Arrived(event) => s.receive(move event, mut cmds)

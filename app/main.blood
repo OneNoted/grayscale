@@ -31,6 +31,7 @@ fn run(options: Options, settings: str, font_folder: str, move state: State) -> 
         for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, settings) }) }
         let runner = ui.app.Runner.open<ui.app.Main, Msg>()
         runner.set_fonts(fonts(font_folder))
+        let play = Play.of(options.play)
         while runner.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
             if !runner.is_open(ui.app.MAIN) { code = 2; break }
             if !options.drawing { lines.window.with { w => w.store(runner.window_handle(ui.app.MAIN), .Release) } }
@@ -38,6 +39,7 @@ fn run(options: Options, settings: str, font_folder: str, move state: State) -> 
                 let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
             }
             hand_over(mut state, mut runner, lines)
+            if options.drawing && !options.play.is_empty() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
             for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
         }
         lines.window.with { w => w.store(0, .Release) }

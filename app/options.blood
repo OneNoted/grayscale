@@ -1,6 +1,6 @@
 namespace grayscale
 
-pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas, files/send or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --netcheck PROGRAM Check the network with this program instead of tailscale\n  --calm            Reduce motion\n  --help            Print this text\n"
+pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas, files/send or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --netcheck PROGRAM Check the network with this program instead of tailscale\n  --calm            Reduce motion\n  --play STEPS      With --headless-render, play these steps before the picture is saved\n  --help            Print this text\n"
 
 @derive(Eq, Show)
 pub struct Options {
@@ -14,6 +14,7 @@ pub struct Options {
     pub calm: bool = false
     pub help: bool = false
     pub drawing: bool = false
+    pub play: str = ""
 }
 
 pub fn Options.parse(words: [str]) -> Options {
@@ -30,6 +31,7 @@ pub fn Options.parse(words: [str]) -> Options {
             "--every" => { o.every_ms = std.num.max(std.num.parse_u64(value) ?? 2000, 1); at += 1 }
             "--netcheck" => { o.netcheck = value; at += 1 }
             "--calm" => o.calm = true
+            "--play" => { o.play = value; at += 1 }
             "--headless-render" => { o.drawing = true; at += 1 }
             "--help" | "-h" => o.help = true
             _ => {}

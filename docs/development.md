@@ -26,6 +26,8 @@ Name test files when you run `blood test` by hand, such as `blood test tailscale
 
 Always pass `--screen` for pictures. The headless host plays a fixed input script that includes Ctrl K, and `--screen` puts the app back.
 
+`--play` presses, points and types before the picture is saved, so hover, focus and menus can be seen. Give `--frames 100000` with it. The steps are separated by spaces: `move:X,Y`, `press:X,Y`, `down:X,Y`, `up:X,Y`, `wheel:POINTS`, `key:tab`, `key:ctrl+b`, `type:word` and `wait:MILLISECONDS`. A `wait` right after a step shows a movement halfway.
+
 Unset `DISPLAY` too. NVIDIA's Vulkan driver opens an X connection when it loads, even for a Wayland window. If the X server is stuck, every Vulkan program that has `DISPLAY` waits forever.
 
 ## Packages

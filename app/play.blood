@@ -1,0 +1,55 @@
+namespace grayscale
+
+priv const FRAME_NS: u64 = 8_000_000
+priv const SETTLE_NS: u64 = 900_000_000
+
+pub struct Play { steps: Vec<str>, at: u64 = 0, due: u64 = 0 }
+
+pub fn Play.of(words: str) -> Play { Play { steps: [step.clone() for step in words.split(" ") if !step.is_empty()] } }
+
+pub fn Play.turn(mut p: Play, mut window: ui.Window, is_open: bool) needs { ui.WindowHost, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if p.due == 0 || !is_open { p.due = now + SETTLE_NS }
+    if now >= p.due {
+        if p.at >= p.steps.len() { let _ = window.post_event(ui.engine.EV_QUIT, 0, 0, 0); return }
+        p.due = now + play(p.steps[p.at], mut window)
+        p.at += 1
+    }
+    std.sys.Clock.sleep(std.time.nanos(FRAME_NS))
+    let _ = window.post_event(ui.engine.EV_TICK, 0, 0, 0)
+}
+
+priv fn play(step: str, mut window: ui.Window) -> u64 needs { ui.WindowHost } {
+    let parts = step.split(":")
+    let what = if parts.len() > 1 { parts[1].clone() } else { "" }
+    match parts[0] {
+        "wait" => return (std.num.parse_u64(what) ?? 0) * 1_000_000
+        "move" | "press" | "down" | "up" => {
+            let spot = what.split(",")
+            let x = ((std.num.parse_f64(spot[0]) ?? 0.0) * 16.0).to_i32()
+            let y = ((if spot.len() > 1 { std.num.parse_f64(spot[1]) ?? 0.0 } else { 0.0 }) * 16.0).to_i32()
+            let _ = window.post_event(ui.engine.EV_MOVE, 0, x, y)
+            if parts[0] == "press" || parts[0] == "down" { let _ = window.post_event(ui.engine.EV_DOWN, 0, x, y) }
+            if parts[0] == "press" || parts[0] == "up" { let _ = window.post_event(ui.engine.EV_UP, 0, x, y) }
+        }
+        "wheel" => { let _ = window.post_event(ui.engine.EV_SCROLL, 0, 0, -((std.num.parse_f64(what) ?? 0.0) * 16.0).to_i32()) }
+        "key" => { let _ = window.post_event(ui.engine.EV_KEY, if what.starts_with("ctrl+") { 1 } else { 0 }, key_code(what.replace("ctrl+", "")), 0) }
+        "type" => for ch in what.chars() { let _ = window.post_event(ui.engine.EV_TEXT, 0, 0, ch.to_i32()) }
+        _ => {}
+    }
+    30_000_000
+}
+
+priv fn key_code(name: str) -> i32 {
+    match name {
+        "tab" => 9
+        "enter" => 13
+        "escape" => 27
+        "space" => 32
+        "up" => 0xF700
+        "down" => 0xF701
+        "left" => 0xF702
+        "right" => 0xF703
+        _ => if name.is_empty() { 0 } else { name.byte(0).to_i32() }
+    }
+}
