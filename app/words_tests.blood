@@ -17,7 +17,8 @@ test "options change what the window opens with" {
 }
 
 test "the desktop decides between dark and light, and how much moves" {
-    let reply = "{\"type\":\"a{sa{sv}}\",\"data\":[{\"org.freedesktop.appearance\":{\"color-scheme\":{\"type\":\"u\",\"data\":2}},\"org.gnome.desktop.interface\":{\"enable-animations\":{\"type\":\"b\",\"data\":false}}}]}"
+    let gnome = "\"org.gnome.desktop.interface\":{\"color-scheme\":{\"type\":\"s\",\"data\":\"prefer-light\"},\"enable-animations\":{\"type\":\"b\",\"data\":false}}"
+    let reply = "{\"type\":\"a{sa{sv}}\",\"data\":[{${gnome},\"org.freedesktop.appearance\":{\"color-scheme\":{\"type\":\"u\",\"data\":2}}}]}"
     assert grayscale.desktop_from(reply) == grayscale.Answer.Desktop { scheme: .Light, calm: true }
     assert grayscale.desktop_from("") == grayscale.Answer.Desktop { scheme: .Dark, calm: false }
 }

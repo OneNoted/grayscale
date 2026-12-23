@@ -67,13 +67,13 @@ pub fn read_desktop() -> Answer needs { std.sys.Process } {
 }
 
 pub fn desktop_from(reply: str) -> Answer {
-    let light = setting(reply, "color-scheme").starts_with("2")
-    let calm = setting(reply, "reduced-motion").starts_with("1") || setting(reply, "enable-animations").starts_with("false")
+    let light = setting(reply, "color-scheme", "u").starts_with("2")
+    let calm = setting(reply, "reduced-motion", "u").starts_with("1") || setting(reply, "enable-animations", "b").starts_with("false")
     .Desktop { scheme: if light { .Light } else { .Dark }, calm }
 }
 
-priv fn setting(reply: str, name: str) -> str {
-    let marker = "\"${name}\":{\"type\":"
+priv fn setting(reply: str, name: str, kind: str) -> str {
+    let marker = "\"${name}\":{\"type\":\"${kind}\""
     let at = reply.find(marker) catch { NotFound {} => { return "" } }
     let value = reply.find_from("\"data\":", at) catch { NotFound {} => { return "" } }
     let from = value + 7
