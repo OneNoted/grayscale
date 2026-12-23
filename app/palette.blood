@@ -58,10 +58,18 @@ priv fn State.rank(mut s: State) {
     if s.query.trim().is_empty() { s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)] } else {
         let lines = ["${entry.title} ${entry.hint} ${entry.also}" for entry in s.entries]
         let matcher = fuzzy.Matcher.new(.Insensitive)
-        s.hits = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
+        let found = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
+        let typed = grayscale.exits.plain(s.query.trim())
+        s.hits = [i for i in found if s.entries[i].begins_with(typed)]
+        for i in found { if !s.entries[i].begins_with(typed) { s.hits.push(i) } }
     }
     s.roll.fit(s.hits.len(), s.height())
     s.roll.to(0)
+}
+
+priv fn Entry.begins_with(e: Entry, typed: str) -> bool {
+    let title = grayscale.exits.plain(e.title)
+    title.starts_with(typed) || (title.starts_with("use ") && title[4..title.len()].starts_with(typed))
 }
 
 priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {

@@ -324,6 +324,7 @@ test "the palette knows places, and the way back" {
     assert first_hits(mut s, "gothenburg")[0] == "Use Gothenburg, Sweden"
     assert first_hits(mut s, "malmo")[0] == "Use Malmö, Sweden"
     assert first_hits(mut s, "belgrade")[0] == "Use Serbia"
+    assert first_hits(mut s, "finland")[0] == "Use Finland"
     prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
     for query in ["stop", "off", "straight"] { assert first_hits(mut s, query).contains("Go straight to the internet") }
     told(mut s, .Palette(.PickCurrent))
