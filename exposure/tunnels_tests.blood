@@ -10,11 +10,15 @@ test "programs that share something are recognised" {
     assert tunnel("/usr/bin/cloudflared tunnel run") == "Cloudflare Tunnel"
     assert tunnel("cloudflared --config /etc/cloudflared/config.yml --no-autoupdate tunnel run harbour") == "Cloudflare Tunnel"
     assert tunnel("cloudflared tunnel --url http://localhost:3000") == "Cloudflare Tunnel"
+    assert tunnel("cloudflared tunnel --loglevel info run harbour") == "Cloudflare Tunnel"
+    assert tunnel("cloudflared tunnel --loglevel info --url http://localhost:3000") == "Cloudflare Tunnel"
+    assert tunnel("cloudflared tunnel --metrics localhost:2000 run --token list") == "Cloudflare Tunnel"
     assert tunnel("ngrok http 80") == "ngrok"
     assert tunnel("ngrok start --all") == "ngrok"
     assert tunnel("/opt/frp/frpc -c /etc/frp/frpc.toml") == "frp"
     assert tunnel("bore local 8000 --to bore.example.com") == "bore"
     assert tunnel("zrok share public 8080") == "zrok"
+    assert tunnel("zrok -v share public 8080") == "zrok"
     assert tunnel("node /usr/bin/lt --port 3000") == "localtunnel"
     assert tunnel("node --no-warnings /srv/node_modules/.bin/lt --port 3000") == "localtunnel"
     assert tunnel("python3 /usr/bin/pagekite 80 harbour.example.com") == "PageKite"
@@ -24,7 +28,7 @@ test "programs that share something are recognised" {
 
 test "the same programs on other errands are left alone" {
     for command in [
-        "cloudflared proxy-dns", "cloudflared access tcp --hostname db.example.com --url localhost:5432", "cloudflared tunnel list"
+        "cloudflared proxy-dns", "cloudflared access tcp --hostname db.example.com --url localhost:5432", "cloudflared tunnel list", "cloudflared tunnel --output=json info harbour", "cloudflared --no-autoupdate access ssh"
         "cloudflared --version", "ngrok config check", "frpc reload -c frpc.toml", "bore server --secret x", "zrok access private abc"
         "lt --help", "node server.js", "node /srv/app/tunnel.js", "python3 -m http.server", "tailscale funnel status", "tailscale funnel --bg 3000"
         "tailscale serve 3000", "tailscale status", "grep cloudflared notes.txt", "vim ngrok", ""

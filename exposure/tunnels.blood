@@ -58,7 +58,7 @@ priv fn given(kind: TunnelKind, words: [str], wanted: str) -> Option<Tunnel> {
     if command(words) == wanted && !asks_about_itself(words) { .Some(Tunnel { kind }) } else { .None }
 }
 
-priv fn asks_about_itself(words: [str]) -> bool { words.any { word => is_among(word, ["--help", "-h", "--version", "-v"]) } }
+priv fn asks_about_itself(words: [str]) -> bool { words.any { word => is_among(word, ["--help", "-h", "--version"]) } }
 
 priv fn command(words: [str]) -> str {
     for word in words { if !word.starts_with("-") { return word.clone() } }
@@ -67,12 +67,16 @@ priv fn command(words: [str]) -> str {
 
 priv fn cloudflare(words: [str]) -> Option<Tunnel> {
     if asks_about_itself(words) { return .None }
-    let inside = false
-    for word in words {
-        if inside && word == "run" { break }
-        if inside && is_among(word, ["cleanup", "create", "delete", "diag", "info", "list", "login", "ready", "route", "token", "vnet"]) { return .None }
-        if !inside && is_among(word, ["access", "help", "login", "management", "proxy-dns", "service", "tail", "update", "version"]) { return .None }
-        if word == "tunnel" { inside = true }
+    let start = words.len()
+    for i in 0..words.len() {
+        if is_among(words[i], ["access", "help", "login", "management", "proxy-dns", "service", "tail", "update", "version"]) { return .None }
+        if words[i] == "tunnel" { start = i + 1; break }
+    }
+    let rest = words[start..words.len()]
+    for word in rest { if word == "run" { return .Some(Tunnel { kind: .Cloudflare }) } }
+    for i in 0..rest.len() {
+        let is_value = i > 0 && rest[i - 1].starts_with("-") && !rest[i - 1].contains("=")
+        if !is_value && is_among(rest[i], ["cleanup", "create", "delete", "diag", "info", "list", "login", "ready", "route", "token", "vnet"]) { return .None }
     }
     .Some(Tunnel { kind: .Cloudflare })
 }
