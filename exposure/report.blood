@@ -60,6 +60,7 @@ pub struct Thing {
     pub places: Vec<Place> = []
     pub on_tailnet: bool = false
     pub firewall_may_block: bool = false
+    pub tcp: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -142,7 +143,7 @@ priv fn listening(port: Port, tailnet: Tailnet, addresses: Vec<str>) -> Thing {
     Thing {
         what: .Listening { number: port.number, program: port.program.clone() }
         reach: if on_a_network { .Networks } else if on_tailnet { .Tailnet } else { .ThisComputer }
-        places, on_tailnet, firewall_may_block: on_a_network, about: about(port)
+        places, on_tailnet, firewall_may_block: on_a_network, about: about(port), tcp: port.sockets.any { socket => socket.protocol is .Tcp }
     }
 }
 
