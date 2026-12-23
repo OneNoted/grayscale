@@ -1,12 +1,5 @@
 namespace grayscale.tests
 
-fn light_of(c: ui.Color) -> f32 { c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 }
-
-fn contrast(a: ui.Color, b: ui.Color) -> f32 {
-    let (x, y) = (light_of(a) + 0.05, light_of(b) + 0.05)
-    if x > y { x / y } else { y / x }
-}
-
 fn is_grey(c: ui.Color) -> bool { std.f32.abs(c.r - c.g) < 0.004 && std.f32.abs(c.g - c.b) < 0.004 }
 
 test "without colour every surface is grey, and warnings and errors are not" {
@@ -19,19 +12,28 @@ test "without colour every surface is grey, and warnings and errors are not" {
     }
 }
 
+fn unreadable(c: grayscale.Palette) -> str {
+    for ground in [c.canvas, c.panel, c.hover, c.raised] {
+        if grayscale.contrast(c.text, ground) < 7.0 { return "text" }
+        if grayscale.contrast(c.secondary, ground) < 4.5 { return "secondary" }
+        if grayscale.contrast(c.muted, ground) < 4.5 { return "muted" }
+        if grayscale.contrast(c.accent, ground) < 4.5 { return "accent" }
+        if grayscale.contrast(c.success, ground) < 4.5 { return "success" }
+        if grayscale.contrast(c.danger, ground) < 4.5 { return "danger" }
+        if grayscale.contrast(c.warning, ground) < 4.5 { return "warning" }
+    }
+    if grayscale.contrast(c.text, c.selected) < 7.0 { return "chosen" }
+    if grayscale.contrast(c.on_accent, c.accent) < 4.5 { return "on accent" }
+    if grayscale.contrast(c.on_danger, c.danger) < 4.5 { return "on danger" }
+    if grayscale.contrast(c.on_solid, c.solid) < 7.0 { return "on solid" }
+    ""
+}
+
 test "text keeps its contrast at every step between grey and colour" {
     for scheme in [grayscale.Scheme.Dark, .Light] {
         for step in 0..11u64 {
             let c = grayscale.Palette.of(scheme).tinted(step.to_f32() / 10.0)
-            for ground in [c.canvas, c.panel, c.hover, c.raised] {
-                assert contrast(c.text, ground) > 7.0
-                assert contrast(c.muted, ground) > 4.5
-                assert contrast(c.accent, ground) > 4.5
-                assert contrast(c.danger, ground) > 4.5
-                assert contrast(c.warning, ground) > 4.5
-            }
-            assert contrast(c.on_accent, c.accent) > 4.5
-            assert contrast(c.on_solid, c.solid) > 7.0
+            assert unreadable(c) == ""
         }
     }
 }
@@ -43,4 +45,32 @@ test "the colour follows the connection" {
     assert !s.world.journey().has_colour()
     lost(mut s, .Offline)
     assert s.world.journey().has_colour()
+}
+
+fn dusk() -> grayscale.Tones { grayscale.Tones { ground: 0x20242C, text: 0xB0B8C8, accent: 0x5AA0E0, good: .Some(0x7FC28A), warn: .Some(0xE0B060), bad: .Some(0xE07070) } }
+
+test "a warning looks like one, whatever a theme calls yellow" {
+    for blue in [0x4090E0u32, 0x7A7A7A, 0x30C0D0] {
+        let c = grayscale.Palette.dressed(grayscale.Tones { warn: .Some(blue), bad: .Some(blue), ..dusk() })
+        assert grayscale.hue(c.warning) > 40.0 && grayscale.hue(c.warning) < 118.0
+        assert grayscale.hue(c.danger) > -15.0 && grayscale.hue(c.danger) < 48.0
+    }
+    let amber = grayscale.Palette.dressed(grayscale.Tones { accent: 0xF5CB83, warn: .Some(0xF5CB83), ..dusk() })
+    assert grayscale.difference(amber.warning, amber.accent) >= 0.08
+    let online = grayscale.Palette.dressed(grayscale.Tones { good: .Some(0xF0A020), ..dusk() })
+    assert grayscale.hue(online.success) > 112.0
+}
+
+test "the chosen row, the row under the pointer and the page are three different things" {
+    for chosen in [Option<u32>.None, .Some(0x20242C), .Some(0x2A2F38), .Some(0x808080)] {
+        let c = grayscale.Palette.dressed(grayscale.Tones { chosen, ..dusk() })
+        assert grayscale.difference(c.selected, c.hover) >= 0.04
+        assert grayscale.difference(c.hover, c.canvas) >= 0.02
+    }
+}
+
+test "a theme without colours still has actions that stand out" {
+    let c = grayscale.Palette.dressed(grayscale.Tones { ground: 0xFFFFFF, text: 0x000000, accent: 0x6E6E6E, quiet: .Some(0x808080) })
+    assert c.accent == c.text
+    assert grayscale.contrast(c.accent, c.canvas) > grayscale.contrast(c.muted, c.canvas) * 1.5
 }

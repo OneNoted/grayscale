@@ -144,7 +144,7 @@ pub fn check_words(update: Check) -> str {
     }
 }
 
-priv const LOOKS: [(grayscale.Choice, str); 3] = [(.Desktop, "Same as the desktop"), (.Dark, "Dark"), (.Light, "Light")]
+priv const LOOKS: [(grayscale.Choice, str); 3] = [(.Desktop, "Same as the desktop"), (.Dark, "Grayscale dark"), (.Light, "Grayscale light")]
 priv const MOVES: [(Motion, str); 2] = [(.Desktop, "Same as the desktop"), (.Reduced, "Reduced")]
 
 priv fn draw_app(choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {

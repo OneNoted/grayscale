@@ -6,6 +6,7 @@ Workspace {
         "tailscale"
         "pkg/abi"
         "pkg/fuzzy"
+        "pkg/toml"
         "pkg/ui"
         "pkg/ui/app"
         "pkg/ui/authority"

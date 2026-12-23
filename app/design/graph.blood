@@ -27,7 +27,7 @@ priv fn Theme.plot(t: Theme, mut c: ui.canvas.Ctx, area: ui.Rect, samples: [Samp
     let step = area.w / (HISTORY - 2).to_f32()
     let start = area.right() - step * ((samples.len() - 1).to_f32() - shift)
     let down = ui.canvas.StrokeStyle { width: 2.0, ink: t.c.accent, caps: ui.CAP_ROUND }
-    let up = ui.canvas.StrokeStyle { width: 1.5, ink: t.c.success, caps: ui.CAP_ROUND }
+    let up = ui.canvas.StrokeStyle { width: 1.5, ink: t.c.other, caps: ui.CAP_ROUND }
     let floor = area.h
     for i in 1..samples.len() {
         let x0 = start + step * (i - 1).to_f32()
@@ -103,7 +103,7 @@ priv fn Theme.piece(t: Theme, mut c: ui.canvas.Ctx, x0: f32, x1: f32, from: Samp
     let clear = t.c.accent.with_alpha(0.0)
     c.tri(a, b, ui.canvas.Pt.new(x0, h), left, right, clear, 0)
     c.tri(b, ui.canvas.Pt.new(x1, h), ui.canvas.Pt.new(x0, h), right, clear, clear, 0)
-    c.line(ui.canvas.Pt.new(x0, height_at(from.up, top, h)), ui.canvas.Pt.new(x1, height_at(to.up, top, h)), ui.canvas.StrokeStyle { width: 1.75, ink: t.c.success, caps: ui.CAP_ROUND })
+    c.line(ui.canvas.Pt.new(x0, height_at(from.up, top, h)), ui.canvas.Pt.new(x1, height_at(to.up, top, h)), ui.canvas.StrokeStyle { width: 1.75, ink: t.c.other, caps: ui.CAP_ROUND })
     c.line(a, b, ui.canvas.StrokeStyle { width: 2.0, ink: t.c.accent, caps: ui.CAP_ROUND })
 }
 
@@ -112,7 +112,7 @@ priv fn Theme.shade(t: Theme, down: f32) -> ui.Color { t.c.accent.with_alpha(0.3
 priv fn Theme.marker<Msg>(t: Theme, mut v: ui.View<Msg>, size: ui.Size, x: f32, sample: Sample, top: f32) {
     v.canvas_static("marker", size) { mut c =>
         c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, size.h), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.edge.with_alpha(0.5) })
-        for (value, ink) in [(sample.up, t.c.success), (sample.down, t.c.accent)] {
+        for (value, ink) in [(sample.up, t.c.other), (sample.down, t.c.accent)] {
             let at = ui.canvas.Pt.new(x, height_at(value, top, size.h))
             c.line(at, at, ui.canvas.StrokeStyle { width: 9.0, ink: t.c.canvas, caps: ui.CAP_ROUND })
             c.line(at, at, ui.canvas.StrokeStyle { width: 6.0, ink, caps: ui.CAP_ROUND })

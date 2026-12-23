@@ -1,9 +1,9 @@
 namespace grayscale
 
 @derive(Copy)
-enum Duty { Poll, Listen, Work, Assist, Carry }
+enum Duty { Poll, Listen, Work, Assist, Carry, Heed }
 
-const CREW: [Duty; 9] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry]
+const CREW: [Duty; 10] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry, .Heed]
 priv const GRACE_NS: u64 = 250_000_000
 
 pub struct Lines {
@@ -69,9 +69,10 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
             match duty {
                 .Work => work(mailbox, l.jobs, l.nudges, l.quit, settings)
                 .Assist => work(mailbox, l.aside, l.nudges, l.quit, settings)
-                .Carry | .Poll | .Listen => carry(mailbox, l.orders)
+                .Carry | .Poll | .Listen | .Heed => carry(mailbox, l.orders)
             }
         }
+        .Heed => heed(mailbox, options.wardrobe, l.stop)
     }
     mailbox.close()
     if l.busy.fetch_sub(1, .AcqRel) == 1 { l.idle.notify_all() }

@@ -2,7 +2,7 @@
 set -eu
 
 blood_rev=d41fc1980a2e01a83e39ac9279c12173cf622c86
-blood_packages="abi fuzzy ui verify xml"
+blood_packages="abi fuzzy toml ui verify xml"
 wgpu_tag=v29.0.1.1
 wgpu_release=graphics-v29.0.1.1
 case "$(uname -m)" in

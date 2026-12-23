@@ -1,0 +1,186 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Tones {
+    pub ground: u32
+    pub text: u32
+    pub accent: u32
+    pub side: Option<u32> = .None
+    pub float: Option<u32> = .None
+    pub chosen: Option<u32> = .None
+    pub bright: Option<u32> = .None
+    pub quiet: Option<u32> = .None
+    pub good: Option<u32> = .None
+    pub warn: Option<u32> = .None
+    pub bad: Option<u32> = .None
+    pub warmer: Vec<u32> = []
+    pub spare: Vec<u32> = []
+}
+
+pub const READS: f32 = 4.85
+priv const READS_WELL: f32 = 7.6
+priv const STEPS: u64 = 40
+
+pub fn brightness(c: ui.Color) -> f32 { c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 }
+
+pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (brightness(a) + 0.05, brightness(b) + 0.05)
+    if x > y { x / y } else { y / x }
+}
+
+struct Lab { l: f32, a: f32, b: f32 }
+
+priv fn lab(c: ui.Color) -> Lab {
+    let l = std.f32.cbrt(0.41222147 * c.r + 0.53633254 * c.g + 0.05144599 * c.b)
+    let m = std.f32.cbrt(0.2119035 * c.r + 0.68069955 * c.g + 0.10739696 * c.b)
+    let s = std.f32.cbrt(0.08830246 * c.r + 0.28171884 * c.g + 0.6299787 * c.b)
+    Lab {
+        l: 0.21045426 * l + 0.7936178 * m - 0.00407205 * s
+        a: 1.9779985 * l - 2.4285922 * m + 0.4505937 * s
+        b: 0.02590404 * l + 0.78277177 * m - 0.80867577 * s
+    }
+}
+
+pub fn vividness(c: ui.Color) -> f32 {
+    let x = lab(c)
+    std.f32.sqrt(x.a * x.a + x.b * x.b)
+}
+
+pub fn hue(c: ui.Color) -> f32 {
+    let x = lab(c)
+    std.f32.atan2(x.b, x.a) * 57.29578
+}
+
+pub fn difference(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (lab(a), lab(b))
+    std.f32.sqrt((x.l - y.l) * (x.l - y.l) + (x.a - y.a) * (x.a - y.a) + (x.b - y.b) * (x.b - y.b))
+}
+
+priv fn reads_on(c: ui.Color, grounds: [ui.Color], least: f32) -> bool {
+    for ground in grounds { if contrast(c, ground) < least { return false } }
+    true
+}
+
+priv fn reaching(c: ui.Color, grounds: [ui.Color], least: f32, pole: ui.Color) -> ui.Color {
+    for step in 0..STEPS {
+        let tried = ui.Color.mix_srgb(c, pole, step.to_f32() / STEPS.to_f32())
+        if reads_on(tried, grounds, least) { return tried }
+    }
+    pole
+}
+
+priv fn beside(c: Option<u32>, ground: ui.Color, most: f32, other: ui.Color) -> ui.Color {
+    let .Some(rgb) = c else { return other }
+    let step = contrast(hex(rgb), ground)
+    if step >= 1.04 && step <= most { hex(rgb) } else { other }
+}
+
+priv fn steady(ground: ui.Color) -> ui.Color {
+    let dark = brightness(ground) < 0.18
+    let settled = ground
+    for _ in 0..STEPS {
+        if contrast(settled, hex(if dark { 0xFFFFFF } else { 0x000000 })) >= 12.0 { return settled }
+        settled = ui.Color.mix_srgb(settled, hex(if dark { 0x000000 } else { 0xFFFFFF }), 0.08)
+    }
+    settled
+}
+
+priv fn apart(wanted: Vec<u32>, from: ui.Color, least: f32) -> Option<ui.Color> {
+    for rgb in wanted { if difference(hex(rgb), from) >= least { return .Some(hex(rgb)) } }
+    .None
+}
+
+priv fn listed_tones(first: Option<u32>, rest: Vec<u32>) -> Vec<u32> {
+    let all: Vec<u32> = []
+    if first is .Some(rgb) { all.push(rgb) }
+    for rgb in rest { all.push(rgb) }
+    move all
+}
+
+priv const COLOURLESS: f32 = 0.035
+
+pub fn Tones.scheme(t: Tones) -> Scheme { if brightness(hex(t.ground)) < 0.18 { .Dark } else { .Light } }
+
+priv fn Tones.leading(t: Tones, ink: ui.Color) -> ui.Color {
+    let own = hex(t.accent)
+    if difference(own, ink) >= 0.09 { return own }
+    for rgb in t.spare { if vividness(hex(rgb)) >= 0.06 && difference(hex(rgb), ink) >= 0.12 { return hex(rgb) } }
+    own
+}
+
+pub fn Palette.dressed(t: Tones) -> Palette {
+    let own = Palette.of(t.scheme())
+    let dark = t.scheme() is .Dark
+    let canvas = steady(hex(t.ground))
+    let pole = hex(if dark { 0xFFFFFF } else { 0x000000 })
+    let ink = reaching(hex(t.bright ?? t.text), [canvas], READS_WELL, pole)
+    let panel = beside(t.side, canvas, 1.5, ui.Color.mix_srgb(canvas, ink, if dark { 0.045 } else { 0.04 }))
+    let nearer = if (brightness(panel) > brightness(canvas)) == dark { panel } else { canvas }
+    let layer = ui.Color.mix_srgb(nearer, ink, if dark { 0.085 } else { 0.055 })
+    let hover = ui.Color.mix_srgb(nearer, ink, if dark { 0.07 } else { 0.045 })
+    let raised = if dark { beside(t.float, canvas, 1.5, layer) } else { ui.Color.mix_srgb(canvas, hex(0xFFFFFF), 0.7) }
+    let wanted = t.leading(ink)
+    let selected = picked(beside(t.chosen, canvas, 1.45, canvas), canvas, hover, if vividness(wanted) < COLOURLESS { ink } else { wanted }, dark)
+    let grounds = [canvas, panel, layer, hover, raised, selected]
+    let text = reaching(ink, grounds, READS_WELL, pole)
+    let muted = reaching(if t.quiet is .Some(rgb) { hex(rgb) } else { ui.Color.mix_srgb(text, canvas, 0.42) }, grounds, READS, pole)
+    if contrast(muted, canvas) > contrast(text, canvas) * 0.7 { muted = reaching(ui.Color.mix_srgb(text, canvas, 0.5), grounds, READS, pole) }
+    let secondary = reaching(ui.Color.mix_srgb(text, canvas, 0.24), grounds, 5.6, pole)
+    let accent = if vividness(wanted) < COLOURLESS { text } else { reaching(wanted, grounds, READS, pole) }
+    let danger = reaching(alarming(listed_tones(t.bad, []), (-15.0, 48.0), accent, [own.danger]), grounds, READS, pole)
+    let warning = reaching(alarming(listed_tones(t.warn, t.warmer), (40.0, 118.0), accent, warnings(t.scheme())), grounds, READS, pole)
+    let success = reaching(if t.good is .Some(rgb) && looks_good(hex(rgb)) { hex(rgb) } else { own.success }, grounds, READS, pole)
+    let track = reaching(ui.Color.mix_srgb(canvas, ink, 0.24), [canvas, panel], if dark { 1.7 } else { 1.5 }, pole)
+    Palette {
+        canvas, panel, layer, raised, hover, selected, track, text, secondary, muted, accent, success, warning, danger
+        pressed: ui.Color.mix_srgb(nearer, ink, if dark { 0.13 } else { 0.09 })
+        line: ui.Color.mix_srgb(canvas, ink, 0.14)
+        edge: reaching(ui.Color.mix_srgb(canvas, ink, 0.45), [canvas, panel], 3.2, pole)
+        knob: if dark { reaching(secondary, [track], 3.2, pole) } else { hex(0xFFFFFF) }
+        solid: text, on_solid: canvas
+        on_accent: over(accent, canvas, text), on_danger: over(danger, canvas, text)
+        focus: reaching(ui.Color.mix_srgb(accent, text, 0.3), [canvas, panel], 3.2, pole)
+        other: reaching(apart(listed_tones(t.good, t.spare), accent, 0.12) ?? secondary, [canvas], 3.2, pole)
+    }
+}
+
+priv fn looks_good(c: ui.Color) -> bool { vividness(c) < COLOURLESS || (hue(c) >= 112.0 || hue(c) <= -110.0) }
+
+priv fn picked(named: ui.Color, canvas: ui.Color, hover: ui.Color, lead: ui.Color, dark: bool) -> ui.Color {
+    if difference(named, hover) >= APART && difference(named, canvas) >= APART { return named }
+    let share: f32 = if dark { 0.2 } else { 0.14 }
+    while share < 0.4 {
+        let tried = ui.Color.mix_srgb(canvas, lead, share)
+        if difference(tried, hover) >= APART { return tried }
+        share += 0.04
+    }
+    ui.Color.mix_srgb(canvas, lead, share)
+}
+
+priv const APART: f32 = 0.045
+
+priv fn warnings(scheme: Scheme) -> Vec<ui.Color> { [Palette.of(scheme).warning, hex(if scheme is .Dark { 0xFF9A5C } else { 0xA13D00 })] }
+
+priv fn alarming(wanted: Vec<u32>, warm: (f32, f32), accent: ui.Color, own: Vec<ui.Color>) -> ui.Color {
+    if apart([rgb for rgb in wanted if vividness(hex(rgb)) >= 0.05 && hue(hex(rgb)) >= warm.0 && hue(hex(rgb)) <= warm.1], accent, 0.09) is .Some(found) { return found }
+    for c in own { if difference(c, accent) >= 0.09 { return c } }
+    own[own.len() - 1]
+}
+
+priv fn over(fill: ui.Color, canvas: ui.Color, text: ui.Color) -> ui.Color {
+    for ink in [canvas, text, hex(0x000000), hex(0xFFFFFF)] { if contrast(ink, fill) >= READS { return ink } }
+    if contrast(hex(0x000000), fill) > contrast(hex(0xFFFFFF), fill) { hex(0x000000) } else { hex(0xFFFFFF) }
+}
+
+pub fn Palette.accented(p: Palette, scheme: Scheme, rgb: u32) -> Palette {
+    let dark = scheme is .Dark
+    let pole = hex(if dark { 0xFFFFFF } else { 0x000000 })
+    let next = p.clone()
+    next.selected = ui.Color.mix_srgb(p.canvas, hex(rgb), if dark { 0.2 } else { 0.14 })
+    next.accent = if vividness(hex(rgb)) < COLOURLESS { p.text } else { reaching(hex(rgb), [p.canvas, p.panel, p.layer, p.hover, p.raised, next.selected], READS, pole) }
+    next.on_accent = over(next.accent, p.canvas, p.text)
+    next.focus = ui.Color.mix_srgb(next.accent, p.text, 0.3)
+    if difference(next.accent, p.other) < 0.12 { next.other = p.secondary }
+    next.warning = alarming([], (0.0, 0.0), next.accent, warnings(scheme))
+    move next
+}

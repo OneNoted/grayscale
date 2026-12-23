@@ -155,7 +155,22 @@ pub fn read_desktop() -> Answer needs { std.sys.Process } {
 pub fn desktop_from(reply: str) -> Answer {
     let light = setting(reply, "color-scheme", "u").starts_with("2")
     let calm = setting(reply, "reduced-motion", "u").starts_with("1") || setting(reply, "enable-animations", "b").starts_with("false")
-    .Desktop { scheme: if light { .Light } else { .Dark }, calm }
+    .Desktop { scheme: if light { .Light } else { .Dark }, calm, accent: portal_accent(reply) }
+}
+
+priv fn portal_accent(reply: str) -> Option<u32> {
+    let at = reply.find("\"accent-color\":{\"type\":\"(ddd)\"") catch { NotFound {} => { return .None } }
+    let open = reply.find_from("[", at) catch { NotFound {} => { return .None } }
+    let close = reply.find_from("]", open) catch { NotFound {} => { return .None } }
+    let parts = reply[open + 1..close].clone().split(",")
+    if parts.len() != 3 { return .None }
+    let rgb: u32 = 0
+    for part in parts {
+        let share = std.num.parse_f64(part.trim()) catch { std.Malformed { .. } => { return .None } }
+        if !(share >= 0.0 && share <= 1.0) { return .None }
+        rgb = rgb * 256 + (share * 255.0 + 0.5).to_u32()
+    }
+    .Some(rgb)
 }
 
 priv fn setting(reply: str, name: str, kind: str) -> str {
@@ -171,5 +186,5 @@ pub fn Choice.icon(c: Choice) -> Icon {
 }
 
 pub fn Choice.invitation(c: Choice) -> str {
-    match c { .Dark => "Use the dark theme", .Light => "Use the light theme", .Desktop => "Follow the desktop’s theme" }
+    match c { .Dark => "Use Grayscale’s dark colours", .Light => "Use Grayscale’s light colours", .Desktop => "Use the desktop’s colours" }
 }

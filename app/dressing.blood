@@ -1,0 +1,178 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Wardrobe {
+    pub omarchy: Vec<str> = []
+    pub kde: Vec<str> = []
+    pub schemes: Vec<str> = []
+}
+
+priv const OTHERS: [str; 7] = ["GNOME", "Unity", "Cinnamon", "XFCE", "MATE", "Pantheon", "COSMIC"]
+
+pub fn find_wardrobe() -> Wardrobe needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { return Wardrobe {} }
+    let config = folder_named("XDG_CONFIG_HOME", std.path.join(home, ".config"))
+    let own = folder_named("XDG_DATA_HOME", std.path.join(home, ".local/share"))
+    let state = folder_named("XDG_STATE_HOME", std.path.join(home, ".local/state"))
+    let shared = (std.sys.Env.var("XDG_DATA_DIRS") ?? "").split(":")
+    if shared.len() == 1 && shared[0].is_empty() { shared = ["/usr/local/share", "/usr/share"] }
+    let desktop = std.text.lower(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
+    let elsewhere = false
+    for name in OTHERS { if desktop.contains(std.text.lower(name)) { elsewhere = true } }
+    Wardrobe {
+        omarchy: [std.path.join(state, "omarchy/current"), std.path.join(config, "omarchy/current")]
+        kde: if elsewhere { [] } else { [std.path.join(config, "kdeglobals"), std.path.join(config, "kdedefaults/kdeglobals")] }
+        schemes: [std.path.join(folder, "color-schemes") for folder in listed_folders(own, shared)]
+    }
+}
+
+priv fn folder_named(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.starts_with("/") { value } else { fallback.clone() }
+}
+
+priv fn listed_folders(own: str, shared: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = [own.clone()]
+    for folder in shared { if folder.starts_with("/") { all.push(folder.clone()) } }
+    move all
+}
+
+pub fn Wardrobe.mark(w: Wardrobe) -> str needs { std.sys.Fs } {
+    for folder in w.omarchy {
+        let generation = std.path.join(folder, "theme.generation")
+        if read_small(generation) is .Some(words) { return "omarchy ${words.trim()}" }
+    }
+    let marks: Vec<str> = []
+    for path in w.colour_files() {
+        let stat: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+        if stat is .Some(stat) { marks.push("${stat.modified.ns} ${stat.len} ${stat.inode}") }
+    }
+    std.text.join(marks, ",")
+}
+
+priv fn Wardrobe.colour_files(w: Wardrobe) -> Vec<str> {
+    let all = [std.path.join(folder, "theme/colors.toml") for folder in w.omarchy]
+    for path in w.kde { all.push(path.clone()) }
+    move all
+}
+
+pub fn Wardrobe.tones(w: Wardrobe) -> Option<Tones> needs { std.sys.Fs } {
+    for folder in w.omarchy {
+        if read_small(std.path.join(folder, "theme/colors.toml")) is .Some(words) && omarchy_tones(words) is .Some(tones) { return .Some(tones.clone()) }
+    }
+    let sheets = [read_small(path) ?? "" for path in w.kde]
+    for sheet in sheets { if kde_tones(sheet, sheet) is .Some(tones) { return .Some(tones.clone()) } }
+    for sheet in sheets {
+        let name = ini_value(sheet, "General", "ColorScheme")
+        if name.is_empty() || name.contains("/") { continue }
+        for folder in w.schemes {
+            if read_small(std.path.join(folder, "$name.colors")) is .Some(words) && kde_tones(words, sheet) is .Some(tones) { return .Some(tones.clone()) }
+        }
+    }
+    .None
+}
+
+pub fn Wardrobe.is_half_written(w: Wardrobe) -> bool needs { std.sys.Fs } {
+    for folder in w.omarchy {
+        if (std.sys.Fs.exists(std.path.join(folder, "theme.generation")) ?? false) { return !(read_small(std.path.join(folder, "theme/colors.toml")) is .Some(words) && omarchy_tones(words) is .Some(_)) }
+    }
+    false
+}
+
+priv const GLANCE_NS: u64 = 800_000_000
+priv const HALF_NS: u64 = 200_000_000
+
+pub fn heed(mailbox: Mailbox, wardrobe: Wardrobe, stop: std.sync.WaitFlag) needs { std.sys.Fs, Wake } {
+    let mark = wardrobe.mark()
+    while !stop.wait_timeout(GLANCE_NS) {
+        let now = wardrobe.mark()
+        if now == mark { continue }
+        if wardrobe.is_half_written() && stop.wait_timeout(HALF_NS) { return }
+        mark = if wardrobe.is_half_written() { "" } else { now }
+        mailbox.post(.Dressed(wardrobe.tones()))
+    }
+}
+
+priv const LARGEST: u64 = 262_144
+
+priv fn read_small(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        if std.sys.Fs.stat(path)?.len > LARGEST { return .None }
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+}
+
+priv fn tone_in(doc: toml.Value, names: [str]) -> Option<u32> {
+    for name in names { if doc.get_str(name) is .Some(words) && read_tone(words) is .Some(rgb) { return .Some(rgb) } }
+    .None
+}
+
+priv fn tones_in(doc: toml.Value, names: [str]) -> Vec<u32> { [rgb for name in names if tone_in(doc, [name.clone()]) is .Some(rgb)] }
+
+pub fn omarchy_tones(words: str) -> Option<Tones> {
+    let doc = toml.parse(words) catch { toml.Error { .. } => { return .None } }
+    let .Some(ground) = tone_in(doc, ["background", "color0"]) else { return .None }
+    let .Some(text) = tone_in(doc, ["foreground", "light_foreground", "bright_foreground", "color15", "color7"]) else { return .None }
+    let .Some(accent) = tone_in(doc, ["accent", "blue", "color4"]) else { return .None }
+    .Some(Tones {
+        ground, text, accent
+        float: tone_in(doc, ["lighter_background"]), chosen: tone_in(doc, ["selection"])
+        bright: tone_in(doc, ["bright_foreground", "light_foreground"]), quiet: tone_in(doc, ["dark_foreground"])
+        good: tone_in(doc, ["green", "color2"]), warn: tone_in(doc, ["yellow", "color3"]), bad: tone_in(doc, ["red", "color1"])
+        warmer: tones_in(doc, ["orange", "bright_yellow", "color11"]), spare: tones_in(doc, ["blue", "cyan", "magenta", "yellow", "color4", "color6", "color5"])
+    })
+}
+
+pub fn ini_value(sheet: str, group: str, name: str) -> str {
+    let inside = false
+    for line in sheet.lines() {
+        let words = line.trim()
+        if words.starts_with("[") { inside = words == "[$group]"; continue }
+        if !inside { continue }
+        let at = words.find("=") catch { NotFound {} => { continue } }
+        if words[0..at].trim() == name { return words[at + 1..words.len()].trim() }
+    }
+    ""
+}
+
+priv fn ini_tone(sheet: str, group: str, name: str) -> Option<u32> {
+    let value = ini_value(sheet, group, name)
+    if value.starts_with("#") { return read_tone(value) }
+    let parts = value.split(",")
+    if parts.len() < 3 { return .None }
+    let rgb: u64 = 0
+    for i in 0..3 {
+        let part = std.num.parse_u64(parts[i].trim()) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+        if part > 255 { return .None }
+        rgb = rgb * 256 + part
+    }
+    .Some(rgb.to_u32())
+}
+
+priv fn first_of(tones: [Option<u32>]) -> Option<u32> {
+    for tone in tones { if tone is .Some(_) { return tone } }
+    .None
+}
+
+pub fn kde_tones(sheet: str, chosen: str) -> Option<Tones> {
+    let of = ["Colors:View", "Colors:Window"]
+    let window = ini_tone(sheet, of[1], "BackgroundNormal")
+    let .Some(ground) = first_of([ini_tone(sheet, of[0], "BackgroundNormal"), window]) else { return .None }
+    let .Some(text) = first_of([ini_tone(sheet, of[0], "ForegroundNormal"), ini_tone(sheet, of[1], "ForegroundNormal")]) else { return .None }
+    let .Some(accent) = first_of([ini_tone(chosen, "General", "AccentColor"), ini_tone(sheet, of[0], "DecorationFocus"), ini_tone(sheet, of[1], "DecorationFocus")]) else { return .None }
+    .Some(Tones {
+        ground, text, accent, side: window, quiet: ini_tone(sheet, of[0], "ForegroundInactive")
+        good: ini_tone(sheet, of[0], "ForegroundPositive"), warn: ini_tone(sheet, of[0], "ForegroundNeutral"), bad: ini_tone(sheet, of[0], "ForegroundNegative")
+        spare: [rgb for name in ["ForegroundVisited", "ForegroundLink"] if ini_tone(sheet, of[0], name) is .Some(rgb)]
+    })
+}
+
+pub fn read_tone(words: str) -> Option<u32> {
+    let digits = words.trim().replace("#", "").replace("0x", "")
+    if digits.len() == 3 { digits = "${digits[0..1]}${digits[0..1]}${digits[1..2]}${digits[1..2]}${digits[2..3]}${digits[2..3]}" }
+    if digits.len() == 8 { digits = digits[0..6].clone() }
+    if digits.len() != 6 { return .None }
+    let rgb = std.num.parse_u64_radix(digits, 16) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    .Some(rgb.to_u32())
+}

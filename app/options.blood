@@ -17,6 +17,7 @@ pub struct Options {
     pub help: bool = false
     pub drawing: bool = false
     pub play: str = ""
+    pub wardrobe: Wardrobe = Wardrobe {}
 }
 
 pub fn Options.parse(words: [str]) -> Options {

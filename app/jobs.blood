@@ -56,7 +56,7 @@ pub fn Job.is_change(job: Job) -> bool {
 pub enum Answer {
     Done
     Pong { ms: f64, words: str }
-    Desktop { scheme: Scheme, calm: bool }
+    Desktop { scheme: Scheme, calm: bool, accent: Option<u32> = .None }
     Elsewhere
     Forbidden
     Failed { why: str }

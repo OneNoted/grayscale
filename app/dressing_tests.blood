@@ -1,0 +1,78 @@
+namespace grayscale.tests
+
+const FOREST: str = """
+    mode = "dark"
+    accent = "#8AB4A0"
+    selection = "#33423A"
+    background = "#1B2420"
+    foreground = "#C8D4CC"
+    dark_foreground = "#6A7A70"
+    bright_foreground = "#E4EEE8"
+    red = "#D87878"
+    yellow = "#D8B868"
+    orange = "#D89868"
+    green = "#8AC088"
+    """
+
+const PLASMA: str = """
+    [General]
+    ColorScheme=Sample
+    [Colors:Button]
+    BackgroundNormal=1,2,3
+    [Colors:View]
+    BackgroundNormal=24,26,30
+    DecorationFocus=70,150,220
+    ForegroundInactive=150,155,165
+    ForegroundNegative=220,80,90
+    ForegroundNeutral=240,130,40
+    ForegroundNormal=240,242,245
+    ForegroundPositive=60,170,110
+    [Colors:Window]
+    BackgroundNormal=38,41,46
+    """
+
+test "an Omarchy theme is read by its named roles" {
+    let .Some(tones) = grayscale.omarchy_tones(FOREST) else { assert false; return }
+    assert tones.ground == 0x1B2420 && tones.text == 0xC8D4CC && tones.accent == 0x8AB4A0
+    assert tones.bright == .Some(0xE4EEE8) && tones.chosen == .Some(0x33423A) && tones.warn == .Some(0xD8B868)
+    assert tones.scheme() is .Dark
+}
+
+test "an older or home-made theme with only some roles still works" {
+    let .Some(tones) = grayscale.omarchy_tones("accent = \"#abc\"\nbackground = \"#F4F0E8\"\nforeground = \"302820\"\ncolor1 = \"#a02020\"\ncolor2 = 7\n") else { assert false; return }
+    assert tones.accent == 0xAABBCC && tones.text == 0x302820 && tones.bad == .Some(0xA02020)
+    assert tones.good is .None
+    assert tones.scheme() is .Light
+    for strange in ["", "background = ", "background = \"#1B2420\"", "accent = \"blue\"\nbackground = \"#000000\"\nforeground = \"#ffffff\"", "[[", "\0"] { assert grayscale.omarchy_tones(strange) is .None }
+}
+
+test "a KDE colour scheme is read, and the accent someone chose comes first" {
+    let .Some(tones) = grayscale.kde_tones(PLASMA, PLASMA) else { assert false; return }
+    assert tones.ground == 0x181A1E && tones.side == .Some(0x26292E) && tones.accent == 0x4696DC
+    let chosen = PLASMA.replace("ColorScheme=Sample", "ColorScheme=Sample\nAccentColor=200,60,120")
+    assert grayscale.kde_tones(PLASMA, chosen) is .Some(tones) && tones.accent == 0xC83C78
+    for strange in ["", "[Colors:View]\nBackgroundNormal=1,2\n", "[Colors:View]\nBackgroundNormal=300,1,1\nForegroundNormal=1,1,1\nDecorationFocus=1,1,1", "BackgroundNormal=1,2,3"] { assert grayscale.kde_tones(strange, strange) is .None }
+}
+
+test "the desktop's colours dress the whole app and leave when another choice is made" {
+    let s = connected()
+    s.dress(grayscale.omarchy_tones(FOREST))
+    assert s.theme.c.canvas == grayscale.hex(0x1B2420)
+    told(mut s, .Ask(.Paint(.Dark)))
+    assert s.theme.c == grayscale.Palette.of(.Dark)
+    told(mut s, .Ask(.Paint(.Desktop)))
+    assert s.theme.c.canvas == grayscale.hex(0x1B2420)
+    s.jobs.clear()
+    s.world.running.clear()
+    told(mut s, .Arrived(.Dressed(.None)))
+    assert s.theme.c == grayscale.Palette.of(.Dark)
+    assert asked(s) == [grayscale.Job.ReadDesktop]
+}
+
+test "the portal's accent colours Grayscale's own palette, unless it is out of range" {
+    let reply = "{\"type\":\"a{sa{sv}}\",\"data\":[{\"org.freedesktop.appearance\":{\"color-scheme\":{\"type\":\"u\",\"data\":2},\"accent-color\":{\"type\":\"(ddd)\",\"data\":[0.2,0.4,0.8]}}}]}"
+    assert grayscale.desktop_from(reply) == .Desktop { scheme: .Light, calm: false, accent: .Some(0x3366CC) }
+    assert grayscale.desktop_from(reply.replace("0.8]", "7]")) == .Desktop { scheme: .Light, calm: false }
+    let c = grayscale.Palette.of(.Light).accented(.Light, 0x3366CC)
+    assert c.canvas == grayscale.Palette.of(.Light).canvas && unreadable(c) == ""
+}

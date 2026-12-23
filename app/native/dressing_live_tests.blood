@@ -1,0 +1,67 @@
+namespace grayscale.tests
+
+fn canvas_of(w: ui.Scene<grayscale.Msg>) -> ui.Color {
+    let style = w.slab.shown.style[0]
+    style.bg ?? ui.Color.clear()
+}
+
+test "a new theme fades in like the connection does, also when another one follows at once" {
+    let s = connected()
+    let w = opened(mut s)
+    for _ in 0..80 { let _ = ticked(mut w, mut s) }
+    let (first, last) = (grayscale.hex(0x20242C), grayscale.hex(0xF4F0E8))
+    s.dress(.Some(dusk()))
+    w.invalidate()
+    let before = grayscale.Palette.of(.Dark).canvas
+    let steps: u64 = 0
+    for i in 0..160u64 {
+        if i == 12 { s.dress(.Some(grayscale.Tones { ground: 0xF4F0E8, text: 0x302820, accent: 0x3060A0 })); w.invalidate() }
+        let _ = ticked(mut w, mut s)
+        let now = canvas_of(w)
+        assert grayscale.difference(now, before) < 0.12
+        if now != before { steps += 1 }
+        before = now
+    }
+    assert first != last && canvas_of(w) == last
+    assert steps > 30
+    assert ticked(mut w, mut s) is .Idle
+}
+
+test "any colours a desktop has can be read, connected, grey and in between" {
+    verify.property(seed: 41, trials: 400) { mut t =>
+        let tones = grayscale.Tones {
+            ground: t.pick(0x1000000).to_u32(), text: t.pick(0x1000000).to_u32(), accent: t.pick(0x1000000).to_u32()
+            side: if t.pick(2) == 0 { .Some(t.pick(0x1000000).to_u32()) } else { .None }, chosen: .Some(t.pick(0x1000000).to_u32()), float: .Some(t.pick(0x1000000).to_u32())
+            quiet: if t.pick(2) == 0 { .Some(t.pick(0x1000000).to_u32()) } else { .None }
+            good: .Some(t.pick(0x1000000).to_u32()), warn: .Some(t.pick(0x1000000).to_u32()), bad: .Some(t.pick(0x1000000).to_u32())
+        }
+        let c = grayscale.Palette.dressed(tones)
+        unreadable(c).is_empty() && unreadable(c.tinted(0.0)).is_empty() && unreadable(c.tinted(0.5)).is_empty()
+    }
+}
+
+fn wardrobe() -> grayscale.Wardrobe { grayscale.Wardrobe { omarchy: ["/state/omarchy/current"], kde: ["/config/kdeglobals", "/config/kdedefaults/kdeglobals"], schemes: ["/share/color-schemes"] } }
+
+test "the first desktop with colours wins, and a switch is noticed from one small file" {
+    provide { std.sys.MemFs } {
+        let w = wardrobe()
+        assert w.tones() is .None
+        std.sys.Fs.make_dir_all("/config/kdedefaults")?
+        std.sys.Fs.make_dir_all("/share/color-schemes")?
+        std.sys.write_text("/share/color-schemes/Sample.colors", PLASMA)?
+        std.sys.write_text("/config/kdedefaults/kdeglobals", "[General]\nColorScheme=Sample\n")?
+        assert w.tones() is .Some(tones) && tones.ground == 0x181A1E
+        std.sys.write_text("/config/kdeglobals", PLASMA.replace("24,26,30", "10,10,10"))?
+        assert w.tones() is .Some(tones) && tones.ground == 0x0A0A0A
+        std.sys.Fs.make_dir_all("/state/omarchy/current/theme")?
+        std.sys.write_text("/state/omarchy/current/theme/colors.toml", FOREST)?
+        std.sys.write_text("/state/omarchy/current/theme.generation", "1-1\n")?
+        assert w.tones() is .Some(tones) && tones.ground == 0x1B2420
+        let before = w.mark()
+        std.sys.write_text("/state/omarchy/current/theme.generation", "2-2\n")?
+        assert w.mark() != before
+        std.sys.write_text("/state/omarchy/current/theme/colors.toml", "mode = \"da")?
+        assert w.is_half_written()
+        assert w.tones() is .Some(tones) && tones.ground == 0x0A0A0A
+    }
+}

@@ -15,6 +15,8 @@ pub struct State {
     pub theme: Theme = Theme.of(.Dark)
     pub choice: Choice = .Desktop
     pub desktop: Scheme = .Dark
+    pub tones: Option<Tones> = .None
+    accent: Option<u32> = .None
     pub calm: bool = false
     pub motion: settings.Motion = .Desktop
     still: bool = false
@@ -165,6 +167,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             if job.unsettles() { s.survey_again() }
             s.exits.arrange(s.world)
         }
+        .Dressed(tones) => s.dress(move tones)
         .Files(news) => s.grant_all(s.files.hear(move news, s.screen is .Files), mut cmds)
     }
 }
@@ -239,8 +242,9 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.world.delays.insert(pinged(job), .Took(ms))
             s.world.ping = .Some(Pong { device: pinged(job), words: words.clone(), reached: true, at: s.world.now })
         }
-        .Desktop { scheme, calm } => {
+        .Desktop { scheme, calm, accent } => {
             s.desktop = scheme
+            s.accent = accent
             s.still_desktop = calm
             s.wear()
         }
@@ -414,7 +418,18 @@ priv fn State.show(mut s: State, move toast: Toast, mut cmds: ui.Cmds<Msg>) {
 priv fn State.wear(mut s: State) {
     s.calm = s.still || s.still_desktop || s.motion is .Reduced
     s.theme.calm = s.calm
-    s.theme.wear(match s.choice { .Dark => .Dark, .Light => .Light, .Desktop => s.desktop })
+    let scheme: Scheme = match s.choice { .Dark => .Dark, .Light => .Light, .Desktop => if s.tones is .Some(tones) { tones.scheme() } else { s.desktop } }
+    if !(s.choice is .Desktop) { s.theme.wear(scheme, Palette.of(scheme)) }
+    else if s.tones is .Some(tones) { s.theme.wear(scheme, Palette.dressed(tones)) }
+    else if s.accent is .Some(rgb) { s.theme.wear(scheme, Palette.of(scheme).accented(scheme, rgb)) }
+    else { s.theme.wear(scheme, Palette.of(scheme)) }
+}
+
+pub fn State.dress(mut s: State, move tones: Option<Tones>) {
+    if s.tones == tones { return }
+    s.tones = move tones
+    if s.tones is .None && s.choice is .Desktop { s.start_job(.ReadDesktop) }
+    s.wear()
 }
 
 priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {

@@ -58,8 +58,10 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Wake, std.tasks.PoolTasks } {
         let options = Options.parse(std.os.args())
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
+        options.wardrobe = find_wardrobe()
         let settings = settings_folder()
         let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings), remembered_fold(settings), remembered_exits(settings))
+        state.dress(options.wardrobe.tones())
         state.files.places = files.find_places(settings)
         state.serve.home = state.files.places.home.clone()
         state.terminal = std.sys.Env.var("TERMINAL") ?? ""

@@ -80,13 +80,15 @@ A screen draws a virtual list with `Theme.rolling()`, so the wheel also scrolls 
 
 `Palette.tinted` turns any palette grey, keeps its contrast and leaves warnings and errors in colour. Don’t write a colour into a screen or a piece.
 
+“Same as the desktop” reads the desktop’s own colours. `Wardrobe` in `app/dressing.blood` looks for the current Omarchy theme first, then KDE’s `kdeglobals`, and turns what it finds into `Tones`. `Palette.dressed` in `app/design/tones.blood` makes a whole palette from those. It moves every colour until text reads at 7:1 and everything else at 4.5:1 on all the surfaces it can lie on, also when the window is grey. A theme’s yellow is only used for warnings when it looks like one. Without any theme, the portal’s accent colour goes on top of Grayscale’s own palette. One thread checks `theme.generation`, or `kdeglobals`, about once a second, and a change fades in with the same spring as connecting. To try a theme, point `XDG_STATE_HOME` or `XDG_CONFIG_HOME` at a pretend folder. Never switch the real theme for a test.
+
 Blood’s UI library ignores files dropped on the window on Linux, so files are chosen in the app’s own picker.
 
 The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, which adds the changes that are still on their way, and change them with `Ask.Change`. The switch then turns at once and goes back by itself if the daemon refuses. `Ask.Confirm` opens a dialog with Cancel focused.
 
 ## Pinned dependencies
 
-Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `xml` package comes the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. Neither is committed.
+Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `toml`, `xml` and `fuzzy` packages come the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. Neither is committed.
 
 Blood draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native) on Linux. The usual build brings along OpenGL, two more shader languages and a 200 MB reservation of graphics memory ([anomalyco/blood#812](https://github.com/anomalyco/blood/issues/812)), so `graphics/build.sh` builds it with only Vulkan and one patched line. The Graphics library workflow runs that script and publishes the result as a release of its own. `scripts/setup.sh` downloads it and checks its SHA-256 digest, and it becomes part of the program. To move to a new version, change the tag and commit in `graphics/build.sh`, run the workflow with a new release name, then change the name and digests in `scripts/setup.sh`.
 
