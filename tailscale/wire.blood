@@ -1,0 +1,93 @@
+namespace tailscale
+
+priv const SLICE_MS: u64 = 100
+priv const HEAD_LIMIT: u64 = 65_536
+
+linear struct Wire {
+    fd: std.os.Fd
+    poller: std.sys.Poller
+    received: std.bytes.Bytes
+    patience_ms: Option<u64>
+}
+
+@derive(Copy, Eq)
+enum Received { More, End, Stopped }
+
+fn Wire.over(move fd: std.os.Fd) -> Wire needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+    errdefer std.sys.Net.close_quiet(move fd)
+    let poller = try {
+        std.sys.Net.set_nonblocking(fd, true)?
+        let poller = std.sys.Poll.open()?
+        std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        poller
+    } catch { _ => { fail .Offline } }
+    Wire { fd, poller, received: std.bytes.Bytes.with_capacity(65_536), patience_ms: .None }
+}
+
+fn Wire.close(move w: Wire) needs { std.sys.Net, std.sys.Poll } {
+    let Wire { fd, poller, .. } = move w
+    std.sys.Poll.close(mut poller) ?? ()
+    std.sys.Net.close_quiet(move fd)
+}
+
+fn Wire.send(mut w: Wire, bytes: std.bytes.Bytes, stop: std.sync.WaitFlag) -> Ending
+    needs { std.sys.Net, std.sys.Poll } fails { ApiError }
+{
+    let sent: u64 = 0
+    while sent < bytes.len() {
+        if stop.is_set() { return .Stopped }
+        let moved = try { std.sys.Net.send_from(w.fd, bytes, sent)? } catch { e => waiting(e)? }
+        if moved == 0 && !w.settle(.Writable, stop)? { return .Stopped }
+        sent += moved
+    }
+    .Finished
+}
+
+fn Wire.receive(mut w: Wire, stop: std.sync.WaitFlag) -> Received needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+    loop {
+        if stop.is_set() { return .Stopped }
+        let got: Option<u64> = try { .Some(std.sys.Net.recv_upto(w.fd, mut w.received, 65_536)?) } catch { e => { let _ = waiting(e)?; .None } }
+        if got is .Some(count) { return if count == 0 { .End } else { .More } }
+        if !w.settle(.Readable, stop)? { return .Stopped }
+    }
+}
+
+fn Wire.receive_head(mut w: Wire, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+    loop {
+        if parse_head(w.received.view_of())? is .Some(head) {
+            if head.status >= 200 && head.status < 300 {
+                w.received.consume(head.start)
+                return .Some(move head)
+            }
+            while w.received.len() < head.start + HEAD_LIMIT && w.receive(stop)? is .More {}
+            let _ = accept(parse_response(w.received.view_of())?)?
+        }
+        if w.received.len() > HEAD_LIMIT { fail .Garbled("a response without an end to its headers") }
+        match w.receive(stop)? {
+            .More => ()
+            .Stopped => return .None
+            .End => fail .Garbled("a response that ended early")
+        }
+    }
+}
+
+fn Wire.settle(mut w: Wire, side: std.sys.InterestFlag, stop: std.sync.WaitFlag) -> bool needs { std.sys.Poll } fails { ApiError } {
+    let events: Vec<std.sys.PollEvent> = []
+    let waited: u64 = 0
+    try {
+        std.sys.Poll.modify_fd(mut w.poller, w.fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(side))?
+        while std.sys.Poll.wait(mut w.poller, mut events, .Some(SLICE_MS * 1_000_000))? == 0 {
+            if stop.is_set() { return false }
+            waited += SLICE_MS
+            if w.patience_ms is .Some(limit) && waited >= limit { fail ApiError.TimedOut }
+        }
+        true
+    } catch {
+        std.sys.IoError { .. } => fail .Offline
+        _ => ?
+    }
+}
+
+priv fn waiting(error: std.sys.IoError) -> u64 fails { ApiError } {
+    if error.kind is .WouldBlock || error.is_interrupted() { 0 } else { fail .Offline }
+}

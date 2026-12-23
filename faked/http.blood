@@ -64,6 +64,7 @@ priv fn encode_reply(reply: Reply) -> std.bytes.Bytes {
         200 => "OK"
         201 => "Created"
         204 => "No Content"
+        207 => "Multi-Status"
         400 => "Bad Request"
         403 => "Forbidden"
         404 => "Not Found"

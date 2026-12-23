@@ -12,6 +12,7 @@ priv enum Stage {
 priv linear struct Client {
     fd: std.os.Fd
     token: u64
+    asks_folders: bool = false
     inbox: std.bytes.Bytes
     outbox: std.bytes.Bytes
     stage: Stage = .Asking
@@ -21,9 +22,18 @@ priv linear struct Client {
 pub fn run(socket: str, scene: Scene, tick_ms: u64, ready: std.sync.WaitFlag, stop: std.sync.WaitFlag)
     needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
 {
+    let none = std.sync.Atomic.new<u64>(NO_DOOR)
+    run_with_folders(socket, scene, tick_ms, ready, stop, none)?
+}
+
+pub fn run_with_folders(socket: str, scene: Scene, tick_ms: u64, ready: std.sync.WaitFlag, stop: std.sync.WaitFlag, port: std.sync.Atomic<u64>)
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
+{
+    let door = open_door(port)?
+    defer { if move door is .Some(fd) { std.sys.Net.close_quiet(move fd) } }
     let listener = listen(socket)?
     ready.notify_all()
-    serve(move listener, new_world(scene, std.sys.Clock.wall()), tick_ms, stop)?
+    serve(move listener, door, new_world(scene, std.sys.Clock.wall()), tick_ms, stop)?
     std.sys.Fs.remove(socket)?
 }
 
@@ -43,13 +53,14 @@ priv fn listen(socket: str) -> std.os.Fd needs { std.sys.Unix, std.sys.Net, std.
     listener
 }
 
-priv fn serve(move listener: std.os.Fd, move world: World, tick_ms: u64, stop: std.sync.WaitFlag)
+priv fn serve(move listener: std.os.Fd, door: Option<std.os.Fd>, move world: World, tick_ms: u64, stop: std.sync.WaitFlag)
     needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
 {
     defer std.sys.Net.close_quiet(move listener)
     let poller = std.sys.Poll.open()?
     defer { std.sys.Poll.close(mut poller) ?? () }
     std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    if door is .Some(fd) { std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: DOOR }, std.sys.Interest.of(.Readable))? }
     let clients = Vec.new_linear<Client>()
     defer { clients.drain_with { move c => hang_up(move c) } }
     let events: Vec<std.sys.PollEvent> = []
@@ -63,9 +74,13 @@ priv fn serve(move listener: std.os.Fd, move world: World, tick_ms: u64, stop: s
         }
         while accept_one(listener) is .Some(fd) {
             clients.push_linear(Client { fd, token: next_token, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() })
-            let last = clients.len_linear() - 1
-            std.sys.Poll.register_fd(mut poller, clients[last].fd.borrow(), std.sys.Token { raw: next_token }, std.sys.Interest.of(.Readable))?
             next_token += 1
+            watch_last(clients, mut poller)?
+        }
+        while accept_folders(door) is .Some(fd) {
+            clients.push_linear(Client { fd, token: next_token, asks_folders: true, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() })
+            next_token += 1
+            watch_last(clients, mut poller)?
         }
         for i in 0..clients.len_linear() { listen_to(mut clients[i], mut world) }
         for i in 0..clients.len_linear() { tell(mut clients[i], world.announcements) }
@@ -82,6 +97,19 @@ priv fn serve(move listener: std.os.Fd, move world: World, tick_ms: u64, stop: s
         events.clear()
         let _ = std.sys.Poll.wait(mut poller, mut events, .Some(std.num.min(due - std.num.min(now, due), 50_000_000)))?
     }
+}
+
+priv const DOOR: u64 = 0xffff_ffff
+
+priv fn watch_last(clients: Vec<Client>, mut poller: std.sys.Poller) needs { std.sys.Poll } fails { std.sys.IoError } {
+    let last = clients.len_linear() - 1
+    std.sys.Poll.register_fd(mut poller, clients[last].fd.borrow(), std.sys.Token { raw: clients[last].token }, std.sys.Interest.of(.Readable))?
+}
+
+priv fn accept_folders(door: Option<std.os.Fd>) -> Option<std.os.Fd> needs { std.sys.Net } {
+    let .Some(fd) = door else { return .None }
+    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Net.accept_nonblocking(fd)?) } catch { std.sys.IoError { .. } => .None }
+    move accepted
 }
 
 priv fn accept_one(listener: std.os.Fd) -> Option<std.os.Fd> needs { std.sys.Unix, std.sys.Net } {
@@ -131,6 +159,10 @@ priv fn hear(mut c: Client, mut world: World) needs { std.sys.Fs } {
             if world.stalled {
                 if asked.path.starts_with("/localapi/v0/files/") { say_half(mut c, answer(mut world, asked, [])) }
                 c.stage = .Ignored
+                return
+            }
+            if c.asks_folders {
+                if backend_of(world) is .Running { say(mut c, answer_folders(world, asked)) } else { c.gone = true }
                 return
             }
             if asked.host != "" && asked.host != "local-tailscaled.sock" { say(mut c, refuse(403, "invalid localapi request")); return }

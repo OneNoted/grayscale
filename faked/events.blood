@@ -1,7 +1,6 @@
 namespace faked
 
-@derive(Copy)
-priv struct Plot { urgent: bool = false, key_days: u64 = 90, joins_after: Option<u64> = .None, joined: u64 = 0 }
+priv struct Plot { urgent: bool = false, key_days: u64 = 90, joins_after: Option<u64> = .None, joined: u64 = 0, dozing: str = "" }
 
 priv const NEWCOMERS: [(str, str); 3] = [("thinkpad", "linux"), ("field-notes", "iOS"), ("sparrow", "windows")]
 
@@ -40,6 +39,7 @@ priv fn pretend(mut w: World, path: str, query: str) -> Reply {
         "pretend/stall" => w.stalled = true
         "pretend/join" => join(mut w)
         "pretend/urgent" => w.plot.urgent = true
+        "pretend/doze" => w.plot.dozing = query_value(query, "device")
         "pretend/key" => {
             w.plot.key_days = std.num.parse_u64(query_value(query, "days")) ?? 0
             announce_network(mut w)

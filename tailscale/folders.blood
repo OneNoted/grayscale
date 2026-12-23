@@ -1,0 +1,187 @@
+namespace tailscale
+
+pub const TAILDRIVE: str = "100.100.100.100:8080"
+
+@derive(Eq, Show)
+pub enum RemoteItem { Folder { name: str }, File { name: str, size: Option<u64> } }
+
+@derive(Eq, Show)
+pub struct RemoteShare { pub device: str, pub name: str }
+
+@derive(Eq, Show)
+pub struct Elsewhere { pub shares: Vec<RemoteShare> = [], pub silent: Vec<str> = [] }
+
+priv const CONNECT_MS: u64 = 5_000
+priv const LISTING_MS: u64 = 10_000
+priv const DOWNLOAD_MS: u64 = 60_000
+priv const LISTING_LIMIT: u64 = 16_777_216
+priv const WANTED: str = "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/></prop></propfind>"
+
+pub fn RemoteItem.name(item: RemoteItem) -> str { match item { .Folder(name) => name.clone(), .File { name, .. } => name.clone() } }
+
+pub fn dav_address(at: str, path: Vec<str>) -> str { "dav://$at${remote_path(path)}" }
+
+pub fn shared_folders(at: str, status: Status, stop: std.sync.WaitFlag) -> Option<Elsewhere>
+    needs { std.sys.Net, std.sys.Poll } fails { ApiError, ShareError }
+{
+    if !status.may_open_folders { fail ShareError.NotAllowed }
+    let .Some(devices) = list_folder(at, [status.tailnet.clone()], stop)? else { return .None }
+    let found = Elsewhere {}
+    for device in devices {
+        let name = device.name()
+        let answer = try list_folder(at, [status.tailnet.clone(), name.clone()], stop)
+        match move answer {
+            .Ok(.Some(shares)) => for share in shares { found.shares.push(RemoteShare { device: name.clone(), name: share.name() }) }
+            .Ok(.None) => return .None
+            .Err(error) => {
+                if error is .Offline { fail move error }
+                found.silent.push(name)
+            }
+        }
+    }
+    .Some(move found)
+}
+
+pub fn list_folder(at: str, path: Vec<str>, stop: std.sync.WaitFlag) -> Option<Vec<RemoteItem>>
+    needs { std.sys.Net, std.sys.Poll } fails { ApiError }
+{
+    let .Some(wire) = reach(at, stop)? else { return .None }
+    defer wire.close()
+    wire.patience_ms = .Some(LISTING_MS)
+    let .Some(head) = wire.ask("PROPFIND ${remote_path(path)} HTTP/1.0\r\nHost: $at\r\nDepth: 1\r\nContent-Type: application/xml\r\nContent-Length: ${WANTED.len()}\r\n\r\n$WANTED", stop)? else { return .None }
+    if head.status != 207 { fail .Garbled("a folder on another device") }
+    loop {
+        if wire.received.len() > LISTING_LIMIT { fail .Garbled("a folder with this many files") }
+        match wire.receive(stop)? {
+            .More => ()
+            .Stopped => return .None
+            .End => break
+        }
+    }
+    if head.length is .Some(length) && length != wire.received.len() { fail .Garbled("a listing that ended early") }
+    .Some(read_listing(wire.received.view_of(), path)?)
+}
+
+pub fn save_remote(at: str, path: Vec<str>, folder: str, stop: std.sync.WaitFlag, on_progress: |u64, u64|) -> Option<str>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs } fails { ApiError, FileError }
+{
+    let name = if path.is_empty() { "" } else { path[path.len() - 1].clone() }
+    if !is_plain_name(name) { fail FileError { path: name.clone(), message: "This is not a safe file name" } }
+    let .Some(wire) = reach(at, stop)? else { return .None }
+    defer wire.close()
+    wire.patience_ms = .Some(DOWNLOAD_MS)
+    let .Some(head) = wire.ask("GET ${remote_path(path)} HTTP/1.0\r\nHost: $at\r\n\r\n", stop)? else { return .None }
+    let .Some(size) = head.length else { fail .Garbled("a file without a size") }
+    if head.status != 200 { fail .Garbled("a file on another device") }
+    let (file, saved_as) = create_beside(folder, name)?
+    let complete = false
+    defer {
+        std.sys.Fs.close_quiet(move file)
+        if !complete { std.sys.Fs.remove(saved_as) ?? () }
+    }
+    let saved: u64 = 0
+    loop {
+        if saved + wire.received.len() > size { fail .Garbled("a file that is longer than its size") }
+        if !wire.received.is_empty() {
+            std.sys.Fs.write_all(file, wire.received.view_of()) catch { e => fail file_error(saved_as, e) }
+            saved += wire.received.len()
+            wire.received.clear()
+            on_progress(saved, size)
+        }
+        match wire.receive(stop)? {
+            .More => ()
+            .Stopped => return .None
+            .End => break
+        }
+    }
+    if saved != size { fail .Garbled("a file that ended early") }
+    complete = true
+    .Some(saved_as.clone())
+}
+
+priv fn remote_path(path: Vec<str>) -> str {
+    let whole = ""
+    for part in path {
+        whole.push("/")
+        whole.push(escaped(part))
+    }
+    if whole.is_empty() { "/" } else { whole }
+}
+
+priv fn reach(at: str, stop: std.sync.WaitFlag) -> Option<Wire> needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+    let start = try { std.sys.Net.connect_start(socket_address(at)?)? } catch { std.sys.IoError { .. } => fail .Offline, _ => ? }
+    let fd = match move start { .Connected(fd) => move fd, .InProgress(fd) => move fd }
+    let wire = Wire.over(move fd)?
+    errdefer wire.close()
+    wire.patience_ms = .Some(CONNECT_MS)
+    if !wire.settle(.Writable, stop)? {
+        wire.close()
+        return .None
+    }
+    std.sys.Net.connect_finish(wire.fd) catch { _ => fail .Offline }
+    .Some(wire)
+}
+
+priv fn socket_address(at: str) -> std.sys.SocketAddr fails { ApiError } {
+    let colon = std.text.rfind(at, ":") catch { NotFound {} => fail .Garbled("the address of the shared folders") }
+    let port = std.num.parse_u64(at[colon + 1..at.len()]) ?? 0
+    let ip = (try std.sys.IpAddr.parse(at[0..colon])).ok()
+    if ip is .Some(ip) && port > 0 && port <= 65_535 { return std.sys.SocketAddr.from_ip(ip, port.to_u16()) }
+    fail .Garbled("the address of the shared folders")
+}
+
+priv fn Wire.ask(mut w: Wire, request: str, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+    if w.send(std.bytes.Bytes.from_vec(std.bytes.of_str(request)), stop)? is .Stopped { return .None }
+    w.receive_head(stop)?
+}
+
+priv struct Listed { href: str = "", folder: bool = false, size: Option<u64> = .None }
+
+priv fn read_listing(bytes: [u8], path: Vec<str>) -> Vec<RemoteItem> fails { ApiError } {
+    let responses = try { read_responses(bytes)? } catch {
+        xml.Error.Malformed { .. } | xml.Error.Truncated(_) | xml.Error.TooLarge { .. } | xml.Error.TooManyAttributes { .. } | xml.Error.WrongState(_) => fail .Garbled("a folder on another device")
+    }
+    let items: Vec<RemoteItem> = []
+    let itself = false
+    for response in responses {
+        let parts = [unescaped(part) for part in response.href.split("/") if !part.is_empty()]
+        if parts == path { itself = true; continue }
+        if parts.len() != path.len() + 1 || parts.slice(0, path.len()) != path || !is_plain_name(parts[path.len()]) { fail .Garbled("a listing that points outside its folder") }
+        let name = parts[path.len()].clone()
+        items.push(if response.folder { .Folder(name) } else { .File { name, size: response.size } })
+    }
+    if !itself { fail .Garbled("a listing of another folder") }
+    items.sort_by { a, b => std.text.lower(a.name()).cmp(std.text.lower(b.name())) }
+    let folders = [item.clone() for item in items if item is .Folder(_)]
+    for item in items { if item is .File { .. } { folders.push(item.clone()) } }
+    folders
+}
+
+priv fn read_responses(bytes: [u8]) -> Vec<Listed> fails { xml.Error } {
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+    let found: Vec<Listed> = []
+    let now = Listed {}
+    let words = ""
+    loop {
+        let .Token(token) = scanner.next()? else { break }
+        let buffer = scanner.buffer()
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                words = ""
+                if token.named(buffer, "response") { now = Listed {} }
+                if token.named(buffer, "collection") { now.folder = true }
+            }
+            .Text => words.push(xml.decode(token.content(buffer)))
+            .Cdata => words.push(std.text.from_utf8_lossy(token.content(buffer)))
+            .EndTag => {
+                if token.named(buffer, "href") && now.href.is_empty() { now.href = words.trim() }
+                if token.named(buffer, "getcontentlength") { now.size = (try std.num.parse_u64(words.trim())).ok() }
+                if token.named(buffer, "response") { found.push(std.mem.replace(mut now, Listed {})) }
+            }
+            .Comment | .Pi | .Declaration => ()
+        }
+    }
+    move found
+}

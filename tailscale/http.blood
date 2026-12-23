@@ -40,6 +40,7 @@ priv fn parse_head(bytes: [u8]) -> Option<Head> fails { ApiError } {
             head.start = at
             return .Some(move head)
         }
+        if std.text.lower(line).starts_with("transfer-encoding:") { fail .Garbled("a response in pieces") }
         if line.starts_with("Etag: ") { head.etag = line.replace("Etag: ", "") }
         if line.starts_with("Content-Length: ") {
             head.length = .Some(std.num.parse_u64(line.replace("Content-Length: ", "")) catch { _ => fail .Garbled("a content length") })

@@ -70,7 +70,7 @@ pub fn delete_waiting(name: str) needs { Daemon } fails { ApiError } {
 pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress: |u64|) -> Option<str>
     needs { Daemon, std.sys.Fs } fails { ApiError, FileError }
 {
-    if name.is_empty() || name == "." || name == ".." || name.contains("/") {
+    if !is_plain_name(name) {
         fail FileError { path: name.clone(), message: "This is not a safe file name" }
     }
     let (file, path) = create_beside(folder, name)?
@@ -92,6 +92,8 @@ pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress
     complete = true
     .Some(path.clone())
 }
+
+priv fn is_plain_name(name: str) -> bool { !(name.is_empty() || name == "." || name == ".." || name.contains("/") || name.contains("\0")) }
 
 priv fn create_beside(folder: str, name: str) -> (std.os.Fd, str) needs { std.sys.Fs } fails { FileError } {
     let dot = std.text.rfind(name, ".") ?? 0

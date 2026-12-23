@@ -1,0 +1,188 @@
+namespace tailscale.tests
+
+fn Den.host_folders(den: Den, scene: faked.Scene, port: std.sync.Atomic<u64>) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
+    faked.run_with_folders(den.socket, scene, 20, den.ready, den.stop, port) ?? ()
+}
+
+fn sketch(items: Vec<tailscale.RemoteItem>) -> Vec<str> {
+    [match item { .Folder(name) => "$name/", .File { name, size } => "$name ${size ?? 0}" } for item in items]
+}
+
+fn poke(path: str) needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: path.clone() })?
+}
+
+test "folders on other devices are found, opened and saved without overwriting" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let port = std.sync.Atomic.new<u64>(0)
+        scope {
+            let server = fork { den.host_folders(.Home, port) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let at = "127.0.0.1:${port.load(.Acquire)}"
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let go = std.sync.WaitFlag.new()
+                defer go.close()
+                let status = tailscale.status()?
+                let .Some(found) = tailscale.shared_folders(at, status, go)? else { assert false; return }
+                assert [("${share.name} on ${share.device}") for share in found.shares] == ["films on attic-nas", "photos on attic-nas", "scans on lantern"]
+                assert found.silent.is_empty()
+                let photos: Vec<str> = ["Harbour Finch", "attic-nas", "photos"]
+                assert sketch(tailscale.list_folder(at, photos, go)? ?? []) == ["2025 & before/", "harbour 100%.jpg 420000", "läsmig.txt 12", "nothing yet.txt 0"]
+                assert sketch(tailscale.list_folder(at, ["Harbour Finch", "attic-nas", "photos", "2025 & before"], go)? ?? []) == ["garden.jpg 48000"]
+                assert tailscale.list_folder(at, ["Harbour Finch", "lantern", "scans"], go)? == .Some([])
+                std.sys.write_text(den.path("harbour 100%.jpg"), "mine")?
+                let steps: Vec<u64> = []
+                let .Some(saved) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "harbour 100%.jpg"], den.folder, go) { got, size =>
+                    assert size == 420_000
+                    steps.push(got)
+                }? else { assert false; return }
+                assert saved == den.path("harbour 100% (1).jpg")
+                assert std.sys.Fs.read_text(den.path("harbour 100%.jpg"))? == "mine"
+                assert std.sys.Fs.read(saved)?.len() == 420_000
+                assert steps.len() > 2 && steps[steps.len() - 1] == 420_000
+                let .Some(empty) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], den.folder, go) { _, _ => () }? else { assert false; return }
+                assert std.sys.Fs.read(empty)?.is_empty()
+                let missing = try tailscale.list_folder(at, ["Harbour Finch", "attic-nas", "music"], go)
+                assert missing is .Err(.Refused { status: 404, .. })
+                poke("pretend/doze?device=attic-nas")?
+                let .Some(partly) = tailscale.shared_folders(at, status, go)? else { assert false; return }
+                assert partly.silent == ["attic-nas"] && partly.shares.len() == 1
+                tailscale.switch_account("c3d4")?
+                let barred = try { let _ = tailscale.shared_folders(at, tailscale.status()?, go)?; false } catch { tailscale.ShareError.NotAllowed => true, tailscale.ShareError.BadName | tailscale.ShareError.NameTaken | tailscale.ShareError.NotFound | tailscale.ShareError.BadFolder(_) => false, _ => ? }
+                assert barred
+            }
+        }
+    }
+}
+
+fn answer_folders_once(listener: std.os.Fd, reply: [u8]) -> bool needs { std.sys.Net } {
+    try {
+        let client = std.sys.Net.accept(listener)?
+        defer std.sys.Net.close_quiet(move client)
+        let asked = std.bytes.Bytes.new()
+        while asked.view_of().find(0, asked.len(), b"\r\n\r\n") == asked.len() { if std.sys.Net.recv_upto(client, mut asked, 4096)? == 0 { return false } }
+        std.sys.Net.send(client, reply)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+@derive(Copy)
+enum Asking { Listing, Saving }
+
+fn reply_to(asking: Asking, reply: str, folder: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let at = "127.0.0.1:${std.sys.Net.local_port(listener)?}"
+    let bytes = std.bytes.of_str(reply)
+    let never = std.sync.WaitFlag.new()
+    defer never.close()
+    let words = ""
+    scope {
+        let server = fork { answer_folders_once(listener, bytes) }
+        words = try {
+            match asking {
+                .Listing => std.text.join(sketch(tailscale.list_folder(at, ["net", "nas"], never)? ?? []), ", ")
+                .Saving => { let _ = tailscale.save_remote(at, ["net", "nas", "films", "a.mp4"], folder, never) { _, _ => () }?; "saved" }
+            }
+        } catch {
+            tailscale.ApiError.Garbled(what) => "garbled: $what"
+            tailscale.ApiError.Refused { status, .. } => "refused: $status"
+            tailscale.ApiError.Offline => "offline"
+            tailscale.ApiError.TimedOut => "timed out"
+            tailscale.ApiError.Conflict | tailscale.ApiError.Forbidden(_) => "other"
+            tailscale.FileError { message, .. } => message
+        }
+        let _ = std.tasks.Task.join_ok(move server)
+    }
+    move words
+}
+
+fn listing(hrefs: Vec<str>) -> str {
+    let body = "<D:multistatus xmlns:D=\"DAV:\">"
+    for href in hrefs { body.push("<D:response><D:href>$href</D:href><D:propstat><D:prop><D:resourcetype/></D:prop></D:propstat></D:response>") }
+    body.push("</D:multistatus>")
+    "HTTP/1.0 207 Multi-Status\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+}
+
+test "an answer from the folder server is refused rather than followed or guessed at" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert reply_to(.Listing, listing(["/net/nas/", "/net/nas/a.txt", "/net/nas/B%20c.txt"]), "")? == "a.txt 0, B c.txt 0"
+        for outside in ["/net/other/a.txt", "/net/nas/films/a.txt", "/net/a.txt", "http://evil.example.com/net/nas/a.txt", "/net/nas/..", "/net/nas/%2E%2E", "/net/nas/..%2F.ssh", "/net/nas/a%00b"] {
+            assert reply_to(.Listing, listing(["/net/nas/", outside.clone()]), "")? == "garbled: a listing that points outside its folder"
+        }
+        assert reply_to(.Listing, listing(["/net/nas/a.txt"]), "")? == "garbled: a listing of another folder"
+        assert reply_to(.Listing, listing([]), "")? == "garbled: a listing of another folder"
+        assert reply_to(.Listing, "HTTP/1.1 207 Multi-Status\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n", "")? == "garbled: a response in pieces"
+        assert reply_to(.Listing, "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\n\r\n", "")? == "refused: 302"
+        assert reply_to(.Listing, "HTTP/1.1 200 OK\r\n\r\n<html></html>", "")? == "garbled: a folder on another device"
+        assert reply_to(.Listing, "HTTP/1.1 207 Multi-Status\r\n\r\n<D:multistatus><D:resp", "")? == "garbled: a folder on another device"
+        assert reply_to(.Listing, "HTTP/1.1 207 Multi-Status\r\nContent-Length: 900\r\n\r\n<a/>", "")? == "garbled: a listing that ended early"
+        assert reply_to(.Listing, "SSH-2.0-OpenSSH\r\n\r\n", "")? == "garbled: a status line"
+    }
+}
+
+test "a file that lies about its size leaves nothing behind" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        assert reply_to(.Saving, "HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\nfour", folder.path())? == "saved"
+        std.sys.Fs.remove(std.path.join(folder.path(), "a.mp4"))?
+        assert reply_to(.Saving, "HTTP/1.0 200 OK\r\nContent-Length: 40\r\n\r\nshort", folder.path())? == "garbled: a file that ended early"
+        assert reply_to(.Saving, "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nlong", folder.path())? == "garbled: a file that is longer than its size"
+        assert reply_to(.Saving, "HTTP/1.0 200 OK\r\n\r\nany", folder.path())? == "garbled: a file without a size"
+        assert reply_to(.Saving, "HTTP/1.0 301 Moved\r\nLocation: /net/nas/b\r\nContent-Length: 0\r\n\r\n", folder.path())? == "refused: 301"
+        assert std.sys.Fs.list(folder.path())?.is_empty()
+    }
+}
+
+test "looking and saving can be stopped at any moment" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let port = std.sync.Atomic.new<u64>(0)
+        let quit = std.sync.WaitFlag.new()
+        defer quit.close()
+        scope {
+            let server = fork { den.host_folders(.Home, port) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let at = "127.0.0.1:${port.load(.Acquire)}"
+            let halt = std.sync.WaitFlag.new()
+            defer halt.close()
+            let film: Vec<str> = ["Harbour Finch", "attic-nas", "films", "ferry crossing.mp4"]
+            assert tailscale.save_remote(at, film, folder.path(), halt) { _, _ => halt.notify_all() }? is .None
+            assert !std.sys.Fs.exists(den.path("ferry crossing.mp4"))?
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } { poke("pretend/stall")? }
+            let asked = std.sys.Clock.now()
+            let impatient = fork { let _ = quit.wait_timeout(300_000_000); quit.notify_all() }
+            let given_up = try tailscale.list_folder(at, ["Harbour Finch"], quit)
+            let waited = std.sys.Clock.now() - asked
+            std.tasks.Task.join_ok(move impatient)
+            assert given_up is .Ok(.None)
+            assert waited < 900_000_000
+        }
+    }
+}
+
+test "nobody at the address, or no address at all, is an answer too" {
+    provide { std.sys.Host } {
+        let never = std.sync.WaitFlag.new()
+        defer never.close()
+        let door = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(door) ?? 0
+        std.sys.Net.close_quiet(move door)
+        let at = "127.0.0.1:$port"
+        let nobody = try tailscale.list_folder(at, ["net"], never)
+        assert nobody is .Err(.Offline)
+        for odd in ["", "example.com:80", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:99999"] {
+            let outcome = try tailscale.list_folder(odd, ["net"], never)
+            assert outcome is .Err(.Garbled(_))
+        }
+        assert tailscale.dav_address(tailscale.TAILDRIVE, ["Harbour Finch", "attic-nas", "2025 & before"]) == "dav://100.100.100.100:8080/Harbour%20Finch/attic-nas/2025%20%26%20before"
+    }
+}
