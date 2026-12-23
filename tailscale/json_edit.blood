@@ -1,0 +1,19 @@
+namespace tailscale
+
+priv fn with_leaf(value: std.json.Value, path: [str], move leaf: Option<std.json.Value>) -> Option<std.json.Value> {
+    if path.is_empty() { return move leaf }
+    let built = std.json.object()
+    let child = with_leaf(value.get_view(path[0]) ?? std.json.Value.Null, path[1..path.len()], move leaf)
+    let placed = false
+    if value is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != path[0] { built.push(keys[i], values[i]) }
+            else if child is .Some(kept) {
+                built.push(keys[i], kept)
+                placed = true
+            }
+        }
+    }
+    if !placed && child is .Some(added) { built.push(path[0], added) }
+    if built.keys.len() == 0 { .None } else { .Some(built.finish()) }
+}
