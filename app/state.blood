@@ -211,7 +211,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.called = true
             s.explain_update(mut cmds)
         }
-        .Files(news) => s.grant_all(s.files.hear(move news, s.shows(.Files)), mut cmds)
+        .Files(news) => s.grant_all(s.files.hear(move news, s.world.now, s.shows(.Files)), mut cmds)
         .Beat(number) => s.hear_beat(number)
         .Peeked { .. } => {}
     }

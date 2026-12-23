@@ -44,7 +44,10 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .UseFolder => return s.use_folder()
         .Stop(id) => s.stop(id)
         .Retry(id) => s.retry(id, w.account())
-        .Forget(saves) => s.transfers.retain { x => !x.is_over() || x.is_save() != saves }
+        .Forget(saves) => {
+            s.transfers.retain { x => !x.is_over() || x.is_save() != saves }
+            if !saves { let account = w.account(); s.sent.retain { one => one.account != account } }
+        }
         .Open(path) => return [.Run(.Files(.Open(move path)))]
         .Close => s.dialog = .None
     }
@@ -181,7 +184,8 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     let moved = folder != s.places.last
     s.places.last = folder.clone()
     s.dialog = .None
-    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account()) }
+    s.groups += 1
+    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account(), s.groups) }
     if moved { [.Run(.Files(.Recall(folder)))] } else { [] }
 }
 
@@ -195,11 +199,11 @@ priv fn State.save(mut s: State, name: str, size: u64, account: str) {
     s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves), account)
 }
 
-priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str, account: str) {
+priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str, account: str, group: u64 = 0) {
     s.last += 1
     let load = Load { id: s.last, account: account.clone(), name: name.clone(), peer: peer.clone(), errand: move errand }
     s.commands.push(.Start(load.clone()))
-    s.transfers.insert(0, Transfer { load, size }) ?? ()
+    s.transfers.insert(0, Transfer { load, size, group }) ?? ()
     while s.transfers.len() > HISTORY && s.transfers[s.transfers.len() - 1].is_over() { s.transfers.truncate(s.transfers.len() - 1) }
 }
 
@@ -214,7 +218,7 @@ priv fn State.stop(mut s: State, id: u64) {
 priv fn State.retry(mut s: State, id: u64, account: str) {
     let .Some(at) = s.transfers.find_index { x => x.load.id == id && x.is_over() } else { return }
     let .Some(old) = s.transfers.try_remove(at) else { return }
-    if old.is_save() { s.save(old.load.name, old.size, account) } else { s.start(old.load.name, old.load.errand.clone(), old.size, old.load.peer, account) }
+    if old.is_save() { s.save(old.load.name, old.size, account) } else { s.start(old.load.name, old.load.errand.clone(), old.size, old.load.peer, account, old.group) }
 }
 
 priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {

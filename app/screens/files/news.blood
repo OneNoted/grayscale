@@ -15,13 +15,15 @@ pub fn State.forget(mut s: State) {
     let old = std.mem.replace(mut s, State {})
     s.places = old.places.clone()
     s.last = old.last
+    s.groups = old.groups
+    s.sent = old.sent.clone()
     s.commands = old.commands.clone()
     for x in old.transfers { if !x.is_over() { s.commands.push(.Stop(x.load.id)) } }
 }
 
 priv fn read_again() -> grayscale.Ask { .Refresh(.Files(.ReadInbox)) }
 
-pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.Ask> {
+pub fn State.hear(mut s: State, move news: News, now: std.time.Timestamp, shown: bool) -> Vec<grayscale.Ask> {
     match move news {
         .Moved { id, bytes, tick } => for x in mut s.transfers {
             if x.load.id != id { continue }
@@ -29,7 +31,7 @@ pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.A
             pace.note(bytes, tick)
             x.stage = .Moving(pace)
         }
-        .Ended { id, ending } => return s.finish(id, move ending, shown)
+        .Ended { id, ending } => return s.finish(id, move ending, now, shown)
         .Arrived => { s.arriving.retain { file => !file.done }; return [read_again()] }
         .Arriving(files) => s.arriving = move files
     }
@@ -81,7 +83,7 @@ priv fn announce(fresh: Vec<tailscale.WaitingFile>) -> Vec<grayscale.Ask> {
     [.Say { words, ink: .Accent, offer: .Some(move offer) }]
 }
 
-priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) -> Vec<grayscale.Ask> {
+priv fn State.finish(mut s: State, id: u64, move ending: Ending, now: std.time.Timestamp, shown: bool) -> Vec<grayscale.Ask> {
     s.commands.push(.Drop(id))
     let .Some(at) = s.transfers.find_index { x => x.load.id == id } else { return [] }
     let name = s.transfers[at].load.name.clone()
@@ -94,7 +96,9 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) ->
             .Sent | .Stopped => []
         }
     }
+    let is_new = !s.transfers[at].is_over()
     s.transfers[at].stage = .Over(ending.clone())
+    if ending is .Sent && is_new { let done = s.transfers[at].clone(); s.note_sent(done, now) }
     match move ending {
         .Sent => if shown { [] } else { [.Say { words: "Sent “$name” to ${peer}.", ink: .Success, offer: .None }] }
         .Saved(path) => {
