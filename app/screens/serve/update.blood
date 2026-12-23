@@ -1,0 +1,123 @@
+namespace grayscale.serve
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return [move ask]
+        .Add => {
+            s.dialog = .Add(Form.open(w))
+            return [.Go(.Serve), .Focus(first_field())]
+        }
+        .Enter(entry) => s.with_form { mut form => form.take(entry.clone()) }
+        .Submit => return s.submit(w, false)
+        .Confirm => return s.submit(w, true)
+        .Reconsider => s.with_form { mut form => form.stage = .Filling }
+        .Remove(entry) => return s.change(.Remove(move entry))
+        .Restore(entry) => return s.change(.Restore(move entry))
+        .AskPublish(entry) => s.dialog = .Publish(move entry)
+        .Publish(entry) => return s.change(.Publish { entry: move entry, public: true })
+        .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
+        .Close => s.dialog = .None
+    }
+    []
+}
+
+pub fn State.with_form(mut s: State, edit: |mut Form|) {
+    let dialog = std.mem.replace(mut s.dialog, .None)
+    match move dialog {
+        .Add(form) => {
+            edit(mut form)
+            s.dialog = .Add(move form)
+        }
+        .Publish(entry) => s.dialog = .Publish(move entry)
+        .None => {}
+    }
+}
+
+priv fn State.submit(mut s: State, w: grayscale.World, sure: bool) -> Vec<grayscale.Ask> {
+    if s.shares is .Failed(why) { let words = why.clone(); s.with_form { mut form => form.trouble = .Said(words.clone()) } }
+    if !(s.shares is .Ready(_)) || s.changing { return [] }
+    let entries = s.entries()
+    let ready: Option<tailscale.Served> = .None
+    s.with_form { mut form =>
+        form.tried = true
+        if form.check(w, entries) is .Ok(entry) {
+            if form.is_public(entries) && !sure { form.stage = .Confirming } else {
+                form.stage = .Saving
+                ready = .Some(entry.clone())
+            }
+        } else { form.stage = .Filling }
+    }
+    if ready is .Some(entry) { s.change(.Add(entry.clone())) } else { [] }
+}
+
+priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
+    let .Ready(entries) = s.shares else { return [] }
+    if s.changing { return [] }
+    s.changing = true
+    [.Run(.Serve(.Change { seen: entries.clone(), change }))]
+}
+
+pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
+    if !(w.journey() is .Connected) || !shown { return [] }
+    if s.tailnet != w.known.tailnet {
+        s.tailnet = w.known.tailnet.clone()
+        s.shares = .Unread
+    }
+    if s.changing { [] } else { [.Run(.Serve(.Read))] }
+}
+
+pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match move answer {
+        .Shares(entries) => if !s.changing { s.shares = .Ready(move entries) }
+        .Unread(why) => if !(s.shares is .Ready(_)) { s.shares = .Failed(move why) }
+        .Changed { change, entries } => {
+            s.changing = false
+            s.shares = .Ready(move entries)
+            s.dialog = .None
+            return report(change, w)
+        }
+        .Refused { change, refusal } => {
+            s.changing = false
+            return s.refuse(change, move refusal)
+        }
+    }
+    []
+}
+
+priv fn report(change: Change, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match change {
+        .Add(entry) => {
+            let address = url(entry, w)
+            [.Say { words: "Shared at ${address}", ink: .Success, offer: .Some(grayscale.Offer { label: "Copy", icon: .Copy, ask: .Copy(address) }) }]
+        }
+        .Restore(entry) => [.Say { words: "Sharing ${url(entry, w)} again.", ink: .Success, offer: .None }]
+        .Remove(entry) => [.Say { words: "Stopped sharing ${url(entry, w)}", ink: .Success, offer: .Some(grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Restore(entry.clone())) }) }]
+        .Publish { entry, public } => {
+            let port = entry.listener.port()
+            [.Say { words: if public { "Anyone on the internet can now open port ${port}." } else { "Only your tailnet can open port $port now." }, ink: .Success, offer: .None }]
+        }
+    }
+}
+
+pub const MOVED: str = "Something else changed what this device shares at the same time, so nothing was saved. The list is up to date again."
+
+priv fn State.refuse(mut s: State, change: Change, move refusal: Refusal) -> Vec<grayscale.Ask> {
+    let trouble: Trouble = match move refusal {
+        .Moved(entries) => {
+            s.shares = .Ready(move entries)
+            .Moved
+        }
+        .Administrator(command) => .Administrator(move command)
+        .Said(why) => .Said(move why)
+    }
+    if change is .Add(_) && s.dialog is .Add(_) {
+        s.with_form { mut form =>
+            form.stage = .Filling
+            form.trouble = trouble.clone()
+        }
+        return []
+    }
+    s.dialog = .None
+    let words = match trouble { .Moved => MOVED.clone(), .Said(why) => why.clone(), .Administrator(_) | .None => return [] }
+    [.Say { words, ink: .Danger, offer: .None }]
+}

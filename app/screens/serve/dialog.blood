@@ -1,0 +1,113 @@
+namespace grayscale.serve
+
+pub fn first_field() -> ui.Id { ui.key("root").child("serve-dialog").child("add").child("place").child("panel").child("body").child("inner").child("target").child("frame").child("field") }
+
+pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    match s.dialog {
+        .None => {}
+        .Publish(entry) => {
+            let port = entry.listener.port()
+            let shared = [other.clone() for other in s.entries() if other.owner == entry.owner && other.listener.port() == port]
+            t.dialog(mut v, "publish", 480.0, .None, .Close) { mut v =>
+                draw_warning("Make port $port public?", [url(other, w) for other in shared], s.changing, .Close, .Publish(entry.clone()), w, t, mut v)
+            }
+        }
+        .Add(form) => t.dialog(mut v, "add", 520.0, .None, .Close) { mut v =>
+            if form.stage is .Confirming || (form.stage is .Saving && form.is_public(s.entries())) {
+                let shared = [url(other, w) for other in form.neighbours(s.entries()) if !other.funnel]
+                shared.insert(0, form.address(w)) ?? ()
+                draw_warning("Share with anyone on the internet?", shared, form.stage is .Saving, .Reconsider, .Confirm, w, t, mut v)
+            } else { draw_form(form, s.entries(), w, t, mut v) }
+        }
+    }
+}
+
+priv fn draw_warning(title: str, addresses: Vec<str>, busy: bool, move back: Msg, move go: Msg, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(24.0) }) { mut v =>
+        t.line(mut v, "title", title, .Title, .Text)
+        t.prose(mut v, "words", "Anyone who has ${if addresses.len() == 1 { "this address" } else { "one of these addresses" }} can open it without signing in:", .Body, .Secondary)
+        v.scroll("addresses", ui.Box { h: .Hug, max_h: std.f32.max(w.window.h - 320.0, 72.0) }) { mut v =>
+            for i in 0..addresses.len() {
+                v.row_ix(i, ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+                    t.icon(mut v, "icon", .Globe, 16.0, t.c.warning)
+                    t.short_name(mut v, "address", addresses[i], .Code, .Text, 400.0)
+                }
+            }
+        }
+        v.row("actions", ui.Box { gap: 8.0, justify: .End, pad: ui.Insets { top: 12.0 } }) { mut v =>
+            t.button(mut v, "back", if back is .Reconsider { "Back" } else { "Cancel" }, grayscale.Button {}, move back)
+            t.button(mut v, "go", "Make public", grayscale.Button { tone: .Primary, icon: .Some(.Globe), phase: if busy { .Busy } else { .Ready } }, move go)
+        }
+    }
+}
+
+priv fn draw_trouble(form: Form, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    match form.trouble {
+        .None => {}
+        .Moved => t.notice(mut v, "moved", .Warning, .Warning, "$MOVED Check your entry and share again.") { _v => () }
+        .Said(why) => t.notice(mut v, "said", .Failed, .Danger, why) { _v => () }
+        .Administrator(command) => {
+            t.notice(mut v, "administrator", .Lock, .Warning, "Tailscale only lets an administrator share folders. Run this command in a terminal instead.") { _v => () }
+            v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", command, w.copied) }
+        }
+    }
+}
+
+priv fn draw_form(form: Form, entries: Vec<tailscale.Served>, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.key(.Enter, ui.Mods {}, .Submit)
+    let checked = form.check(w, entries)
+    let problem = if form.tried && checked is .Err(problem) { problem.clone() } else { Problem { spot: .Target, words: "" } }
+    let wrong = [if problem.spot == spot { problem.words.clone() } else { "" } for spot in [Spot.Target, .Path, .Port]]
+    v.row("head", ui.Box { pad: ui.Insets { left: 24.0, right: 24.0, top: 20.0, bottom: 12.0 } }) { mut v => t.line(mut v, "title", "Share something", .Title, .Text) }
+    v.scroll("body", ui.Box { h: .Hug, max_h: w.window.h - 48.0 - 64.0 - 64.0 }) { mut v =>
+        v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 4.0, bottom: 16.0 } }) { mut v =>
+            draw_trouble(form, w, t, mut v)
+            let titles = [kind.title() for kind in KINDS]
+            let at: u64 = match form.kind { .App => 0, .Folder => 1, .Text => 2 }
+            t.segmented(mut v, "kind", titles, at) { i => .Enter(.Kind(KINDS[i])) }
+            let (name, sample) = match form.kind { .App => ("Port or address of the app", "3000"), .Folder => ("Folder", "/srv/photos"), .Text => ("Text to show", "Back on Monday") }
+            t.field(mut v, "target", grayscale.Field { name, sample, value: form.target(), problem: wrong[0].clone() }) { move words => .Enter(.Target(move words)) }
+            v.row("where", ui.Box { gap: 16.0 }) { mut v =>
+                v.col("path-side", ui.Box { w: .Fill }) { mut v =>
+                    t.field(mut v, "path", grayscale.Field { name: "Path", sample: "/", value: form.path.clone(), problem: wrong[1].clone() }) { move words => .Enter(.Path(move words)) }
+                }
+                v.col("port-side", ui.Box { w: .Fixed(176.0) }) { mut v =>
+                    t.field(mut v, "port", grayscale.Field { name: if w.known.https { "HTTPS port" } else { "HTTP port" }, sample: "443", value: form.port.clone(), problem: wrong[2].clone() }) { move words => .Enter(.Port(move words)) }
+                }
+            }
+            draw_public(form, entries, w, t, mut v)
+            draw_preview(form, t, w, mut v)
+        }
+    }
+    t.divider(mut v, "line")
+    v.row("actions", ui.Box { h: .Fixed(63.0), gap: 8.0, align: .Center, justify: .End, pad: ui.Insets.xy(24.0, 0.0) }) { mut v =>
+        t.button(mut v, "cancel", "Cancel", grayscale.Button {}, .Close)
+        t.button(mut v, "share", "Share", grayscale.Button { tone: .Primary, phase: if form.stage is .Saving { .Busy } else { .Ready } }, .Submit)
+    }
+}
+
+priv fn draw_preview(form: Form, t: grayscale.Theme, w: grayscale.World, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { bg: .Some(t.c.layer), radius: grayscale.RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.xy(12.0, 8.0) })
+    v.col("preview", ui.Box { style }) { mut v =>
+        t.line(mut v, "name", "Address", .Caption, .Muted)
+        t.short_name(mut v, "address", form.address(w), .Code, .Text, 440.0)
+    }
+}
+
+priv fn draw_public(form: Form, entries: Vec<tailscale.Served>, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.known.funnel_ports.is_empty() || !w.known.https { return }
+    let port = form.port.trim()
+    let forced = form.shares_public_port(entries)
+    let others = [other.clone() for other in form.neighbours(entries) if !other.funnel].len()
+    let words = if forced { "Port $port is already public, so this will be too. Choose another port to keep it private." }
+        else if form.public && others > 0 { "Everything on port $port becomes public, including ${grayscale.amount(others, "other address", "other addresses")}. Choose another port to share only this." }
+        else if form.public { "Anyone with the address can open it without signing in." }
+        else { "Only devices in your tailnet can open it." }
+    v.row("public", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            t.line(mut v, "name", "Public on the internet", .Label, .Text)
+            t.prose(mut v, "about", words, .Small, if form.public || forced { .Warning } else { .Secondary })
+        }
+        t.toggle(mut v, "on", "Public on the internet", form.public || forced, if forced { .Off } else { .Ready }, .Enter(.Public(!form.public)))
+    }
+}

@@ -11,9 +11,10 @@ pub enum Job {
     ReadDesktop
     Remember { choice: Choice }
     Files { job: files.Job }
+    Serve { job: serve.Job }
 }
 
-pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) }
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) }
 
 @derive(Eq, Show)
 pub enum Answer {
@@ -23,6 +24,7 @@ pub enum Answer {
     Forbidden
     Failed { why: str }
     Files { answer: files.Answer }
+    Serve { answer: serve.Answer }
 }
 
 pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
@@ -36,6 +38,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .ReadDesktop => read_desktop()
         .Remember(choice) => remember_choice(settings, choice)
         .Files(inner) => inner.perform(settings)
+        .Serve(inner) => inner.perform()
     }
 }
 

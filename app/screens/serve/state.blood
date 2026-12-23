@@ -1,14 +1,79 @@
 namespace grayscale.serve
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
+pub const ACCESS: str = "https://login.tailscale.com/admin/acls/file"
+pub const DNS: str = "https://login.tailscale.com/admin/dns"
 
-@derive(Copy)
-pub struct State {}
-
-pub enum Msg { Ask { ask: grayscale.Ask } }
-
-pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grayscale.Ask> {
-    match move msg { .Ask(ask) => .Some(move ask) }
+pub enum Shares {
+    Unread
+    Ready { entries: Vec<tailscale.Served> }
+    Failed { why: str }
 }
 
-pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}
+pub enum Dialog {
+    None
+    Add { form: Form }
+    Publish { entry: tailscale.Served }
+}
+
+pub struct State {
+    pub shares: Shares = .Unread
+    pub dialog: Dialog = .None
+    pub changing: bool = false
+    tailnet: str = ""
+}
+
+@derive(Eq)
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Add
+    Enter { entry: Entry }
+    Submit
+    Confirm
+    Reconsider
+    Remove { entry: tailscale.Served }
+    Restore { entry: tailscale.Served }
+    AskPublish { entry: tailscale.Served }
+    Publish { entry: tailscale.Served }
+    Unpublish { entry: tailscale.Served }
+    Close
+}
+
+pub struct Group { pub owner: tailscale.ServeOwner, pub port: u64, pub entries: Vec<tailscale.Served> }
+
+pub fn State.entries(s: State) -> Vec<tailscale.Served> { if s.shares is .Ready(entries) { entries.clone() } else { [] } }
+
+pub fn Group.is_public(g: Group) -> bool { g.entries.any { entry => entry.funnel } }
+
+pub fn Group.can_change(g: Group) -> bool { !(g.owner is .Command(_)) }
+
+pub fn Group.can_publish(g: Group) -> bool {
+    g.owner is .Device && g.entries.any { entry => match entry.listener { .Web { https, .. } => https, .Tcp { tls_host, .. } => tls_host is .Some(_) } }
+}
+
+pub fn groups(entries: Vec<tailscale.Served>) -> Vec<Group> {
+    let out: Vec<Group> = []
+    for entry in entries {
+        let port = entry.listener.port()
+        let at = out.find_index { group => group.port == port && group.owner == entry.owner }
+        if at is .Some(i) { out[i].entries.push(entry.clone()) } else { out.push(Group { owner: entry.owner.clone(), port, entries: [entry.clone()] }) }
+    }
+    out.sort_by { (a: Group, b: Group) -> Ordering => a.port.cmp(b.port) }
+    move out
+}
+
+pub fn url(entry: tailscale.Served, w: grayscale.World) -> str {
+    if entry.listener is .Tcp { port, tls_host } && tls_host is .None { "${host(w)}:$port" } else { entry.url() }
+}
+
+pub fn opens(entry: tailscale.Served) -> bool { entry.listener is .Web { .. } }
+
+pub fn target_words(target: tailscale.ServeTarget) -> str {
+    match target {
+        .Proxy(url) => "Shows what runs at $url"
+        .Folder(path) => "Shows the files in $path"
+        .Text(body) => "Shows the text “$body”"
+        .Redirect(url) => "Sends people to $url"
+        .Forward(address) => "Passes connections to $address"
+    }
+}

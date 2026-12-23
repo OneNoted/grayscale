@@ -1,0 +1,102 @@
+namespace grayscale.serve
+
+pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.page(mut v, w, "Serve", "Open an app, a folder or a note on this device from your other devices.", { mut v =>
+        if s.shares is .Ready(entries) && !entries.is_empty() { t.button(mut v, "add", "Share something", grayscale.Button { tone: .Primary, icon: .Some(.Add) }, .Add) }
+    }) { mut v, room =>
+        match s.shares {
+            .Unread => t.panel(mut v, "reading") { mut v =>
+                v.col("lines", ui.Box { gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
+                    t.skeleton(mut v, "one", 280.0, 12.0)
+                    t.skeleton(mut v, "two", 180.0, 8.0)
+                }
+            }
+            .Failed(why) => t.notice(mut v, "failed", .Failed, .Danger, why) { _v => () }
+            .Ready(entries) => {
+                if entries.is_empty() { draw_nothing(t, mut v) }
+                for group in groups(entries) { draw_group(group, s, w, t, room, mut v) }
+            }
+        }
+        draw_limits(w, t, mut v)
+    }
+}
+
+priv fn draw_nothing(t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.panel(mut v, "nothing") { mut v =>
+        v.col("inner", ui.Box { h: .Fixed(240.0) }) { mut v =>
+            t.empty(mut v, "empty", .Serve, "Nothing is shared", "Give a web app, a folder or a few words an address that your other devices can open.") { mut v =>
+                t.button(mut v, "add", "Share something", grayscale.Button { tone: .Primary, icon: .Some(.Add) }, .Add)
+            }
+        }
+    }
+}
+
+priv fn draw_limits(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if !w.known.https {
+        t.notice(mut v, "https", .Info, .Accent, "HTTPS is off in this tailnet, so addresses here start with http. Traffic between your devices is still encrypted. An admin can turn HTTPS on.") { mut v =>
+            t.button(mut v, "open", "Admin console", grayscale.Button { compact: true, icon: .Some(.External) }, .Ask(.OpenPage(DNS)))
+        }
+    } else if w.known.funnel_ports.is_empty() {
+        t.notice(mut v, "funnel", .Info, .Accent, "Only your tailnet can open what you share. Making something public needs Funnel, which an admin can allow for this device.") { mut v =>
+            t.button(mut v, "open", "Admin console", grayscale.Button { compact: true, icon: .Some(.External) }, .Ask(.OpenPage(ACCESS)))
+        }
+    }
+}
+
+priv fn owner_words(owner: tailscale.ServeOwner) -> str {
+    match owner {
+        .Device => ""
+        .Service(name) => "Part of the service ${name.replace("svc:", "")}"
+        .Command(_) => "Shared by a “tailscale serve” command that’s still running. Stop it in its terminal to end this."
+    }
+}
+
+priv fn draw_group(group: Group, s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
+    let public = group.is_public()
+    let first = group.entries[0]
+    let key = "group-${group.port}-${owner_words(group.owner)}"
+    t.group(mut v, key, "Port ${group.port}", { _v => () }) { mut v =>
+        v.row("reach", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 12.0 } }) { mut v =>
+            t.icon(mut v, "icon", if public { .Globe } else { .Lock }, 20.0, if public { t.c.warning } else { t.c.success })
+            v.col("words", ui.Box { w: .Fill }) { mut v =>
+                t.line(mut v, "who", if public { "Anyone on the internet" } else { "Your tailnet" }, .Strong, .Text)
+                let words = if !(group.owner is .Device) { owner_words(group.owner) }
+                    else if public { "No sign-in needed. This counts for everything on port ${group.port}." }
+                    else { "Only devices in ${if w.known.tailnet.is_empty() { "your tailnet" } else { w.known.tailnet.clone() }} can open this." }
+                t.prose(mut v, "about", words, .Small, .Secondary)
+            }
+            if group.can_publish() {
+                let allowed = public || w.known.allows_funnel(group.port)
+                if allowed || !w.known.funnel_ports.is_empty() {
+                    t.word(mut v, "label", "Public", .Label, if allowed { .Secondary } else { .Muted })
+                    let phase: grayscale.Phase = if s.changing { .Busy } else if allowed { .Ready } else { .Off }
+                    t.toggle(mut v, "public", if public { "Make port ${group.port} private" } else { "Make port ${group.port} public" }, public, phase, if public { .Unpublish(first.clone()) } else { .AskPublish(first.clone()) })
+                }
+            }
+        }
+        if group.can_publish() && !public && !w.known.allows_funnel(group.port) && !w.known.funnel_ports.is_empty() {
+            v.row("ports", ui.Box { pad: ui.Insets { left: 44.0, right: 12.0, bottom: 12.0 } }) { mut v => t.prose(mut v, "words", public_ports(w), .Small, .Muted) }
+        }
+        t.divider(mut v, "line")
+        for i in 0..group.entries.len() { v.col_at("entry", i, ui.Box {}) { mut v => draw_entry(group.entries[i], group.can_change(), s, w, t, room, mut v) } }
+    }
+}
+
+priv fn target_icon(target: tailscale.ServeTarget) -> grayscale.Icon {
+    match target { .Proxy(_) => .Terminal, .Folder(_) => .Files, .Text(_) => .Document, .Redirect(_) => .External, .Forward(_) => .Route }
+}
+
+priv fn draw_entry(entry: tailscale.Served, editable: bool, s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
+    let address = url(entry, w)
+    let copied = w.copied == address
+    t.item(mut v, "item") { mut v =>
+        t.icon(mut v, "icon", target_icon(entry.target), 20.0, t.c.secondary)
+        v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            t.short_name(mut v, "address", address, .Code, .Text, room - 224.0)
+            t.line(mut v, "target", target_words(entry.target), .Caption, .Muted)
+        }
+        t.icon_button(mut v, "copy", grayscale.IconButton { icon: if copied { .Check } else { .Copy }, name: if copied { "Copied" } else { "Copy address" } }, .Ask(.Copy(address.clone())))
+        if opens(entry) { t.icon_button(mut v, "open", grayscale.IconButton { icon: .External, name: "Open in your browser" }, .Ask(.OpenPage(address.clone()))) }
+        if editable { t.icon_button(mut v, "remove", grayscale.IconButton { icon: .Trash, name: "Stop sharing", phase: if s.changing { .Off } else { .Ready } }, .Remove(entry.clone())) }
+    }
+}

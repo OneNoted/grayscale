@@ -1,0 +1,83 @@
+namespace grayscale.serve
+
+@derive(Eq, Show)
+pub enum Change {
+    Add { entry: tailscale.Served }
+    Remove { entry: tailscale.Served }
+    Restore { entry: tailscale.Served }
+    Publish { entry: tailscale.Served, public: bool }
+}
+
+@derive(Eq, Show)
+pub enum Job {
+    Read
+    Change { seen: Vec<tailscale.Served>, change: Change }
+}
+
+@derive(Eq, Show)
+pub enum Refusal {
+    Moved { entries: Vec<tailscale.Served> }
+    Administrator { command: str }
+    Said { why: str }
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Shares { entries: Vec<tailscale.Served> }
+    Unread { why: str }
+    Changed { change: Change, entries: Vec<tailscale.Served> }
+    Refused { change: Change, refusal: Refusal }
+}
+
+pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon, std.sys.Fs } {
+    match job {
+        .Read => try { grayscale.Answer.Serve(.Shares(tailscale.serve_config()?.entries)) } catch { error => .Serve(.Unread(reason(error))) }
+        .Change { seen, change } => .Serve(apply(seen, change))
+    }
+}
+
+priv fn apply(seen: Vec<tailscale.Served>, change: Change) -> Answer needs { tailscale.Daemon, std.sys.Fs } {
+    if missing_folder(change) is .Some(why) { return .Refused { change: change.clone(), refusal: .Said(why) } }
+    let answer: Answer = try {
+        let config = tailscale.serve_config()?
+        if config.entries != seen { return .Refused { change: change.clone(), refusal: .Moved(config.entries.clone()) } }
+        match change {
+            .Add(entry) | .Restore(entry) => config.add(entry)
+            .Remove(entry) => config.remove(entry)
+            .Publish { entry, public } => config.add(tailscale.Served { owner: entry.owner.clone(), listener: entry.listener.clone(), target: entry.target.clone(), funnel: public })
+        }
+        config.save()?
+        .Changed { change: change.clone(), entries: tailscale.serve_config()?.entries }
+    } catch {
+        tailscale.ApiError.Conflict => moved(change)
+        error => .Refused { change: change.clone(), refusal: refused(change, error) }
+    }
+    move answer
+}
+
+priv fn moved(change: Change) -> Answer needs { tailscale.Daemon } {
+    let refusal: Refusal = try { Refusal.Moved(tailscale.serve_config()?.entries) } catch { error => .Said(reason(error)) }
+    .Refused { change: change.clone(), refusal }
+}
+
+priv fn missing_folder(change: Change) -> Option<str> needs { std.sys.Fs } {
+    let .Add(entry) = change else { return .None }
+    let .Folder(path) = entry.target else { return .None }
+    let stat = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => { return .Some("There’s no folder at ${path}.") } }
+    if stat.kind is .Dir { .None } else { .Some("${path} is a file. Choose the folder it’s in.") }
+}
+
+priv fn refused(change: Change, error: tailscale.ApiError) -> Refusal {
+    if change is .Add(entry) && entry.target is .Folder(path) && entry.listener is .Web { port, mount, https, .. } {
+        let kept_out = error is .Forbidden(_) || (error is .Refused { status, message } && (status == 401 || message.contains("root")))
+        if kept_out { return .Administrator("sudo tailscale serve --bg --${if https { "https" } else { "http" }}=${port} --set-path=${mount} ${path}") }
+    }
+    .Said(reason(error))
+}
+
+pub fn reason(error: tailscale.ApiError) -> str {
+    match grayscale.refusal(error) {
+        .Failed(why) => why.clone()
+        _ => "Only the operator of this device can change what it shares. Run “${grayscale.OPERATOR}” in a terminal to become the operator."
+    }
+}

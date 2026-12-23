@@ -58,6 +58,7 @@ priv fn draw_banner(s: State, mut v: ui.View<Msg>) {
 
 priv fn draw_overlay(s: State, mut v: ui.View<Msg>) {
     v.scope("files-dialog", { move msg => Msg.Files(move msg) }) { mut v => files.draw_dialog(s.files, s.world, s.theme, mut v) }
+    v.scope("serve-dialog", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw_dialog(s.serve, s.world, s.theme, mut v) }
     match s.overlay {
         .None => {}
         .Palette(state) => palette.draw(state, s.world, s.theme, mut v)

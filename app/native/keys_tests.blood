@@ -111,3 +111,13 @@ test "Backspace in an empty search goes up a folder, and Escape closes the picke
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.files.dialog is .None
 }
+
+test "Enter shares from the form and Escape leaves it" {
+    let s = serving([])
+    filled(mut s, "3000", "/", "443")
+    let w = opened(mut s)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert changes(s).len() == 1
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.serve.dialog is .None
+}

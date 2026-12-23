@@ -78,6 +78,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     if w.journey() is .Connected {
         out.push(Entry { icon: .Send, title: "Send files", hint: "Files", ask: .Files(.Send(.None)) })
+        out.push(Entry { icon: .Serve, title: "Share an app, a folder or a note", hint: "Serve", ask: .Serve(.Add) })
     }
     let next = choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })

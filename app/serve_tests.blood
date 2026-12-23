@@ -1,0 +1,153 @@
+namespace grayscale.tests
+
+const HOST: str = "workbench.example.com"
+
+fn shared(port: u64, mount: str, funnel: bool) -> tailscale.Served {
+    tailscale.Served { listener: .Web { host: HOST, port, mount: mount.clone(), https: true }, target: .Proxy("http://127.0.0.1:3000"), funnel }
+}
+
+fn serving(entries: Vec<tailscale.Served>) -> grayscale.State {
+    let s = grayscale.State { screen: .Serve }
+    let status = network(.Running)
+    status.this = .Some(tailscale.Peer { dns_name: "$HOST.", ..device("n1", "workbench", true) })
+    status.https = true
+    status.funnel_ports = [tailscale.PortSpan { first: 443, last: 443 }, tailscale.PortSpan { first: 8443, last: 8443 }]
+    synced(mut s, move status)
+    told(mut s, .Arrived(.Finished { job: .Serve(.Read), answer: .Serve(.Shares(entries.clone())) }))
+    s.jobs = []
+    move s
+}
+
+fn filled(mut s: grayscale.State, target: str, path: str, port: str) {
+    told(mut s, .Ask(.Serve(.Add)))
+    told(mut s, .Serve(.Enter(.Target(target.clone()))))
+    told(mut s, .Serve(.Enter(.Path(path.clone()))))
+    told(mut s, .Serve(.Enter(.Port(port.clone()))))
+}
+
+fn form(s: grayscale.State) -> grayscale.serve.Form { if s.serve.dialog is .Add(form) { form.clone() } else { grayscale.serve.Form {} } }
+
+fn problem(s: grayscale.State) -> str {
+    match form(s).check(s.world, s.serve.entries()) { .Err(problem) => problem.words.clone(), .Ok(_) => "" }
+}
+
+fn target(words: str) -> Option<tailscale.ServeTarget> {
+    let s = serving([])
+    filled(mut s, words, "/", "443")
+    match form(s).check(s.world, []) { .Ok(entry) => .Some(entry.target.clone()), .Err(_) => .None }
+}
+
+fn changes(s: grayscale.State) -> Vec<grayscale.Job> { [job.clone() for job in s.jobs if job is .Serve(.Change { .. })] }
+
+test "the address follows what is typed" {
+    let s = serving([])
+    filled(mut s, "", "photos", "8443")
+    assert form(s).address(s.world) == "https://$HOST:8443/photos"
+    told(mut s, .Serve(.Enter(.Port("443"))))
+    assert form(s).address(s.world) == "https://$HOST/photos"
+    told(mut s, .Serve(.Enter(.Kind(.Folder))))
+    assert form(s).address(s.world) == "https://$HOST/photos/"
+}
+
+test "a web app can be a port, a host or an address" {
+    assert target("3000") == .Some(tailscale.ServeTarget.Proxy("http://127.0.0.1:3000"))
+    assert target("localhost:8080") == .Some(tailscale.ServeTarget.Proxy("http://localhost:8080"))
+    assert target("https+insecure://localhost:8443/app") == .Some(tailscale.ServeTarget.Proxy("https+insecure://localhost:8443/app"))
+    assert target("http://nas") == .Some(tailscale.ServeTarget.Proxy("http://nas"))
+    for wrong in ["", "70000", "0", "nas", "80 80", "localhost:x", "http://"] { assert target(wrong) is .None }
+}
+
+test "mistakes are explained before anything is sent" {
+    let s = serving([shared(443, "/docs/", false)])
+    filled(mut s, "3000", "/docs", "443")
+    assert problem(s) == "Something is already shared at this address. Choose another path or port."
+    filled(mut s, "3000", "/a b", "443")
+    assert problem(s) == "Use a path such as /photos, without spaces, ? or #."
+    filled(mut s, "3000", "/", "99999")
+    assert problem(s) == "Enter a port from 1 to 65535."
+    told(mut s, .Serve(.Submit))
+    assert changes(s).is_empty()
+    assert form(s).tried
+}
+
+test "sharing with the tailnet needs no confirmation" {
+    let s = serving([])
+    filled(mut s, "3000", "/", "443")
+    told(mut s, .Serve(.Submit))
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Add(shared(443, "/", false)) })]
+    told(mut s, .Serve(.Submit))
+    assert changes(s).len() == 1
+}
+
+test "public sharing asks first and names everything it opens" {
+    let s = serving([shared(443, "/", false)])
+    filled(mut s, "3000", "/preview", "443")
+    told(mut s, .Serve(.Enter(.Public(true))))
+    told(mut s, .Serve(.Submit))
+    assert changes(s).is_empty()
+    assert form(s).stage is .Confirming
+    assert form(s).neighbours(s.serve.entries()).len() == 1
+    told(mut s, .Serve(.Reconsider))
+    assert form(s).app == "3000"
+    told(mut s, .Serve(.Submit))
+    told(mut s, .Serve(.Confirm))
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [shared(443, "/", false)], change: .Add(shared(443, "/preview", true)) })]
+}
+
+test "a port that is already public stays public and still asks" {
+    let s = serving([shared(443, "/", true)])
+    filled(mut s, "3000", "/new", "443")
+    told(mut s, .Serve(.Submit))
+    assert form(s).stage is .Confirming
+    told(mut s, .Serve(.Confirm))
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [shared(443, "/", true)], change: .Add(shared(443, "/new", true)) })]
+}
+
+test "public sharing is only offered on ports the tailnet allows" {
+    let s = serving([])
+    filled(mut s, "3000", "/", "9000")
+    told(mut s, .Serve(.Enter(.Public(true))))
+    assert problem(s) == "Public sharing only works on ports 443 and 8443."
+    s.world.known.funnel_ports = []
+    assert problem(s) == "Public sharing isn’t allowed in this tailnet."
+}
+
+test "a conflict refreshes the list and keeps what was typed" {
+    let s = serving([])
+    filled(mut s, "3000", "/mine", "443")
+    told(mut s, .Serve(.Submit))
+    let change = grayscale.serve.Change.Add(shared(443, "/mine", false))
+    told(mut s, .Arrived(.Finished { job: .Serve(.Change { seen: [], change: change.clone() }), answer: .Serve(.Refused { change, refusal: .Moved([shared(443, "/theirs", false)]) }) }))
+    assert s.serve.entries().len() == 1
+    assert form(s).path == "/mine"
+    assert form(s).app == "3000"
+    assert form(s).trouble is .Moved
+    assert form(s).stage is .Filling
+    s.jobs = []
+    told(mut s, .Serve(.Submit))
+    assert changes(s).len() == 1
+}
+
+test "removing offers Undo" {
+    let entry = shared(443, "/", true)
+    let s = serving([entry.clone()])
+    told(mut s, .Serve(.Remove(entry.clone())))
+    let job = changes(s)[0].clone()
+    told(mut s, .Arrived(.Finished { job, answer: .Serve(.Changed { change: .Remove(entry.clone()), entries: [] }) }))
+    let .Some(toast) = s.toast else { assert false; return }
+    let .Some(offer) = toast.offer else { assert false; return }
+    assert offer.label == "Undo"
+    s.jobs = []
+    told(mut s, .Ask(offer.ask.clone()))
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Restore(entry) })]
+}
+
+test "entries are grouped by port and a running command can’t be changed" {
+    let command = tailscale.Served { owner: .Command("abc"), ..shared(10000, "/", false) }
+    let list = grayscale.serve.groups([shared(8443, "/", false), command, shared(443, "/", true), shared(443, "/docs", true)])
+    assert [group.port for group in list] == [443, 8443, 10000]
+    assert list[0].entries.len() == 2
+    assert list[0].is_public()
+    assert list[1].can_change() && list[1].can_publish()
+    assert !list[2].can_change() && !list[2].can_publish()
+}
