@@ -202,6 +202,15 @@ test "a share is called the same on Services, on Overview, in a finding and in i
     assert [notice.body.clone() for notice in rung] == ["Anyone can open atlas."]
 }
 
+test "sharing the whole disk never leaves its name out of the warning" {
+    let entry = tailscale.Served { target: .Folder("/"), ..shared(443, "/", true) }
+    let thing = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Folder("/"), url: entry.url(), listens: 443, public: true }, behind: .None }, reach: .Internet, about: exposure.About { life: .Unknown } }
+    let s = showing([entry.clone()], report_of([thing]))
+    assert headed(s) == "/ is public"
+    assert [share.name.clone() for share in grayscale.overview.shared(s.world).entries] == ["/"]
+    assert grayscale.overview.news(s.world, found("public", .Public { entries: [entry], since: s.world.now }, .ShowExposure)).title == "Anyone can open /"
+}
+
 test "without Tailscale the page still says what is open on this computer" {
     let s = showing([shared(443, "/", true)], report_of([listening(22, "sshd", .Networks)]))
     let status = same(s).status.clone()
