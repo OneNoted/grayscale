@@ -516,7 +516,7 @@ test "every row has a place of its own, at any width" {
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })
     told(mut s, .Exits(.Toggle("true/SE")))
     for width in [420.0f32, 608.0, 804.0, 1104.0, 1600.0] {
-        let laid = grayscale.exits.plan(s.exits.rows, width, 300.0)
+        let laid = grayscale.exits.plan(s.exits.rows, width, 300.0, width)
         assert laid.slots.len() == s.exits.rows.len()
         for a in laid.slots {
             assert a.x >= 0.0 && a.x + a.w <= width + grayscale.EDGE * 2.0 + 0.5 && a.y >= 300.0 && a.y + a.h <= laid.height

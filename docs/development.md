@@ -82,6 +82,8 @@ Notifications follow the same rules. `look_around` finds what Overview shows, an
 
 The traffic graph slides in Blood’s paint phase, so `draw` runs once for each sample and never for a frame. It is cut into blocks of samples, because one canvas holds 128 triangles. A new sample moves every block one step to the left and `Style.animate` carries them there. An empty block always waits beyond the right edge, because a block that has just appeared has nowhere to slide from. The slide stops after `Traffic.slide_ms`, when it is less than a tenth of a pixel from its place. Small graphs only slide until the graphs show five minutes, because a step is less than two pixels after that.
 
+`World.steady_width` is the room a page has with the sidebar open. Exit nodes, Settings and Accounts count their columns from it, so folding the sidebar makes columns wider and never moves anything to another one.
+
 `Viewport.resized` is true from the moment the size of the window changes until it has been steady for 200 ms. `World.eased` and the graphs jump to their places while it is true.
 
 The map on Network is `app/screens/network/places.blood` and `map.blood`. `State.place` gives every online device a side and a height by name, so it stays there whoever talks, and takes the middle one of its last five delays. A device only moves when that differs by a fifth on the logarithmic scale. `hang` decides which names fit without covering a dot, a line or another name. The map is drawn with a few canvases and finds the device under the pointer itself, so four hundred devices cost four hundred dots and no controls. A `Spot` remembers where its device is in the list, because looking up four hundred devices by name took a seventh of every redraw.

@@ -837,3 +837,18 @@ test "Overview can stop an exit node that is still being turned on" {
     press(mut w, mut s, .Enter, ui.Mods {})
     assert asked(s).any { job => job is .UseExit { choice, .. } && choice is .Direct }
 }
+
+test "nothing on the exit node page changes column when the sidebar folds" {
+    for width in [960.0f32, 1100.0, 1200.0, 1290.0, 1400.0, 1700.0] {
+        let sides: Vec<Vec<u64>> = []
+        for folded in [false, true] {
+            let s = on_map(vpn())
+            prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+            s.world.window = grayscale.Viewport { w: width, h: 1300.0, folded }
+            s.exits.arrange(s.world)
+            let laid = s.exits.plan_at_rest(s.world)
+            sides.push([((slot.x + 10.0) / slot.w).to_u64() for slot in laid.slots])
+        }
+        assert sides[0] == sides[1]
+    }
+}

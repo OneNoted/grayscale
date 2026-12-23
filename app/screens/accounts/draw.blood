@@ -5,7 +5,7 @@ priv const BETWEEN: f32 = 48.0
 
 pub fn draw(_s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
-    let count = grayscale.columns(room.width, LEAST, BETWEEN, 2)
+    let count = grayscale.columns(w.steady_width(), LEAST, BETWEEN, 2)
     let width = grayscale.column_width(room.width, count, BETWEEN)
     t.wide_page(mut v, room, "Accounts", lead(w), 20.0, { _v => () }) { mut v =>
         if count == 1 { v.col("columns", ui.Box { gap: 26.0 }) { mut v => draw_both(w, t, width, mut v) } }

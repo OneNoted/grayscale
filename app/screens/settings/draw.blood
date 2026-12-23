@@ -7,7 +7,7 @@ priv const FIND: f32 = 300.0
 pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Motion, deaf: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
     let all = groups(s, w, deaf)
-    let count = grayscale.columns(room.width, LEAST, BETWEEN, 3)
+    let count = grayscale.columns(w.steady_width(), LEAST, BETWEEN, 3)
     let width = grayscale.column_width(room.width, count, BETWEEN)
     let narrow = t.clone()
     narrow.column = width

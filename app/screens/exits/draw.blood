@@ -21,7 +21,7 @@ pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View
     let map = std.f32.max(w.eased(mut v, "map", goal), 0.0)
     let folding = s.gap(v.spring("fold", s.folds, grayscale.GROW))
     let (gap, grown): (Gap, f32) = match folding { .Some(both) => both, .None => (Gap {}, 1.0) }
-    let laid = plan(s.rows, room.width, map, gap)
+    let laid = plan(s.rows, room.width, map, w.steady_width(), gap)
     let now = ui.engine.points(s.list.offset())
     let wanted = if s.fold is .Some(fold) && folding is .Some(_) && !fold.open { now + (fold.from - now) * ui.clamp01(1.0 - grown) } else { now }
     let offset = std.f32.clamp(wanted, 0.0, std.f32.max(laid.height - height, 0.0))

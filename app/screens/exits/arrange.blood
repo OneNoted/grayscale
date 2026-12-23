@@ -42,7 +42,7 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
 
 pub fn State.plan_at_rest(s: State, w: grayscale.World) -> Plan {
     let room = w.room_at_rest()
-    plan(s.rows, room.width, s.map_height(w, room))
+    plan(s.rows, room.width, s.map_height(w, room), w.steady_width())
 }
 
 priv fn State.list_all(s: State, w: grayscale.World, countries: Vec<Country>, mut rows: Vec<Row>) {
