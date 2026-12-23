@@ -624,6 +624,23 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
     }
 }
 
+test "the first frame after the window changes size is already laid out for it" {
+    for screen in [grayscale.Screen.Overview, .Devices, .Network] {
+        let s = crowd()
+        told(mut s, .Ask(.Go(screen)))
+        let w = opened(mut s)
+        for (wide, tall) in [(700.0f32, 500.0f32), (1300.0, 900.0)] {
+            let id = grayscale.page_id()
+            w.input_with(mut s, .Resize { width: wide, height: tall }, grayscale.draw, { mut _s, move _msg, move cmds => move cmds })
+            let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+            let first = w.rect_of(id) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+            assert s.world.window.w != wide
+            assert first.x == (if wide < 940.0 { grayscale.RAIL } else { grayscale.SIDEBAR })
+            assert first.x + first.w == wide && first.h == tall
+        }
+    }
+}
+
 test "movement comes back once the size of the window is steady" {
     let s = connected()
     told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 720.0, ..ui.WindowInfo {} }))

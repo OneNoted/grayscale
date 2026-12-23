@@ -43,9 +43,11 @@ pub fn Traffic.starts_sliding(mut t: Traffic, seen: bool) -> bool {
     seen
 }
 
-pub fn Traffic.slide_ms(t: Traffic) -> i64 { if t.span() > QUICK_FROM { 220 } else { 310 } }
+priv const CALM_FROM: u64 = 100
 
-priv const QUICK_FROM: u64 = 100
+pub fn Traffic.is_calm(t: Traffic) -> bool { t.span() >= CALM_FROM }
+
+pub fn Traffic.slide_ms(t: Traffic) -> i64 { if t.is_calm() { 200 } else { 310 } }
 
 pub fn Traffic.span(t: Traffic) -> u64 {
     if t.every_ns == 0 { return HISTORY - 2 }

@@ -3,6 +3,15 @@ namespace grayscale
 pub fn page_id() -> ui.Id { ui.key("root").child("body").child("page") }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let (w, h) = (v.width(), v.height())
+    if w == s.world.window.w && h == s.world.window.h { draw_window(s, mut v); return }
+    let turned = s.clone()
+    turned.world.window = Viewport { w, h, resized: true, ..s.world.window }
+    turned.arrange()
+    draw_window(turned, mut v)
+}
+
+priv fn draw_window(s: State, mut v: ui.View<Msg>) {
     let colour = v.spring("colour", if s.world.journey().has_colour() { 1.0 } else { 0.0 }, ui.motion.DRIFT)
     let t = s.theme.changing(mut v).shown(colour, s.world.column())
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })

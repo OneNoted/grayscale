@@ -5,6 +5,7 @@ priv const A_CANVAS: u64 = 200
 priv const CARD: f32 = 232.0
 priv const NEAR: f32 = 16.0
 
+@derive(Copy)
 struct Dot { spot: u64, at: ui.canvas.Pt, hang: Hang, width: f32 }
 
 priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {

@@ -8,13 +8,6 @@ pub fn Theme.page<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, aside: |mut ui
 }
 
 @inline
-pub fn Theme.led_page<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, lead: str, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    t.headed_page(mut v, title, if lead.is_empty() { 16.0 } else { 6.0 }, { mut v => aside(mut v) }, { mut v =>
-        if !lead.is_empty() { v.row("lead", ui.Box { pad: ui.Insets { left: EDGE, right: EDGE, bottom: 12.0 } }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) } }
-    }) { mut v => body(mut v) }
-}
-
-@inline
 pub fn Theme.headed_page<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, gap: f32, aside: |mut ui.View<Msg>| -> (), under: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
     v.scroll("scroll", ui.Box.fill()) { mut v =>
         v.col("page", ui.Box { align: .Center, pad: ui.Insets { left: 24.0 - EDGE, right: 24.0 - EDGE, top: 36.0, bottom: 40.0 } }) { mut v =>

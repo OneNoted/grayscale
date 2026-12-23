@@ -180,7 +180,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
-            if s.world.traffic.starts_sliding(s.shows(.Overview) || s.shows(.Network) || (s.shows(.Devices) && s.devices.chosen is .Some(_))) { cmds.after(std.time.millis(s.world.traffic.slide_ms()), .Rest(s.world.traffic.count)) }
+            if s.world.traffic.starts_sliding(s.shows(.Overview) || (!s.world.traffic.is_calm() && (s.shows(.Network) || (s.shows(.Devices) && s.devices.chosen is .Some(_))))) { cmds.after(std.time.millis(s.world.traffic.slide_ms()), .Rest(s.world.traffic.count)) }
             s.look(mut cmds)
             s.sweep()
             for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
@@ -240,7 +240,7 @@ priv fn State.explain_update(mut s: State, mut cmds: ui.Cmds<Msg>) { s.say("The 
 
 priv fn State.shows(s: State, screen: Screen) -> bool { !s.unseen && s.screen == screen }
 
-priv fn State.arrange(mut s: State) {
+fn State.arrange(mut s: State) {
     s.devices.arrange(s.world)
     s.exits.arrange(s.world)
     s.files.arrange(s.world)

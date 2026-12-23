@@ -109,15 +109,6 @@ pub fn system_icon(peer: tailscale.Peer) -> Icon {
     }
 }
 
-pub fn path_words(route: tailscale.Route) -> str {
-    match route {
-        .Idle => "No traffic right now"
-        .Direct(_) => "Direct"
-        .PeerRelay(_) => "Through a relay in your tailnet"
-        .Derp(code) => if code.is_empty() { "Relayed" } else { "Relayed through ${place(code)}" }
-    }
-}
-
 pub fn link_words(route: tailscale.Route) -> str {
     match route {
         .Direct(_) => "direct"

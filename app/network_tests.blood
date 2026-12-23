@@ -81,7 +81,7 @@ test "the tailnet lock reads as a sentence" {
     assert grayscale.network.lock_finding(.On { key: "k", signed: false, trusted: [], locked_out: [] }).level is .Bad
 }
 
-fn tag(x: f32, y: f32, right: bool, talks: bool) -> grayscale.network.Tag { grayscale.network.Tag { at: ui.canvas.Pt.new(x, y), width: 60.0, right, talks, known: true } }
+priv fn tag(x: f32, y: f32, right: bool, talks: bool) -> grayscale.network.Tag { grayscale.network.Tag { at: ui.canvas.Pt.new(x, y), width: 60.0, right, talks, known: true } }
 
 test "names on the map never cover each other, a dot or the edge" {
     let dial = grayscale.network.Dial { w: 700.0, h: 700.0, far: grayscale.network.depth(60.0) }
