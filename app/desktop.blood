@@ -50,23 +50,46 @@ priv fn launch(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Proc
     .Some(move out.stdout)
 }
 
-pub fn open_page(url: str) -> Answer needs { std.sys.Process } {
-    if launch("xdg-open", [url.clone()]) is .Some(_) { .Done } else { .Failed("Grayscale couldn’t open a browser. Go to ${url} yourself.") }
+@derive(Copy, Eq, Show)
+pub enum Going { Absent, Failed, Done, Still }
+
+pub fn set_going(program: str, args: Vec<str>, patience_ns: u64) -> Going needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    for word in args { std.sys.arg(mut command, word) }
+    let free = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let child = std.sys.spawn_io(command, free) catch { std.sys.IoError { .. } => { return .Absent } }
+    let exit: Option<std.sys.Exit> = child.wait_within(patience_ns) ?? .None
+    match child.detach() {
+        .Ok(_) => {}
+        .Err(stuck) => {
+            let std.sys.IoDetachError { child, .. } = move stuck
+            child.abort()
+        }
+    }
+    match exit { .Some(.Code(0)) => .Done, .Some(_) => .Failed, .None => .Still }
 }
 
-pub fn opens(path: str) -> bool needs { std.sys.Process } {
-    let command = std.sys.command("gio")
-    std.sys.arg(mut command, "open")
-    std.sys.arg(mut command, path)
-    std.sys.timeout(mut command, 30_000_000_000)
-    let done = std.sys.Process.run_status(command) catch {
-        std.sys.IoError { .. } => { return launch("setsid", ["--fork", "xdg-open", path.clone()]) is .Some(_) }
-    }
-    done.status is .Code(0)
+priv const OPENING_NS: u64 = 3_000_000_000
+priv const STARTING_NS: u64 = 30_000_000_000
+
+pub fn opens(place: str) -> bool needs { std.sys.Process } {
+    let going = set_going("gio", ["open", place.clone()], OPENING_NS)
+    if going is .Absent { going = set_going("xdg-open", [place.clone()], OPENING_NS) }
+    going is .Done | .Still
+}
+
+pub fn is_web(address: str) -> bool {
+    let start = std.text.lower(address)
+    start.starts_with("https://") || start.starts_with("http://")
+}
+
+pub fn open_page(url: str) -> Answer needs { std.sys.Process } {
+    if !is_web(url) { return .Failed("Grayscale only opens web pages, so it didn’t open “${url}”.") }
+    if opens(url) { .Done } else { .Failed("Grayscale couldn’t open a browser. Go to ${url} yourself.") }
 }
 
 pub fn start_service() -> Answer needs { std.sys.Process } {
-    if launch("systemctl", ["start", "tailscaled"]) is .Some(_) { .Done } else { .Failed("The Tailscale service didn’t start. Run “sudo systemctl start tailscaled” in a terminal to see why.") }
+    if set_going("systemctl", ["start", "tailscaled"], STARTING_NS) is .Done | .Still { .Done } else { .Failed("The Tailscale service didn’t start. Run “sudo systemctl start tailscaled” in a terminal to see why.") }
 }
 
 pub fn read_desktop() -> Answer needs { std.sys.Process } {
