@@ -99,6 +99,13 @@ fn echoes(ips: Vec<str>, patience_ms: u64) -> (str, u64) needs { tailscale.Daemo
     (std.text.join(words, " "), (std.sys.Clock.now() - began) / 1_000_000)
 }
 
+fn asked_while(den: Den, quits: bool) -> (str, u64) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let stop = std.sync.WaitFlag.new()
+    defer stop.close()
+    if quits { stop.notify_all() }
+    provide { tailscale.Daemon.Unix(den.socket.clone()), tailscale.Daemon.Until(den.socket.clone(), stop) } { echoes(["100.64.0.12", "100.64.0.16", "100.64.0.15", "100.64.0.25", "100.64.9.9", "100.64.0.18"], 400) }
+}
+
 test "several devices are asked at once, and the silent ones cost the patience of one" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("grayscale")?
@@ -108,17 +115,10 @@ test "several devices are asked at once, and the silent ones cost the patience o
             let server = fork { den.host(.Home) }
             defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
             assert den.ready.wait_timeout(2_000_000_000)
-            for quits in [false, true] {
-                let stop = std.sync.WaitFlag.new()
-                defer stop.close()
-                if quits { stop.notify_all() }
-                provide { tailscale.Daemon.Unix(den.socket.clone()), tailscale.Daemon.Until(den.socket.clone(), stop) } {
-                    let (words, took) = echoes(["100.64.0.12", "100.64.0.16", "100.64.0.15", "100.64.0.25", "100.64.9.9", "100.64.0.18"], 400)
-                    if quits { assert !words.contains("pebble") && took < 200; continue }
-                    assert words == "pebble silent juniper silent silent kettle"
-                    assert took >= 390 && took < 700
-                }
-            }
+            let (words, took) = asked_while(den, false)
+            assert words == "pebble silent juniper silent silent kettle" && took >= 390 && took < 700
+            let (stopped, soon) = asked_while(den, true)
+            assert !stopped.contains("pebble") && soon < 200
             provide { tailscale.Daemon.Unix(den.path("nobody.sock")) } {
                 let (words, took) = echoes(["100.64.0.12", "100.64.0.16"], 400)
                 assert words == "unasked unasked" && took < 200
