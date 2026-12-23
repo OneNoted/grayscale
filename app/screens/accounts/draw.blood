@@ -1,0 +1,3 @@
+namespace grayscale.accounts
+
+pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}

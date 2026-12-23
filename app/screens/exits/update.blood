@@ -1,0 +1,61 @@
+namespace grayscale.exits
+
+priv const MOST_PINGS: u64 = 24
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return .Some(move ask)
+        .Search(query) => { s.query = move query; s.at = .None; s.arrange(w); let _ = s.list.scroll_to(0) }
+        .Toggle(place) => {
+            if s.open.find_index({ other => other == place }) is .Some(i) { let _ = s.open.try_remove(i) } else { s.open.push(move place) }
+            s.arrange(w)
+        }
+        .Step(by) => return s.step(by, w)
+        .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
+        .Measure => return s.measure(w)
+    }
+    .None
+}
+
+pub fn row_id(row: u64) -> ui.Id {
+    let list = grayscale.page_id().child("exits").child("page").child("columns").child("rows").child("list")
+    list.child("row").index(row).child("row").child("action").child("use")
+}
+
+priv fn State.step(mut s: State, by: i64, w: grayscale.World) -> Option<grayscale.Ask> {
+    let last = s.rows.len().to_i64() - 1
+    let at = match s.at { .Some(at) => at.to_i64(), .None => if by > 0 { -1 } else { last + 1 } }
+    let to = at + by
+    while to >= 0 && to <= last && !s.rows[to.to_u64()].is_choice() { to += by }
+    if to < 0 || to > last { return .None }
+    s.at = .Some(to.to_u64())
+    s.show(to.to_u64())
+    .Some(.Focus(row_id(to.to_u64())))
+}
+
+priv fn State.show(mut s: State, row: u64) {
+    let top: i64 = 0
+    for i in 0..row { top += ui.engine.units(s.rows[i].height()) }
+    let height = ui.engine.units(s.rows[row].height())
+    let offset = s.list.offset()
+    if top < offset { let _ = s.list.scroll_to(top) }
+    else if top + height > offset + s.list.view { let _ = s.list.scroll_to(top + height - s.list.view) }
+}
+
+priv fn State.measure(mut s: State, w: grayscale.World) -> Option<grayscale.Ask> {
+    if is_measuring(s, w) { return .None }
+    let jobs: Vec<Job> = []
+    for row in s.rows {
+        let at = match row { .Node { at, .. } => at, .Place { best, .. } => best, _ => continue }
+        if jobs.len() < MOST_PINGS && measuring(w.devices()[at]) is .Some(job) && !jobs.contains(job) { jobs.push(job.clone()) }
+    }
+    if jobs.is_empty() { return .None }
+    let first = jobs.try_remove(0)
+    s.waiting = move jobs
+    match move first { .Some(job) => .Some(.Exits(move job)), .None => .None }
+}
+
+pub fn measuring(peer: tailscale.Peer) -> Option<Job> {
+    if !peer.online || peer.ips.is_empty() { return .None }
+    .Some(.Measure { device: peer.id.clone(), address: peer.ips[0].clone() })
+}

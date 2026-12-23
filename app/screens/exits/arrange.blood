@@ -1,0 +1,148 @@
+namespace grayscale.exits
+
+pub const ROW: f32 = 56.0
+pub const HEAD: f32 = 76.0
+pub const ASIDE: f32 = 320.0
+pub const GAP: f32 = 32.0
+pub const NOW: f32 = 116.0
+pub const OPTIONS: f32 = 316.0
+
+pub fn room(w: grayscale.World) -> f32 { std.f32.min(w.page_width() - w.page_pad() * 2.0, 1200.0) }
+
+pub fn is_wide(w: grayscale.World) -> bool { room(w) >= 760.0 }
+
+pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - HEAD, ROW) }
+
+pub fn Row.height(row: Row) -> f32 {
+    match row {
+        .Now => NOW
+        .Automatic | .Node { .. } | .Place { .. } => ROW
+        .Heading(_) => 40.0
+        .Nothing => 232.0
+        .Options => OPTIONS
+    }
+}
+
+pub fn State.arrange(mut s: State, w: grayscale.World) {
+    let nodes = found(w, s.query)
+    let rows: Vec<Row> = []
+    let wide = is_wide(w)
+    if !wide { rows.push(.Now) }
+    if s.query.trim().is_empty() { suggest(w, mut rows) }
+    let near = [i for i in nodes if w.devices()[i].location is .None]
+    let far = [i for i in nodes if w.devices()[i].location is .Some(_)]
+    if !near.is_empty() { rows.push(.Heading("In your tailnet")) }
+    for i in near { rows.push(.Node { at: i, title: w.devices()[i].name.clone(), detail: w.owner_name(w.devices()[i]), code: "", depth: 0 }) }
+    if !far.is_empty() { rows.push(.Heading("By location")) }
+    s.add_places(w, far, 0, mut rows)
+    if nodes.is_empty() { rows.push(.Nothing) }
+    if !wide { rows.push(.Options) }
+    s.rows = move rows
+    if s.at is .Some(at) && (at >= s.rows.len() || !s.rows[at].is_choice()) { s.at = .None }
+    let offset = s.list.offset()
+    let heights = [ui.engine.units(row.height()) for row in s.rows]
+    s.list = ui.VList.from(s.rows.len(), 0, heights, Vec.filled(s.rows.len(), false), list_height(w), ROW)
+    let _ = s.list.scroll_to(offset)
+}
+
+priv fn suggest(w: grayscale.World, mut rows: Vec<Row>) {
+    let devices = w.devices()
+    let best = devices.find_index { peer => peer.id == w.suggested && peer.offers_exit }
+    let automatic = chooses_by_itself(w.known.version) && devices.to_vec().any { peer => peer.offers_exit }
+    if best is .None && !automatic { return }
+    rows.push(.Heading("Suggested"))
+    if automatic { rows.push(.Automatic) }
+    if best is .Some(i) { rows.push(.Node { at: i, title: devices[i].name.clone(), detail: place_words(devices[i]), code: code_of(devices[i]), depth: 0 }) }
+}
+
+pub fn found(w: grayscale.World, query: str) -> Vec<u64> {
+    let devices = w.devices()
+    let words = std.text.lower(query).split(" ")
+    let nodes = [i for i in 0..devices.len() if devices[i].offers_exit && !w.is_this(devices[i]) && matches(w, devices[i], words)]
+    nodes.sort_by { (a: u64, b: u64) -> Ordering => compare(devices[a], devices[b]) }
+    move nodes
+}
+
+priv fn compare(a: tailscale.Peer, b: tailscale.Peer) -> Ordering {
+    let (country_a, city_a, first_a) = sorting(a)
+    let (country_b, city_b, first_b) = sorting(b)
+    let country = country_a.cmp(country_b)
+    if !(country is .Equal) { return country }
+    let city = city_a.cmp(city_b)
+    if !(city is .Equal) { return city }
+    if a.online != b.online { return if a.online { .Less } else { .Greater } }
+    if first_a != first_b { return first_b.cmp(first_a) }
+    a.name.cmp(b.name)
+}
+
+priv fn sorting(peer: tailscale.Peer) -> (str, str, u64) {
+    match peer.location { .Some(place) => (place.country.clone(), place.city.clone(), place.priority), .None => ("", "", 0) }
+}
+
+priv fn matches(w: grayscale.World, peer: tailscale.Peer, words: Vec<str>) -> bool {
+    let (country, city, _) = sorting(peer)
+    let text = std.text.lower("${peer.name} ${country} ${city} ${code_of(peer)} ${w.owner_name(peer)} ${std.text.join(peer.tags, " ")} ${std.text.join(peer.ips, " ")}")
+    for word in words { if !text.contains(word) { return false } }
+    true
+}
+
+pub fn code_of(peer: tailscale.Peer) -> str { match peer.location { .Some(place) => place.country_code.clone(), .None => "" } }
+
+pub fn place_words(peer: tailscale.Peer) -> str {
+    let .Some(place) = peer.location else { return "" }
+    if place.city.is_empty() { place.country.clone() } else if place.country.is_empty() { place.city.clone() } else { "${place.city}, ${place.country}" }
+}
+
+priv fn State.add_places(s: State, w: grayscale.World, nodes: Vec<u64>, depth: u64, mut rows: Vec<Row>) {
+    let devices = w.devices()
+    let from: u64 = 0
+    while from < nodes.len() {
+        let first = devices[nodes[from]]
+        let key = place_key(first, depth)
+        let to = from + 1
+        while to < nodes.len() && place_key(devices[nodes[to]], depth) == key { to += 1 }
+        let group = nodes.view_of()[from..to].to_vec()
+        from = to
+        let (country, city, _) = sorting(first)
+        let title = if depth == 0 { country } else { city.clone() }
+        let code = if depth == 0 { code_of(first) } else { "" }
+        if group.len() == 1 {
+            let detail = if depth == 0 && !city.is_empty() { "${city}, ${first.name}" } else { first.name.clone() }
+            rows.push(.Node { at: group[0], title, detail, code, depth })
+            continue
+        }
+        let open = !s.query.trim().is_empty() || s.open.contains(key)
+        rows.push(.Place { key, title, detail: summary(w, group, depth), code, depth, best: best_of(w, group), nodes: group.clone(), open })
+        if !open { continue }
+        if depth == 0 { s.add_places(w, group, 1, mut rows); continue }
+        for i in group { rows.push(.Node { at: i, title: devices[i].name.clone(), detail: "", code: "", depth: 2 }) }
+    }
+}
+
+priv fn place_key(peer: tailscale.Peer, depth: u64) -> str {
+    let (country, city, _) = sorting(peer)
+    if depth == 0 { country } else { "${country}/${city}" }
+}
+
+priv fn summary(w: grayscale.World, group: Vec<u64>, depth: u64) -> str {
+    let count = grayscale.amount(group.len(), "exit node", "exit nodes")
+    if depth > 0 { return count }
+    let cities: Vec<str> = []
+    for i in group {
+        let (_, city, _) = sorting(w.devices()[i])
+        if !cities.contains(city) { cities.push(city) }
+    }
+    if cities.len() == 1 { "${cities[0]}, ${count}" } else { "${grayscale.amount(cities.len(), "city", "cities")}, ${count}" }
+}
+
+priv fn best_of(w: grayscale.World, group: Vec<u64>) -> u64 {
+    let devices = w.devices()
+    let best = group[0]
+    for i in group {
+        let (_, _, first) = sorting(devices[i])
+        let (_, _, leading) = sorting(devices[best])
+        if devices[i].online != devices[best].online { if devices[i].online { best = i } }
+        else if first > leading { best = i }
+    }
+    best
+}

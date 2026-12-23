@@ -1,0 +1,85 @@
+namespace grayscale
+
+pub fn World.prefs(w: World) -> Option<tailscale.Prefs> {
+    let .Some(saved) = w.saved else { return .None }
+    let prefs = saved.clone()
+    for job in w.running { if job is .Change { edit, .. } { prefs = applied(move prefs, edit) } }
+    .Some(move prefs)
+}
+
+pub fn World.is_changing(w: World, edit: tailscale.Edit) -> bool {
+    w.running.any { job => job is .Change { edit: other, .. } && subject(other) == subject(edit) }
+}
+
+pub fn applied(move prefs: tailscale.Prefs, edit: tailscale.Edit) -> tailscale.Prefs {
+    match edit {
+        .Running(on) => prefs.running = on
+        .Exit(choice) => prefs.exit = choice.clone()
+        .AllowLan(on) => prefs.allow_lan = on
+        .AcceptRoutes(on) => prefs.accept_routes = on
+        .MagicDns(on) => prefs.magic_dns = on
+        .ShieldsUp(on) => prefs.shields_up = on
+        .Ssh(on) => prefs.ssh = on
+        .WebClient(on) => prefs.web_client = on
+        .HostName(name) => prefs.host_name = name.clone()
+        .Subnets(routes) => prefs.subnets = routes.clone()
+        .RunExitNode(on) => prefs.runs_exit_node = on
+        .AutoUpdate(mode) => prefs.auto_update = mode
+        .Operator(user) => prefs.operator = user.clone()
+    }
+    move prefs
+}
+
+pub fn undoing(prefs: tailscale.Prefs, edit: tailscale.Edit) -> tailscale.Edit {
+    match edit {
+        .Running(_) => .Running(prefs.running)
+        .Exit(_) => .Exit(prefs.exit.clone())
+        .AllowLan(_) => .AllowLan(prefs.allow_lan)
+        .AcceptRoutes(_) => .AcceptRoutes(prefs.accept_routes)
+        .MagicDns(_) => .MagicDns(prefs.magic_dns)
+        .ShieldsUp(_) => .ShieldsUp(prefs.shields_up)
+        .Ssh(_) => .Ssh(prefs.ssh)
+        .WebClient(_) => .WebClient(prefs.web_client)
+        .HostName(_) => .HostName(prefs.host_name.clone())
+        .Subnets(_) => .Subnets(prefs.subnets.clone())
+        .RunExitNode(_) => .RunExitNode(prefs.runs_exit_node)
+        .AutoUpdate(_) => .AutoUpdate(prefs.auto_update)
+        .Operator(_) => .Operator(prefs.operator.clone())
+    }
+}
+
+priv fn subject(edit: tailscale.Edit) -> str {
+    match edit {
+        .Running(_) => "running"
+        .Exit(_) => "exit"
+        .AllowLan(_) => "allow lan"
+        .AcceptRoutes(_) => "accept routes"
+        .MagicDns(_) => "magic dns"
+        .ShieldsUp(_) => "shields up"
+        .Ssh(_) => "ssh"
+        .WebClient(_) => "web client"
+        .HostName(_) => "host name"
+        .Subnets(_) => "subnets"
+        .RunExitNode(_) => "run exit node"
+        .AutoUpdate(_) => "auto update"
+        .Operator(_) => "operator"
+    }
+}
+
+pub fn change_words(edit: tailscale.Edit, before: tailscale.Edit) -> Option<str> {
+    match edit {
+        .HostName(name) => .Some(if name.is_empty() { "This device uses its computer’s name again." } else { "Renamed this device to ${name}." })
+        .Operator(user) => .Some(if user.is_empty() { "Only root can change Tailscale now." } else { "${user} can now change Tailscale without sudo." })
+        .Subnets(routes) => {
+            let .Subnets(old) = before else { return .None }
+            let gone = [route.clone() for route in old if !routes.contains(route)]
+            if gone.is_empty() { .None } else { .Some("Stopped sharing ${std.text.join(gone, ", ")}.") }
+        }
+        _ => .None
+    }
+}
+
+pub fn World.exit_choice(w: World) -> tailscale.ExitChoice {
+    if w.saved is .Some(prefs) { return prefs.exit.clone() }
+    match w.exit_node() { .Some(node) => .Device(node.id.clone()), .None => .Direct }
+}

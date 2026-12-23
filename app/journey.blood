@@ -3,7 +3,7 @@ namespace grayscale
 pub fn Journey.glow(j: Journey) -> Glow {
     match j {
         .Connected | .Lost => .Full
-        .Looking | .Starting | .Browser(_) => .Working
+        .Looking | .Starting | .Browser(_) | .Switching(_) => .Working
         _ => .Dim
     }
 }
@@ -21,6 +21,7 @@ pub fn Journey.short(j: Journey) -> str {
         .Starting => "Connecting…"
         .Connected => "Connected"
         .Lost => "Lost contact"
+        .Switching(_) => "Switching…"
     }
 }
 
@@ -39,6 +40,7 @@ priv fn step(j: Journey, w: World) -> Step {
         .Approval => Step { title: "Waiting for approval", words: "An admin of ${if w.known.tailnet.is_empty() { "your network" } else { w.known.tailnet.clone() }} has to approve this device before it can connect." }
         .Stopped => Step { title: "Tailscale is off", words: "This device can’t reach the others in your network, and they can’t reach it." }
         .Starting => Step { title: "Connecting", words: "Joining your network. This usually takes a few seconds." }
+        .Switching(to) => Step { title: "Switching to ${to}", words: "Your devices show up as soon as this account is connected." }
         .Connected | .Lost => Step { title: "", words: "" }
     }
 }
@@ -69,8 +71,9 @@ priv fn draw_step(w: World, j: Journey, t: Theme, mut v: ui.View<Ask>) {
         }
         .Approval => t.button(mut v, "admin", "Open the admin console", Button { icon: .Some(.External), ..primary }, .OpenPage(ADMIN))
         .Stopped => t.button(mut v, "connect", "Connect", Button { icon: .Some(.Power), ..primary }, .Connect(true))
-        .Looking | .Starting | .Connected | .Lost => {}
+        .Looking | .Starting | .Connected | .Lost | .Switching(_) => {}
     }
+    if j is .SignedOut | .Browser(_) | .Approval && !w.others().is_empty() { t.button(mut v, "others", "Use another account", Button {}, .Go(.Accounts)) }
 }
 
 pub fn World.phase(w: World, job: Job) -> Phase { if w.is_running(job) { .Busy } else { .Ready } }

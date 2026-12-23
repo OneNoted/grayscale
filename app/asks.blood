@@ -11,7 +11,7 @@ pub enum Ask {
     Copy { text: str }
     OpenPage { url: str }
     Ping { device: str, address: str }
-    UseExit { device: str }
+    UseExit { choice: tailscale.ExitChoice }
     Paint { choice: Choice }
     BrowseExits
     FindDevice
@@ -20,6 +20,12 @@ pub enum Ask {
     ShowShortcuts
     Dismiss
     Focus { id: ui.Id }
+    Move { motion: settings.Motion }
+    Change { edit: tailscale.Edit }
+    Confirm { question: Question }
+    Exits { job: exits.Job }
+    Settings { job: settings.Job }
+    Accounts { job: accounts.Job }
 }
 
 pub const ADMIN: str = "https://login.tailscale.com/admin/machines"

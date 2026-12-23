@@ -49,3 +49,11 @@ pub fn Screen.named(name: str) -> Option<Screen> {
     for screen in screens() { if std.text.lower(screen.title()) == name { return .Some(screen) } }
     .None
 }
+
+pub fn Screen.works_during(s: Screen, j: Journey) -> bool {
+    match s {
+        .Accounts => j is .SignedOut | .Browser(_) | .Approval | .Stopped | .Starting | .Switching(_)
+        .Settings => j is .Approval | .Stopped | .Starting
+        .Overview | .Devices | .Exits | .Files | .Serve | .Network => false
+    }
+}

@@ -66,12 +66,12 @@ test "pressing the switch twice asks the daemon once" {
 
 test "changing exit node can be undone" {
     let s = connected()
-    told(mut s, .Ask(.UseExit("n4")))
-    told(mut s, .Arrived(.Finished { job: .UseExit { device: "n4", before: "" }, answer: .Done }))
+    told(mut s, .Ask(.UseExit(.Device("n4"))))
+    told(mut s, .Arrived(.Finished { job: .UseExit { choice: .Device("n4"), before: .Direct }, answer: .Done }))
     let .Some(toast) = s.toast else { assert false; return }
     assert toast.words == "Internet traffic now goes through amsterdam-exit."
     let .Some(undo) = toast.undo else { assert false; return }
-    assert undo == grayscale.Ask.UseExit("")
+    assert undo == grayscale.Ask.UseExit(.Direct)
 }
 
 test "signing in opens the browser once the address arrives" {

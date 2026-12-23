@@ -83,7 +83,7 @@ pub fn main() -> u8 {
         let options = Options.parse(std.os.args())
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
         let settings = settings_folder()
-        let state = State.start(options, remembered_choice(settings))
+        let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings))
         run(options, settings, font_folder(), move state)
     }
 }

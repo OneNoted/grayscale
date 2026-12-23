@@ -126,7 +126,7 @@ priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
             t.prose(mut v, "words", words, .Small, .Secondary)
             if node is .Some(_) || offers {
                 v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-                    if node is .Some(_) { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(""))) }
+                    if node is .Some(_) { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
                     if offers { t.button(mut v, "choose", if node is .Some(_) { "Change" } else { "Choose exit node" }, grayscale.Button {}, .Ask(.BrowseExits)) }
                 }
             }

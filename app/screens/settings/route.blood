@@ -1,0 +1,91 @@
+namespace grayscale.settings
+
+pub enum Route {
+    Fine { route: str }
+    Wrong { why: str }
+}
+
+pub fn Route.read(text: str, known: Vec<str>) -> Route {
+    let typed = text.trim().clone()
+    if typed.is_empty() { return .Wrong("Enter a network, such as 192.168.1.0/24.") }
+    let parts = typed.split("/")
+    if parts.len() < 2 { return .Wrong("Add the size of the network after a slash, such as ${typed}/24.") }
+    let .Some(address) = read_address(if parts.len() == 2 { parts[0].clone() } else { "" }) else {
+        return .Wrong("“${parts[0]}” isn’t an IP address. Enter a network, such as 192.168.1.0/24.")
+    }
+    let most = address.len() * 8
+    let size = if parts[1].len() > 3 { 999 } else { std.num.parse_u64(parts[1]) ?? 999 }
+    if size > most { return .Wrong("The number after the slash must be between 1 and ${most}.") }
+    if size == 0 { return .Wrong("That is the whole internet. To share it, run this device as an exit node.") }
+    let network = "${text_of(masked(address, size))}/${size}"
+    if masked(address, size) != address { return .Wrong("${typed} is an address inside a network. Enter ${network} to share the whole network.") }
+    if known.contains(network) { return .Wrong("This device already shares ${network}.") }
+    .Fine(network)
+}
+
+priv fn read_address(text: str) -> Option<Vec<u8>> { if text.contains(":") { read_v6(text) } else { read_v4(text) } }
+
+priv fn read_v4(text: str) -> Option<Vec<u8>> {
+    let bytes: Vec<u8> = []
+    for part in text.split(".") {
+        let digits = part.len() > 0 && part.len() <= 3 && !(part.len() > 1 && part.starts_with("0"))
+        if !digits { return .None }
+        let value = std.num.parse_u64(part) ?? 999
+        if value > 255 { return .None }
+        bytes.push(value.to_u8())
+    }
+    if bytes.len() == 4 { .Some(move bytes) } else { .None }
+}
+
+priv fn read_v6(text: str) -> Option<Vec<u8>> {
+    let halves = text.split("::")
+    if halves.len() > 2 { return .None }
+    let .Some(front) = read_groups(halves[0]) else { return .None }
+    if halves.len() == 1 { return if front.len() == 16 { .Some(move front) } else { .None } }
+    let .Some(back) = read_groups(halves[1]) else { return .None }
+    if front.len() + back.len() > 14 { return .None }
+    while front.len() + back.len() < 16 { front.push(0) }
+    for byte in back { front.push(byte) }
+    .Some(move front)
+}
+
+priv fn read_groups(text: str) -> Option<Vec<u8>> {
+    let bytes: Vec<u8> = []
+    if text.is_empty() { return .Some(move bytes) }
+    for group in text.split(":") {
+        if group.is_empty() || group.len() > 4 { return .None }
+        let value: u64 = 0
+        for i in 0..group.len() {
+            let .Some(digit) = hex_digit(group.byte(i)) else { return .None }
+            value = value * 16 + digit
+        }
+        bytes.push((value / 256).to_u8())
+        bytes.push((value % 256).to_u8())
+    }
+    .Some(move bytes)
+}
+
+priv fn hex_digit(byte: u8) -> Option<u64> {
+    if byte >= '0' && byte <= '9' { return .Some((byte - '0').to_u64()) }
+    if byte >= 'a' && byte <= 'f' { return .Some((byte - 'a').to_u64() + 10) }
+    if byte >= 'A' && byte <= 'F' { return .Some((byte - 'A').to_u64() + 10) }
+    .None
+}
+
+priv fn masked(address: Vec<u8>, size: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..address.len() {
+        let kept = std.num.min(size - std.num.min(size, i * 8), 8)
+        let step: u64 = 1
+        for _ in kept..8 { step = step * 2 }
+        out.push((address[i].to_u64() / step * step).to_u8())
+    }
+    move out
+}
+
+priv fn text_of(address: Vec<u8>) -> str {
+    if address.len() == 4 { return "${address[0]}.${address[1]}.${address[2]}.${address[3]}" }
+    let bytes: [u8; 16] = [0; 16]
+    for i in 0..16 { bytes[i] = address[i] }
+    std.sys.Ipv6Addr.from_octets(bytes).text()
+}
