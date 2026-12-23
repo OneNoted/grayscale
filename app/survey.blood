@@ -1,0 +1,101 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Survey {
+    pub account: str
+    pub proc: str
+    pub home: str
+    pub now: std.time.Timestamp
+    pub update: Option<tailscale.Update> = .None
+}
+
+@derive(Eq, Show)
+pub struct Surveyed {
+    pub findings: Vec<Finding>
+    pub exposed: Option<exposure.Report> = .None
+    pub entries: Option<Vec<tailscale.Served>> = .None
+}
+
+pub struct Watch {
+    pub findings: Vec<Finding> = []
+    pub exposed: Option<exposure.Report> = .None
+    pub failed: bool = false
+    at: i64 = 0
+    mark: str = ""
+}
+
+priv const APART_NS: i64 = 60_000_000_000
+
+fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Fs } {
+    let found: Option<tailscale.Status> = try tailscale.status()
+    let .Some(status) = move found else { return .Unseen }
+    let prefs: Option<tailscale.Prefs> = try tailscale.prefs()
+    let entries: Option<Vec<tailscale.Served>> = if (try tailscale.serve_config()) is .Ok(config) { .Some(config.entries.clone()) } else { .None }
+    let shares: Option<Vec<tailscale.Share>> = try tailscale.shares()
+    let lock: Option<tailscale.Lock> = try tailscale.lock_status()
+    if !s.is_still_here() { return .Unseen }
+    let seen = scan(s.proc)
+    let known = entries.clone() ?? []
+    let sight = Sight {
+        now: s.now, lock, update: s.update.clone(), entries: entries.clone(), risky: risky_folders(known, shares ?? [], s.home)
+        tunnels: match seen { .Some(seen) => seen.tunnels.clone(), .None => [] }, status: status.clone()
+    }
+    .Surveyed(Surveyed {
+        findings: notice(settings, s.account, sight), entries: entries.clone()
+        exposed: match seen { .Some(seen) => .Some(exposure.report(seen, on_tailnet(status, prefs, entries, shares ?? []))), .None => .None }
+    })
+}
+
+priv fn Survey.is_still_here(s: Survey) -> bool needs { tailscale.Daemon } {
+    let found = try tailscale.current_account()
+    match found { .Ok(.Some(account)) => account.id == s.account, .Ok(.None) | .Err(_) => s.account.is_empty() }
+}
+
+priv fn scan(proc: str) -> Option<exposure.Seen> needs { std.sys.Fs } {
+    if proc.is_empty() { return .None }
+    let never = std.sync.WaitFlag.new()
+    defer never.close()
+    exposure.scan(proc, never) catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn World.is_surveying(w: World) -> bool { w.running.any { ticket => ticket.job is .Survey(_) } }
+
+priv fn World.mark(w: World) -> str {
+    let expiry = match w.known.this { .Some(this) => this.key_expiry.clone(), .None => "" }
+    let exit = match w.exit_node() { .Some(node) => node.id.clone(), .None => "" }
+    "${w.devices().len()} $expiry $exit ${std.text.show(w.known.backend)}"
+}
+
+fn World.is_survey_due(w: World, watched: bool) -> bool {
+    if !(w.link is .Live) || w.is_surveying() { return false }
+    if watched { return true }
+    if !(w.known.backend is .Running) { return false }
+    let passed = w.now.ns - w.watch.at
+    passed < 0 || passed >= APART_NS || w.watch.mark != w.mark()
+}
+
+fn World.forget_surveys(mut w: World) { w.running.retain { ticket => !(ticket.job is .Survey(_)) } }
+
+fn State.survey(mut s: State, due: bool) {
+    if !due { return }
+    if s.settings.update is .Unasked && s.world.known.backend is .Running {
+        settings.begin(mut s.settings, .Check)
+        s.start_job(.Settings(.Check))
+    }
+    s.world.watch.at = s.world.now.ns
+    s.world.watch.mark = s.world.mark()
+    let update: Option<tailscale.Update> = if s.settings.update is .Answered(.Checked(update)) { .Some(update.clone()) } else { .None }
+    s.issue(.Survey(Survey { account: s.world.account(), proc: s.proc.clone(), home: s.files.places.home.clone(), now: s.world.now, update }))
+}
+
+fn State.survey_again(mut s: State) {
+    s.world.forget_surveys()
+    s.survey(s.world.link is .Live)
+}
+
+fn State.see(mut s: State, surveyed: Surveyed) {
+    s.world.watch.findings = surveyed.findings.clone()
+    s.world.watch.failed = surveyed.exposed is .None
+    s.world.watch.exposed = surveyed.exposed.clone()
+    if surveyed.entries is .Some(entries) && !s.serve.changing { s.serve.shares = .Ready(entries.clone()) }
+}

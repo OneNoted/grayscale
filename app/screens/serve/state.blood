@@ -73,6 +73,24 @@ pub fn url(entry: tailscale.Served, w: grayscale.World) -> str {
 
 pub fn opens(entry: tailscale.Served) -> bool { entry.listener is .Web { .. } }
 
+pub fn named(target: tailscale.ServeTarget) -> str {
+    match target {
+        .Proxy(url) => place_of(url)
+        .Folder(path) => grayscale.files.file_name(tailscale.bare(path))
+        .Text(body) => "“${body.replace("\n", " ")}”"
+        .Redirect(url) => place_of(url)
+        .Forward(address) => address.clone()
+    }
+}
+
+priv fn place_of(url: str) -> str {
+    let rest = url.clone()
+    for scheme in ["https+insecure://", "https://", "http://"] { if rest.starts_with(scheme) { rest = rest[scheme.len()..rest.len()].clone() } }
+    rest = tailscale.bare(rest)
+    for local in ["127.0.0.1", "[::1]"] { if rest.starts_with(local) { rest = "localhost${rest[local.len()..rest.len()]}" } }
+    rest
+}
+
 pub fn target_words(target: tailscale.ServeTarget) -> str {
     match target {
         .Proxy(url) => "Shows what runs at $url"

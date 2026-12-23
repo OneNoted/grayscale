@@ -1,0 +1,65 @@
+namespace grayscale.tests
+
+fn sampled(mut s: grayscale.State, seconds: u64) {
+    let status = network(.Running)
+    status.peers[0].received = seconds * seconds * 40_000
+    status.peers[0].active = true
+    told(mut s, .Arrived(.Synced { look: grayscale.Look { who: grayscale.Who.of("", status), status: move status }, now: std.time.Timestamp { ns: 1_798_000_000_000_000_000 }, asked: 10, tick: seconds * 1_000_000_000 }))
+}
+
+fn ticked(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) -> ui.engine.FrameKind {
+    w.input_with(mut s, .Tick { now_ns: w.now_ns + 16_000_000 }, grayscale.draw, { mut s, move msg, move cmds =>
+        grayscale.update(mut s, move msg, mut cmds)
+        move cmds
+    })
+    w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+}
+
+fn live_block() -> ui.Id {
+    grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("body").child("traffic").child("graph").child("live").child("strip").child("block-1")
+}
+
+test "a new sample slides the graph without drawing the screen again" {
+    let s = grayscale.State {}
+    s.world.traffic.every_ns = 2_000_000_000
+    for at in 1..130u64 { sampled(mut s, at * 2) }
+    let w = opened(mut s)
+    for _ in 0..200 { let _ = ticked(mut w, mut s) }
+    assert ticked(mut w, mut s) is .Idle
+    let block = live_block()
+    let before = w.rect_of(block) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert before.w > 0.0
+    sampled(mut s, 260)
+    w.invalidate()
+    assert ticked(mut w, mut s) is .Rebuild { .. }
+    let start = w.rect_of(block) ?? before
+    let kinds: Vec<str> = []
+    for _ in 0..200 {
+        let kind = match ticked(mut w, mut s) { .Idle => "idle", .Paint => "paint", _ => "draw" }
+        if !kinds.contains(kind) { kinds.push(kind) }
+    }
+    let rest = w.rect_of(block) ?? before
+    assert kinds == ["paint", "idle"]
+    assert start.x > rest.x
+    let step = before.x - rest.x
+    assert step > 11.0 && step < 13.0
+}
+
+test "the slide ends once nobody can see it move" {
+    let s = grayscale.State {}
+    s.world.traffic.every_ns = 2_000_000_000
+    for at in 1..130u64 { sampled(mut s, at * 2) }
+    let w = opened(mut s)
+    for _ in 0..200 { let _ = ticked(mut w, mut s) }
+    sampled(mut s, 260)
+    w.invalidate()
+    let _ = ticked(mut w, mut s)
+    for _ in 0..grayscale.overview.SLIDE_MS / 16 { let _ = ticked(mut w, mut s) }
+    let late = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
+    told(mut s, .Overview(.Rest(s.world.traffic.count)))
+    w.invalidate()
+    let _ = ticked(mut w, mut s)
+    let rest = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
+    assert late > rest && late - rest < 0.07
+    assert ticked(mut w, mut s) is .Idle
+}

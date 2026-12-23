@@ -24,7 +24,10 @@ priv fn draw_sidebar(s: State, t: Theme, mut v: ui.View<Msg>) {
             }
             for screen in screens() {
                 if screen is .Accounts { continue }
-                t.link(mut v, b, screen.title(), screen.icon(), s.screen == screen, .Go(screen)) { mut v => if screen is .Files && s.screen != screen { t.count(mut v, b, s.files.waiting().len()) } }
+                t.link(mut v, b, screen.title(), screen.icon(), s.screen == screen, .Go(screen)) { mut v =>
+                    if screen is .Files && s.screen != screen { t.count(mut v, b, s.files.waiting().len(), t.c.accent) }
+                    if screen is .Overview && s.world.journey() is .Connected { t.count(mut v, b, s.world.watch.findings.len(), t.c.warning) }
+                }
             }
             v.spacer("push", .Fill, .Fill)
             draw_foot(s, t, b, mut v)
@@ -65,13 +68,13 @@ priv fn Theme.faded(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: 
     v.text_box(key, words, .Fixed(width), .Fixed(kind.line()), v.style(ui.Style { opacity: open, ..t.type_style(kind, ink) }))
 }
 
-priv fn Theme.count(t: Theme, mut v: ui.View<Msg>, b: Bar, count: u64) {
+priv fn Theme.count(t: Theme, mut v: ui.View<Msg>, b: Bar, count: u64, fill: ui.Color) {
     if count == 0 { return }
     let words = if count > 99 { "99+" } else { "$count" }
     let width = std.f32.max(v.measure_text(words, Type.Caption.font()) + 10.0, 18.0)
     let pad = ui.Insets { left: between(b.open, SLIM - width, WIDE - 10.0 - width), top: between(b.open, 2.0, (b.link - 18.0) * 0.5) }
     v.col("count", ui.Box { w: .Fixed(WIDE), h: .Fill, pad }) { mut v =>
-        let style = v.style(ui.Style { bg: .Some(t.c.accent), corners: .Capsule })
+        let style = v.style(ui.Style { bg: .Some(fill), corners: .Capsule })
         v.row("pill", ui.Box { w: .Fixed(width), h: .Fixed(18.0), align: .Center, justify: .Center, style }) { mut v =>
             v.text_box("words", words, .Hug, .Fixed(Type.Caption.line()), v.style(ui.Style { font: Type.Caption.font(), color: .Some(t.c.on_accent) }))
         }

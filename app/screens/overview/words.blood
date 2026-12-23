@@ -1,0 +1,72 @@
+namespace grayscale.overview
+
+pub struct News { pub icon: grayscale.Icon, pub ink: grayscale.Ink = .Warning, pub title: str, pub fact: str, pub verb: str, pub ask: grayscale.Ask }
+
+pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
+    let ask = remedy(finding)
+    match finding.fact {
+        .RiskyFolder { folder, public } => News {
+            icon: .Files, ink: if public { .Danger } else { .Warning }
+            title: match folder.danger {
+                .Home => if public { "Anyone can open your home folder" } else { "Your whole home folder is shared" }
+                .Secrets(_) => if public { "Anyone can open private files" } else { "Private files are shared" }
+            }
+            fact: match folder.danger { .Home => folder.path.clone(), .Secrets(names) => "${folder.path} holds ${listed(names)}" }
+            verb: if ask is .Go(_) { "Look" } else { "Stop sharing" }, ask
+        }
+        .KeyExpired(_) => News { icon: .Key, ink: .Danger, title: "This device has been signed out", fact: "Its key expired", verb: "Sign in", ask }
+        .LockedOut => News { icon: .Lock, ink: .Danger, title: "This device is locked out", fact: "Tailnet lock doesn’t trust it yet", verb: "Look", ask }
+        .UrgentUpdate(version) => News { icon: .Download, title: "Tailscale has a security update", fact: "Version $version", verb: "Look", ask }
+        .NewDevices(devices) => if devices.len() == 1 {
+            let device = devices[0]
+            let by = if device.owner is .Some(owner) && !device.mine { "added by ${first_name(owner)} " } else { "added " }
+            News { icon: icon_of(w, device.id), title: "A new device joined", fact: "${device.name}, $by${when(w.now, device.joined)}", verb: "Look", ask }
+        } else { News { icon: .Devices, title: "${devices.len()} new devices joined", fact: listed([device.name.clone() for device in devices]), verb: "Look", ask } }
+        .Public { entries, since } => News {
+            icon: .Globe, title: "Anyone can open ${grayscale.serve.named(entries[0].target)}${if entries.len() > 1 { " and ${entries.len() - 1} more" } else { "" }}"
+            fact: "Public for ${grayscale.span((w.now.ns - since.ns) / 1_000_000_000)}", verb: if ask is .Go(_) { "Look" } else { "Make private" }, ask
+        }
+        .Tunnel(tunnel) => News { icon: .Route, title: "${tunnel_name(tunnel)} is running", fact: "What it shares may be public", verb: "Look", ask }
+        .ExitThroughSomeone { name, owner, .. } => News { icon: .Exit, title: "Your internet traffic goes through $name", fact: if owner is .Some(person) { "It belongs to $person" } else { "It isn’t yours" }, verb: "Change", ask }
+        .KeyExpires(at) => News { icon: .Key, title: "This device signs out in ${time_left((at.ns - w.now.ns) / 1_000_000_000)}", fact: "Its key expires", verb: "Sign in again", ask }
+        .OthersLockedOut(names) => News { icon: .Lock, title: "${grayscale.amount(names.len(), "device is", "devices are")} locked out", fact: listed(names), verb: "Look", ask }
+    }
+}
+
+pub fn tunnel_name(tunnel: exposure.Tunnel) -> str {
+    if tunnel.kind is .Ssh { if tunnel.through.is_empty() { "SSH tunnel" } else { "SSH tunnel to ${tunnel.through}" } } else { tunnel.kind.name() }
+}
+
+pub fn listed(names: Vec<str>) -> str {
+    if names.len() < 2 { return std.text.join(names, "") }
+    let shown = [names[i].clone() for i in 0..std.num.min(names.len() - 1, 3)]
+    if names.len() > 4 { return "${std.text.join(shown, ", ")} and ${names.len() - 3} more" }
+    "${std.text.join(shown, ", ")} and ${names[names.len() - 1]}"
+}
+
+priv fn time_left(seconds: i64) -> str { grayscale.span(if seconds > 86_400 { seconds + 43_200 } else { seconds }) }
+
+priv fn first_name(name: str) -> str { name.split(" ")[0].clone() }
+
+priv fn icon_of(w: grayscale.World, id: str) -> grayscale.Icon { match w.device(id) { .Some(peer) => grayscale.system_icon(peer), .None => .Devices } }
+
+priv fn when(now: std.time.Timestamp, then: std.time.Timestamp) -> str {
+    let days = (now.ns - then.ns) / 86_400_000_000_000
+    if days == 1 { "yesterday" } else { grayscale.since(now, then) }
+}
+
+priv fn remedy(finding: grayscale.Finding) -> grayscale.Ask {
+    match finding.remedy {
+        .StopSharing(by) => match by {
+            .Serve(entry) => .Serve(.Remove(entry.clone()))
+            .Share(name) => .Run(.DropShare(tailscale.Share { name: name.clone(), path: if finding.fact is .RiskyFolder { folder, .. } { folder.path.clone() } else { "" } }))
+        }
+        .MakePrivate(entry) => .Serve(.Unpublish(entry.clone()))
+        .SignInAgain => .SignIn
+        .ShowLock => .Go(.Network)
+        .ShowUpdate => .Go(.Settings)
+        .ShowDevices(ids) => if ids.len() == 1 { .Reveal(ids[0].clone()) } else { .Go(.Devices) }
+        .ShowExposure => .Go(.Serve)
+        .ChooseExit => .BrowseExits
+    }
+}

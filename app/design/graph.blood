@@ -43,36 +43,120 @@ priv fn Theme.plot(t: Theme, mut c: ui.canvas.Ctx, area: ui.Rect, samples: [Samp
     }
 }
 
-pub const AXIS: f32 = 72.0
+priv const SPAN: u64 = HISTORY - 2
+priv const BLOCK: u64 = 60
 
-pub fn Theme.area_graph<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, traffic: Traffic, scrub: Option<f32>) {
-    let top = round_up(peak(traffic.total))
-    let count = traffic.count.to_f32()
-    let shift = count - v.spring("${key}-shift", count, ui.motion.REFLOW)
-    let plot = ui.Rect.new(0.0, 0.0, size.w - AXIS, size.h)
-    v.row(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), gap: 8.0 }) { mut v =>
-        v.canvas("plot", ui.Size { w: plot.w, h: plot.h }) { mut c, _time =>
-            c.set_clip(plot)
-            for i in 0..3u64 {
-                let y = height_at(i.to_f32() * 0.5, 1.0, plot.h)
-                c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(plot.w, y), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.line })
-            }
-            t.plot(mut c, plot, traffic.total, top, shift)
-            if scrub is .Some(at) {
-                let x = plot.w * at
-                c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, plot.h), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.edge })
-            }
+priv fn headroom(peak: f32) -> f32 {
+    let step: f32 = 1000.0
+    while step * 10.0 < peak { step = step * 10.0 }
+    for k in [1.0f32, 1.25, 1.6, 2.0, 2.5, 3.2, 4.0, 5.0, 6.4, 8.0, 10.0] { if step * k >= peak { return step * k } }
+    peak
+}
+
+pub fn Theme.live_graph<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, traffic: Traffic, slides: bool, scrub: Option<f32>) {
+    let top = headroom(peak(traffic.total))
+    let step = size.w / SPAN.to_f32()
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        if traffic.total.len() > 1 { t.blocks(mut v, size, traffic, slides, top) }
+        if scrub is .Some(at) {
+            let back = samples_back(at)
+            if back < traffic.total.len() { t.marker(mut v, size, size.w - step * back.to_f32(), traffic.total[traffic.total.len() - 1 - back], top) }
         }
-        v.col("axis", ui.Box { w: .Fixed(AXIS - 8.0), h: .Fill, justify: .SpaceBetween }) { mut v =>
-            t.line(mut v, "top", speed_words(top), .Caption, .Muted)
-            t.line(mut v, "middle", speed_words(top * 0.5), .Caption, .Muted)
-            t.line(mut v, "floor", "0", .Caption, .Muted)
+    }
+    v.decorative()
+}
+
+priv fn Theme.blocks<Msg>(t: Theme, mut v: ui.View<Msg>, size: ui.Size, traffic: Traffic, slides: bool, top: f32) {
+    let step = size.w / SPAN.to_f32()
+    let newest = traffic.count - 1
+    let oldest = traffic.count - traffic.total.len()
+    let waiting = (newest - 1) / BLOCK + 1
+    let room = step * (BLOCK * 2).to_f32()
+    let ahead = step * ((waiting + 1) * BLOCK - newest).to_f32()
+    let moves = v.style(ui.Style { animate: slides })
+    v.row("strip", ui.Box { w: .Fixed(size.w + room), h: .Fixed(size.h), justify: .End, pad: ui.Insets { right: room - ahead } }) { mut v =>
+        for block in oldest / BLOCK..waiting + 1 {
+            v.canvas_static_styled("block-$block", ui.Size { w: step * BLOCK.to_f32(), h: size.h }, moves) { mut c =>
+                let start = block * BLOCK
+                let end = std.num.min(start + BLOCK, newest)
+                let from = std.num.max(start, oldest)
+                while from < end {
+                    let to = next_bend(traffic.total, from - oldest, end - oldest) + oldest
+                    t.piece(mut c, step * (from - start).to_f32(), step * (to - start).to_f32(), traffic.total[from - oldest], traffic.total[to - oldest], top, size.h)
+                    from = to
+                }
+            }
         }
     }
 }
 
+pub fn next_bend(samples: [Sample], from: u64, end: u64) -> u64 {
+    let to = from + 1
+    while to < end && samples[to] == samples[from] && samples[to + 1] == samples[from] { to += 1 }
+    to
+}
+
+priv fn Theme.piece(t: Theme, mut c: ui.canvas.Ctx, x0: f32, x1: f32, from: Sample, to: Sample, top: f32, h: f32) {
+    let a = ui.canvas.Pt.new(x0, height_at(from.down, top, h))
+    let b = ui.canvas.Pt.new(x1, height_at(to.down, top, h))
+    let (left, right) = (t.shade(a.y / h), t.shade(b.y / h))
+    let clear = t.c.accent.with_alpha(0.0)
+    c.tri(a, b, ui.canvas.Pt.new(x0, h), left, right, clear, 0)
+    c.tri(b, ui.canvas.Pt.new(x1, h), ui.canvas.Pt.new(x0, h), right, clear, clear, 0)
+    c.line(ui.canvas.Pt.new(x0, height_at(from.up, top, h)), ui.canvas.Pt.new(x1, height_at(to.up, top, h)), ui.canvas.StrokeStyle { width: 1.75, ink: t.c.success, caps: ui.CAP_ROUND })
+    c.line(a, b, ui.canvas.StrokeStyle { width: 2.0, ink: t.c.accent, caps: ui.CAP_ROUND })
+}
+
+priv fn Theme.shade(t: Theme, down: f32) -> ui.Color { t.c.accent.with_alpha(0.32 * (1.0 - down)) }
+
+priv fn Theme.marker<Msg>(t: Theme, mut v: ui.View<Msg>, size: ui.Size, x: f32, sample: Sample, top: f32) {
+    v.canvas_static("marker", size) { mut c =>
+        c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, size.h), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.edge.with_alpha(0.5) })
+        for (value, ink) in [(sample.up, t.c.success), (sample.down, t.c.accent)] {
+            let at = ui.canvas.Pt.new(x, height_at(value, top, size.h))
+            c.line(at, at, ui.canvas.StrokeStyle { width: 9.0, ink: t.c.canvas, caps: ui.CAP_ROUND })
+            c.line(at, at, ui.canvas.StrokeStyle { width: 6.0, ink, caps: ui.CAP_ROUND })
+        }
+    }
+}
+
+pub fn Theme.spark<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, samples: [Sample], count: u64) {
+    let points = pairs(samples, count % 2 == 1)
+    let top = std.f32.max(highest(points) * 1.08, 1000.0)
+    v.canvas_static(key, size) { mut c =>
+        let step = size.w / (SPAN / 2).to_f32()
+        for back in 1..points.len() {
+            let x = size.w - step * (back - 1).to_f32()
+            if x - step < -0.5 { break }
+            let from = ui.canvas.Pt.new(x - step, height_at(points[back], top, size.h))
+            let to = ui.canvas.Pt.new(x, height_at(points[back - 1], top, size.h))
+            c.line(from, to, ui.canvas.StrokeStyle { width: 1.75, ink: t.c.accent, caps: ui.CAP_ROUND })
+        }
+    }
+    v.decorative()
+}
+
+pub fn pairs(samples: [Sample], single: bool) -> Vec<f32> {
+    let points: Vec<f32> = []
+    let at = samples.len()
+    if single && at > 0 { at -= 1; points.push(samples[at].down + samples[at].up) }
+    while at >= 2 {
+        let (a, b) = (samples[at - 2], samples[at - 1])
+        points.push((a.down + a.up + b.down + b.up) * 0.5)
+        at -= 2
+    }
+    move points
+}
+
+priv fn highest(points: Vec<f32>) -> f32 {
+    let top: f32 = 0.0
+    for point in points { top = std.f32.max(top, point) }
+    top
+}
+
+pub fn samples_back(at: f32) -> u64 { (SPAN.to_f32() * (1.0 - at) + 0.5).to_u64() }
+
 pub fn sample_at(samples: [Sample], at: f32) -> Sample {
-    let last = (HISTORY - 2).to_f32()
-    let back = (last * (1.0 - at) + 0.5).to_u64()
+    let back = samples_back(at)
     if back >= samples.len() { Sample {} } else { samples[samples.len() - 1 - back] }
 }

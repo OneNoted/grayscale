@@ -1,167 +1,166 @@
 namespace grayscale.overview
 
-priv const ASIDE: f32 = 320.0
-priv const GAP: f32 = 32.0
+priv const GRAPH: f32 = 150.0
+priv const GRAPH_LOW: f32 = 110.0
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let pad = w.page_pad()
-    let room = std.f32.min(w.page_width() - pad * 2.0, 1200.0)
-    let wide = room >= 760.0
-    v.scroll("scroll", ui.Box.fill()) { mut v =>
-        v.col("page", ui.Box { align: .Center, pad: ui.Insets.all(pad) }) { mut v =>
-            v.col("content", ui.Box { w: .Fixed(room), gap: GAP }) { mut v =>
-                draw_title(w, t, mut v)
-                if !w.warnings.is_empty() || !w.known.health.is_empty() { draw_health(w, t, mut v) }
-                if wide {
-                    let main = room - ASIDE - GAP
-                    v.row("columns", ui.Box { gap: GAP }) { mut v =>
-                        v.col("main", ui.Box { w: .Fixed(main), gap: GAP }) { mut v =>
-                            draw_traffic(s, w, t, main, mut v)
-                            draw_recent(s, w, t, main, mut v)
-                        }
-                        v.col("aside", ui.Box { w: .Fixed(ASIDE), gap: GAP }) { mut v =>
-                            draw_this(w, t, mut v)
-                            draw_exit(w, t, mut v)
-                        }
-                    }
-                } else {
-                    draw_traffic(s, w, t, room, mut v)
-                    draw_this(w, t, mut v)
-                    draw_exit(w, t, mut v)
-                    draw_recent(s, w, t, room, mut v)
-                }
+    t.page(mut v, title(w), { _v => () }) { mut v =>
+        draw_warnings(s, w, t, mut v)
+        draw_findings(w, t, mut v)
+        draw_traffic(s, w, t, mut v)
+        draw_now(w, t, mut v)
+        draw_busy(s, w, t, mut v)
+    }
+}
+
+pub fn blocking(w: grayscale.World) -> Option<view tailscale.Warning> {
+    for i in 0..w.warnings.len() { if w.warnings[i].blocks_traffic && !w.warnings[i].title.is_empty() { return .Some(w.warnings[i]) } }
+    .None
+}
+
+pub fn title(w: grayscale.World) -> str {
+    let online = w.online_count()
+    if w.link is .Lost { return "${grayscale.amount(online, "device was", "devices were")} online" }
+    if blocking(w) is .Some(warning) { return warning.title.clone() }
+    if w.devices().len() < 2 { return "Only this device so far" }
+    if online < 2 { "Only this device is online" } else { "$online devices online" }
+}
+
+priv fn draw_warnings(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.warnings.is_empty() && w.known.health.is_empty() { return }
+    v.col("health", ui.Box {}) { mut v =>
+        let first = blocking(w)
+        if first is .Some(warning) {
+            v.row("first", ui.Box { gap: 16.0, align: .End, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, bottom: 8.0 } }) { mut v =>
+                t.prose(mut v, "words", warning.text, .Small, .Secondary)
+                draw_remedy(warning, t, mut v)
             }
         }
-    }
-}
-
-priv fn draw_title(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let tailnet = if w.known.tailnet.is_empty() { "your network" } else { w.known.tailnet.clone() }
-    v.col("title", ui.Box { gap: 4.0 }) { mut v =>
-        t.line(mut v, "where", if w.link is .Lost { "Last seen on ${tailnet}" } else { "Connected to ${tailnet}" }, .Heading, .Text)
-        let who = if w.me() is .Some(me) { "Signed in as ${me.name}, ${me.login}. " } else { "" }
-        t.line(mut v, "who", "${who}${grayscale.amount(w.online_count(), "device", "devices")} ${if w.link is .Lost { "were online" } else { "online" }}.", .Body, .Secondary)
-    }
-}
-
-priv fn draw_health(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.col("health", ui.Box { gap: 8.0 }) { mut v =>
         for warning in w.warnings {
-            t.notice(mut v, warning.code, .Warning, if warning.severity is .High { .Danger } else { .Warning }, warning.text) { mut v =>
-                if warning.remedy is .Some(remedy) { t.button(mut v, "fix", remedy.label, grayscale.Button { compact: true, icon: .Some(.External) }, .Ask(.OpenPage(remedy.url.clone()))) }
-            }
+            if first is .Some(other) && other.code == warning.code { continue }
+            draw_warning(s, warning.code, if warning.title.is_empty() { "Tailscale has a warning" } else { warning.title.clone() }, warning.text, warning.severity, t, mut v) { mut v => draw_remedy(warning, t, mut v) }
         }
         if !w.warnings.is_empty() { return }
-        for i in 0..w.known.health.len() {
-            v.col_ix(i, ui.Box {}) { mut v => t.notice(mut v, "notice", .Warning, .Warning, w.known.health[i]) { _v => () } }
+        for i in 0..w.known.health.len() { draw_warning(s, "health-$i", "Tailscale has a warning", w.known.health[i], .Medium, t, mut v) { _v => () } }
+    }
+}
+
+priv fn draw_remedy(warning: tailscale.Warning, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if warning.remedy is .Some(remedy) { t.act(mut v, "fix", remedy.label, .Label, .Ask(.OpenPage(remedy.url.clone()))) }
+}
+
+@inline
+priv fn draw_warning(s: State, code: str, title: str, words: str, severity: tailscale.Severity, t: grayscale.Theme, mut v: ui.View<Msg>, action: |mut ui.View<Msg>| -> ()) {
+    let open = s.open == code
+    t.row(mut v, code, grayscale.Row {
+        icon: .Some(if severity is .Low { .Info } else { .Warning }), ink: match severity { .High => .Danger, .Medium => .Warning, .Low => .Muted }, name: title.clone(), fact: if open { "" } else { words.clone() }, acts: .Always
+    }, .Some(.Unfold(code.clone()))) { mut v =>
+        action(mut v)
+        v.col("arrow", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.icon(mut v, "icon", if open { .ChevronDown } else { .ChevronRight }, 16.0, t.c.muted) }
+    }
+    if open { v.row("$code-words", ui.Box { pad: ui.Insets { left: grayscale.EDGE + 34.0, right: grayscale.EDGE + 34.0, top: 6.0, bottom: 14.0 } }) { mut v => t.prose(mut v, "words", words, .Small, .Secondary) } }
+}
+
+priv fn draw_findings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.watch.findings.is_empty() || !(w.journey() is .Connected) { return }
+    t.section(mut v, "findings", "Worth a look", { _v => () }) { mut v =>
+        for finding in w.watch.findings {
+            let news = news(w, finding)
+            t.row(mut v, "finding ${finding.id}", grayscale.Row {
+                icon: .Some(news.icon), ink: news.ink, name: news.title.clone(), fact: news.fact.clone(), acts: .Pointed, moves: true
+            }, .Some(.Ask(news.ask.clone()))) { mut v =>
+                t.act(mut v, "go", news.verb, .Label, .Ask(news.ask.clone()))
+                t.quiet_act(mut v, "fine", "That’s fine", .Label, .Ask(.Fine(finding.clone())))
+            }
         }
     }
 }
 
-priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let total = w.traffic.total.view_of()
-    let shown = if s.scrub is .Some(at) { grayscale.sample_at(total, at) } else { w.traffic.latest() }
-    let size = ui.Size { w: width - 32.0, h: 160.0 }
-    t.boxed_section(mut v, "traffic", "Traffic") { mut v =>
-        v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
-            v.row("now", ui.Box { gap: 32.0 }) { mut v =>
-                draw_speed(t, "down", "Download", .ArrowDown, .Accent, shown.down, mut v)
-                draw_speed(t, "up", "Upload", .ArrowUp, .Success, shown.up, mut v)
-            }
-            v.col("graph", ui.Box {}) { mut v => t.area_graph(mut v, "area", size, w.traffic, s.scrub) }
-            v.on_input { move e =>
-                match e.kind {
-                    .Move => .Send(.Scrub(ui.clamp01(e.x / (size.w - grayscale.AXIS))))
-                    .Leave => .Send(.Leave)
-                    _ => .Pass
-                }
-            }
-            v.row("times", ui.Box { w: .Fixed(size.w - grayscale.AXIS) }) { mut v =>
-                t.line(mut v, "then", "2 minutes ago", .Caption, .Muted)
-                t.word(mut v, "now", "Now", .Caption, .Muted)
+priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let shown = if s.scrub is .Some(at) { grayscale.sample_at(w.traffic.total, at) } else { w.traffic.latest() }
+    let size = ui.Size { w: w.column(), h: if w.watch.findings.is_empty() && !w.is_short() { GRAPH } else { GRAPH_LOW } }
+    v.col("traffic", ui.Box { gap: 10.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 4.0 } }) { mut v =>
+        v.row("speeds", ui.Box { h: .Fixed(22.0), gap: 28.0, align: .Center }) { mut v =>
+            draw_speed("down", "Download", .ArrowDown, shown.down, t, mut v)
+            draw_speed("up", "Upload", .ArrowUp, shown.up, t, mut v)
+            v.space()
+            if s.scrub is .Some(at) { t.word(mut v, "when", moment(w, at), .Fact, .Muted) }
+        }
+        v.col("graph", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v => t.live_graph(mut v, "live", size, w.traffic, s.rested != w.traffic.count, s.scrub) }
+        v.on_input { move e => match e.kind {
+            .Move => .Send(.Scrub(ui.clamp01(e.x / size.w)))
+            .Leave => .Send(.Leave)
+            _ => .Pass
+        } }
+    }
+}
+
+priv fn moment(w: grayscale.World, at: f32) -> str {
+    let seconds = grayscale.samples_back(at) * w.traffic.every_ns / 1_000_000_000
+    if seconds == 0 { "Now" } else { "${grayscale.amount(seconds, "second", "seconds")} ago" }
+}
+
+priv fn draw_speed(key: str, name: str, icon: grayscale.Icon, speed: f32, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        t.icon(mut v, "icon", icon, 16.0, t.c.muted)
+        t.word(mut v, "speed", grayscale.speed_words(speed), .Name, .Text)
+        v.describe(0, "$name ${grayscale.speed_words(speed)}")
+    }
+}
+
+priv fn draw_now(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "now", "Now", { _v => () }) { mut v =>
+        if w.known.this is .Some(this) { draw_this(this, w, t, mut v) }
+        draw_exit(w, t, mut v)
+        if w.devices().len() < 2 {
+            t.row(mut v, "add", grayscale.Row { icon: .Some(.Add), name: "Add a device", fact: "Install Tailscale on it and sign in to the same account", acts: .Pointed }, .Some(.Ask(.OpenPage("https://tailscale.com/download")))) { mut v =>
+                t.act(mut v, "open", "How", .Label, .Ask(.OpenPage("https://tailscale.com/download")))
             }
         }
     }
 }
 
-priv fn draw_speed(t: grayscale.Theme, key: str, label: str, icon: grayscale.Icon, ink: grayscale.Ink, speed: f32, mut v: ui.View<Msg>) {
-    v.col(key, ui.Box { w: .Fixed(136.0) }) { mut v =>
-        v.row("label", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-            t.icon(mut v, "icon", icon, 16.0, t.ink(ink))
-            t.line(mut v, "text", label, .Small, .Secondary)
-        }
-        t.line(mut v, "speed", grayscale.speed_words(speed), .Title, .Text)
-    }
-}
-
-priv fn draw_this(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let .Some(this) = w.known.this else { return }
-    t.boxed_section(mut v, "this", "This device") { mut v =>
-        v.row("who", ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-            t.icon(mut v, "icon", grayscale.system_icon(this), 24.0, t.c.secondary)
-            v.col("names", ui.Box {}) { mut v =>
-                t.line(mut v, "name", this.name, .Strong, .Text)
-                t.line(mut v, "system", "${grayscale.system_name(this.os)}, Tailscale ${w.known.version}", .Caption, .Muted)
-            }
-        }
-        t.copyable(mut v, "dns", grayscale.without_dot(this.dns_name), w.copied) { what => .Ask(.Copy(what.clone())) }
-        for i in 0..this.ips.len() {
-            t.copyable(mut v, "ip-${i}", this.ips[i], w.copied) { what => .Ask(.Copy(what.clone())) }
-        }
+priv fn draw_this(this: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let address = if this.ips.is_empty() { "" } else { this.ips[0].clone() }
+    let copied = !address.is_empty() && w.copied == address
+    let over = t.over(mut v, "this")
+    t.row(mut v, "this", grayscale.Row { icon: .Some(grayscale.system_icon(this)), name: this.name.clone(), fact: "This device", acts: .Always, still: address.is_empty() }, .Some(.Ask(.Copy(address.clone())))) { mut v =>
+        if copied { t.word(mut v, "copied", "Copied", .Fact, .Success) }
+        else if over { t.icon(mut v, "copy", .Copy, 16.0, t.c.muted) }
+        v.row("address", ui.Box { w: .Hug, pad: ui.Insets { left: 4.0, right: grayscale.REACH } }) { mut v => t.word(mut v, "words", address, .Code, .Secondary) }
     }
 }
 
 priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let now = grayscale.exits.now(w)
-    let offers = w.offers_exit()
-    t.boxed_section(mut v, "exit", "Exit node") { mut v =>
-        v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
-            v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                t.icon(mut v, "icon", if now.ink is .Warning { .Warning } else { .Exit }, 24.0, t.ink(now.ink))
-                t.line(mut v, "name", now.title, .Strong, .Text)
-            }
-            t.prose(mut v, "words", if now.choice || offers { now.words.clone() } else { "No device in your network offers to be an exit node yet." }, .Small, .Secondary)
-            if now.choice || offers {
-                v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-                    if now.choice { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
-                    if offers { t.button(mut v, "choose", if now.choice { "Change" } else { "Choose exit node" }, grayscale.Button {}, .Ask(.BrowseExits)) }
-                }
-            }
-        }
+    let choice = w.exit_choice()
+    let direct = choice is .Direct
+    let node = w.exit_node()
+    let broken = match node { .Some(node) => !node.online || !node.offers_exit, .None => !direct }
+    let name = match node { .Some(node) => node.name.clone(), .None => if direct { "Straight to the internet" } else if choice is .Automatic { "Looking for an exit node" } else { "An exit node that’s gone" } }
+    let fact = if direct { "No exit node" } else if broken { "This device can’t reach the internet" } else { "Exit node" }
+    t.row(mut v, "exit", grayscale.Row {
+        icon: .Some(if broken { .Warning } else { .Exit }), ink: if broken { .Warning } else if direct { .Muted } else { .Accent }
+        name, fact, fact_ink: if broken { .Warning } else { .Muted }, acts: .Pointed, phase: w.exit_phase()
+    }, .Some(.Ask(.BrowseExits))) { mut v =>
+        t.act(mut v, "choose", if direct { "Choose an exit node" } else { "Change" }, .Label, .Ask(.BrowseExits))
+        if !direct { t.quiet_act(mut v, "stop", "Stop using it", .Label, .Ask(.UseExit(.Direct))) }
     }
 }
 
-priv fn draw_recent(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let devices = w.devices()
-    t.boxed_section(mut v, "recent", "Recent devices") { mut v =>
-        if s.recent.is_empty() {
-            v.col("alone", ui.Box { h: .Fixed(176.0) }) { mut v =>
-                t.empty(mut v, "empty", .Devices, "Only this device so far", "Install Tailscale on another device and sign in with the same account. It shows up here by itself.") { mut v =>
-                    t.button(mut v, "add", "Add a device", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage("https://tailscale.com/download")))
+priv fn draw_busy(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if s.busy.is_empty() { return }
+    t.section(mut v, "busy", "Busy", { _v => () }) { mut v =>
+        for id in s.busy {
+            let .Some(peer) = w.device(id) else { continue }
+            let samples = w.traffic.of(id)
+            let over = t.over(mut v, id)
+            t.row(mut v, id, grayscale.Row { icon: .Some(grayscale.system_icon(peer)), name: peer.name.clone(), fact: grayscale.path_words(peer.route), acts: .Always }, .Some(.Ask(.Reveal(id.clone())))) { mut v =>
+                if over && !samples.is_empty() {
+                    let now = samples[samples.len() - 1]
+                    t.word(mut v, "speed", grayscale.speed_words(now.down + now.up), .Fact, .Secondary)
                 }
+                v.row("graph", ui.Box { w: .Hug, pad: ui.Insets { left: 10.0, right: grayscale.REACH } }) { mut v => t.spark(mut v, "spark", ui.Size { w: 96.0, h: 24.0 }, samples, w.traffic.count) }
             }
-        }
-        for i in s.recent {
-            if i >= devices.len() { continue }
-            let peer = devices[i]
-            t.strip(mut v, peer.id, 48.0, false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
-                t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, t.c.secondary)
-                v.col("words", ui.Box { w: .Fill }) { mut v =>
-                    t.line(mut v, "name", peer.name, .Label, .Text)
-                    t.line(mut v, "path", if peer.active { grayscale.path_words(peer.route) } else { grayscale.seen(w.now, peer) }, .Caption, .Muted)
-                }
-                let samples = w.traffic.of(peer.id)
-                if width > 420.0 && grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: 96.0, h: 24.0 }, samples) }
-                t.dot(mut v, "dot", peer.online)
-            }
-            grayscale.takes_ring(mut v)
-        }
-        if w.devices().len() > RECENT + 1 {
-            t.strip(mut v, "all", 40.0, false, .Ask(.Go(.Devices))) { mut v =>
-                t.line(mut v, "label", "See all ${w.devices().len()} devices", .Label, .Accent)
-                t.icon(mut v, "icon", .ChevronRight, 16.0, t.c.accent)
-            }
-            grayscale.takes_ring(mut v)
         }
     }
 }

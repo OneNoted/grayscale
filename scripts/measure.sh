@@ -22,6 +22,7 @@ weigh() {
 
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway --unsupported-gpu -c "$room/sway.conf" > "$room/sway.log" 2>&1 &
   compositor=$!
+  "$faked" proc "$room/proc"
   "$faked" --socket "$room/pretend.sock" > "$room/faked.log" 2>&1 &
   pretend=$!
   for _ in $(seq 50); do
@@ -29,7 +30,7 @@ weigh() {
     if [ -n "$display" ] && [ -S "$room/pretend.sock" ]; then break; fi
     sleep 0.1
   done
-  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --screen "$screen" > "$room/app.log" 2>&1 &
+  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --screen "$screen" > "$room/app.log" 2>&1 &
   window=$!
   sleep "$settle"
 

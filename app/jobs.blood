@@ -19,16 +19,20 @@ pub enum Job {
     Files { job: files.Job }
     Serve { job: serve.Job }
     Network { job: network.Job }
+    Survey { survey: Survey }
+    Accept { account: str, finding: Finding }
+    DropShare { share: tailscale.Share }
+    AddShare { share: tailscale.Share }
 }
 
 @derive(Eq, Show)
 pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
 
-pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .StartService | .ReadDesktop }
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Settings(.Check) }
 
 pub fn Job.is_tied(job: Job) -> bool {
     match job {
-        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) => true
+        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) => true
         .Files(inner) => inner is .ReadInbox | .Delete(_)
         .Network(inner) => inner is .ReadLock
         .SignIn | .StartService | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Settings(_) | .Accounts(_) => false
@@ -37,11 +41,11 @@ pub fn Job.is_tied(job: Job) -> bool {
 
 pub fn Job.is_change(job: Job) -> bool {
     match job {
-        .Connect(_) | .UseExit { .. } | .Change { .. } => true
+        .Connect(_) | .UseExit { .. } | .Change { .. } | .DropShare(_) | .AddShare(_) => true
         .Files(inner) => inner is .Delete(_)
         .Serve(inner) => inner is .Change { .. }
         .Accounts(inner) => inner is .SignOut | .Remove(_)
-        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Settings(_) | .Network(_) => false
+        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } => false
     }
 }
 
@@ -60,6 +64,8 @@ pub enum Answer {
     Files { answer: files.Answer }
     Serve { answer: serve.Answer }
     Network { answer: network.Answer }
+    Surveyed { surveyed: Surveyed }
+    Unseen
 }
 
 pub fn Ticket.perform(t: Ticket, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
@@ -96,6 +102,10 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .Files(inner) => inner.perform(settings)
         .Serve(inner) => inner.perform()
         .Network(inner) => inner.perform()
+        .Survey(survey) => survey.perform(settings)
+        .Accept { account, finding } => accept(settings, account, finding)
+        .DropShare(folder) => share(folder, false)
+        .AddShare(folder) => share(folder, true)
     }
 }
 
@@ -111,6 +121,30 @@ pub fn refusal(error: tailscale.ApiError) -> Answer {
         .Conflict => .Failed("Something else changed these settings at the same time. Try again.")
         .Refused { message, .. } => .Failed("Tailscale refused: ${full_stop(message)}")
         .Garbled(what) => .Failed("Grayscale couldn’t read ${what} from Tailscale.")
+    }
+}
+
+pub fn Job.unsettles(job: Job) -> bool {
+    match job {
+        .Serve(inner) => inner is .Change { .. }
+        .Settings(inner) => inner is .Check
+        .Change { edit, .. } => edit is .ShieldsUp(_) | .Ssh(_) | .WebClient(_)
+        .Accept { .. } | .DropShare(_) | .AddShare(_) => true
+        _ => false
+    }
+}
+
+priv fn share(share: tailscale.Share, on: bool) -> Answer needs { tailscale.Daemon } {
+    try {
+        if on { tailscale.add_share(share.name, share.path)? } else { tailscale.remove_share(share.name)? }
+        Answer.Done
+    } catch {
+        tailscale.ShareError.NotAllowed => Answer.Failed("This tailnet’s access rules don’t let this device share folders.")
+        tailscale.ShareError.NotFound => Answer.Failed("This folder isn’t shared any more.")
+        tailscale.ShareError.NameTaken => Answer.Failed("Another folder is shared under this name now.")
+        tailscale.ShareError.BadName => Answer.Failed("Tailscale doesn’t accept this name for a shared folder.")
+        tailscale.ShareError.BadFolder { message } => Answer.Failed("Tailscale refused: ${full_stop(message)}")
+        error => refusal(error)
     }
 }
 

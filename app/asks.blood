@@ -40,6 +40,7 @@ pub enum Ask {
     Files { msg: files.Msg }
     Serve { msg: serve.Msg }
     Network { msg: network.Msg }
+    Fine { finding: Finding }
 }
 
 pub trait Asks { fn asking(move ask: Ask) -> Self }

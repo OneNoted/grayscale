@@ -43,6 +43,10 @@ Every job leaves with a `Ticket`, and `World.running` holds the tickets that sti
 
 Closing gives the workers a quarter of a second to finish, then stops their calls. A program started for the person, such as a browser, goes through `set_going`. It runs in its own session and is never killed.
 
+`Survey` is the job behind the findings on Overview. It reads the tailnet, what is served and `/proc` in one go, once a minute and when the tailnet changes. A change that could affect the answer, such as making something private, forgets a survey that is still on its way and starts a new one. What someone calls fine is kept for each account in `attention.json`.
+
+The traffic graph slides in Blood’s paint phase, so `draw` runs once for each sample and never for a frame. It is cut into blocks of samples. A new sample moves every block one step to the left and `Style.animate` carries them there. An empty block always waits beyond the right edge, because a block that has just appeared has nowhere to slide from. The slide stops after `SLIDE_MS`, when it is less than a tenth of a pixel from its place.
+
 The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
 
 ## The pretend daemon
@@ -58,7 +62,7 @@ The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped`, `unhe
 
 `--folders PORT` also answers for the folders on other devices, on that loopback port. `dist/faked proc FOLDER` writes a pretend `/proc` for `exposure.scan`.
 
-`dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command.
+`dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command. `--proc FOLDER` makes the app look for open ports and tunnels in a pretend `/proc`. Give it for every picture, or the picture shows what is open on your computer. A `State` made in a test has no `/proc` at all.
 
 A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_support_tests.blood`.
 
