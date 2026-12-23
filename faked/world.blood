@@ -73,7 +73,6 @@ priv struct World {
 }
 
 priv const ANYONE: u64 = 0xffff_ffff
-priv const ENGINE: u64 = 1
 priv const PEER_CHANGES: u64 = 4096 + 32_768
 
 priv fn backend_of(w: World) -> Backend {

@@ -1,6 +1,5 @@
 namespace tailscale
 
-priv const ENGINE: u64 = 1
 priv const STATE: u64 = 2
 priv const PREFS: u64 = 4
 priv const OUTGOING: u64 = 64
@@ -9,12 +8,6 @@ priv const HEALTH_ACTIONS: u64 = 512
 priv const SUGGESTED_EXIT: u64 = 1024
 priv const PEER_CHANGES: u64 = 4096
 priv const PEER_PATCHES: u64 = 32_768
-
-@derive(Eq, Show)
-pub struct PeerTraffic { pub public_key: str, pub received: u64, pub sent: u64, pub last_handshake: str = "" }
-
-@derive(Eq, Show)
-pub struct Traffic { pub received: u64, pub sent: u64, pub peers: Vec<PeerTraffic> = [] }
 
 @derive(Eq, Show)
 pub struct Incoming { pub name: str, pub received: u64, pub size: Option<u64> = .None, pub done: bool = false }
@@ -32,7 +25,6 @@ pub enum Notice {
     NetworkChanged
     SignInAt { url: str }
     SignedIn
-    TrafficMoved { traffic: Traffic }
     HealthChanged { warnings: Vec<Warning> }
     FilesWaiting
     Receiving { files: Vec<Incoming> }
@@ -42,7 +34,7 @@ pub enum Notice {
 }
 
 pub fn watch(stop: std.sync.WaitFlag, on_notice: |move Notice|) needs { Daemon } fails { ApiError } {
-    let mask = ENGINE | STATE | PREFS | OUTGOING | HEALTH | HEALTH_ACTIONS | SUGGESTED_EXIT | PEER_CHANGES | PEER_PATCHES
+    let mask = STATE | PREFS | OUTGOING | HEALTH | HEALTH_ACTIONS | SUGGESTED_EXIT | PEER_CHANGES | PEER_PATCHES
     let garbled = false
     Daemon.follow("watch-ipn-bus?mask=$mask", stop) { line =>
         let notices = read_notices(std.json.Cursor.new(line)) catch { std.json.Bad { .. } => { garbled = true; [] } }
@@ -60,7 +52,6 @@ priv fn read_notices(c: std.json.Cursor) -> Vec<Notice> fails { std.json.Bad } {
     if c.opt_field("LoginFinished")? is .Some(_) { notices.push(.SignedIn) }
     if network_changed(c)? { notices.push(.NetworkChanged) }
     if c.opt_str("BrowseToURL")? is .Some(url) && !url.is_empty() { notices.push(.SignInAt(url)) }
-    if c.opt_field("Engine")? is .Some(engine) { notices.push(.TrafficMoved(read_traffic(engine)?)) }
     if c.opt_field("Health")? is .Some(health) { notices.push(.HealthChanged(read_warnings(health)?)) }
     if c.opt_field("FilesWaiting")? is .Some(_) { notices.push(.FilesWaiting) }
     if c.opt_field("IncomingFiles")? is .Some(files) { notices.push(.Receiving(read_incoming(mut files)?)) }
@@ -70,7 +61,7 @@ priv fn read_notices(c: std.json.Cursor) -> Vec<Notice> fails { std.json.Bad } {
 }
 
 priv fn network_changed(c: std.json.Cursor) -> bool fails { std.json.Bad } {
-    for key in ["SelfChange", "PeersChanged", "PeersRemoved", "PeerChangedPatch"] {
+    for key in ["NetMap", "SelfChange", "PeersChanged", "PeersRemoved", "PeerChangedPatch"] {
         if c.opt_field(key)? is .Some(_) { return true }
     }
     false
@@ -85,21 +76,6 @@ pub fn Backend.from_number(state: u64) -> Backend {
         6 => .Running
         _ => .NoState
     }
-}
-
-priv fn read_traffic(c: std.json.Cursor) -> Traffic fails { std.json.Bad } {
-    let traffic = Traffic { received: c.u64_or("RBytes", 0)?, sent: c.u64_or("WBytes", 0)? }
-    if c.opt_field("LivePeers")? is .Some(peers) {
-        while peers.next_field()? is .Some(entry) {
-            traffic.peers.push(PeerTraffic {
-                public_key: entry.key_str()?
-                received: entry.value.u64_or("RxBytes", 0)?
-                sent: entry.value.u64_or("TxBytes", 0)?
-                last_handshake: moment(entry.value, "LastHandshake")?
-            })
-        }
-    }
-    move traffic
 }
 
 priv fn read_incoming(mut c: std.json.Cursor) -> Vec<Incoming> fails { std.json.Bad } {

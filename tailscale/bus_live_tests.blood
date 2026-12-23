@@ -31,7 +31,7 @@ test "the bus starts with a picture and announces a change" {
     }
 }
 
-test "traffic grows and an arriving file is announced until it waits" {
+test "an arriving file is announced until it waits" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("grayscale")?
         defer std.r#test.TempDir.close_quiet(move folder)
@@ -43,18 +43,14 @@ test "traffic grows and an arriving file is announced until it waits" {
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let done = std.sync.WaitFlag.new()
                 defer done.close()
-                let totals: Vec<u64> = []
                 let progress: Vec<u64> = []
                 tailscale.watch(done) { move notice =>
                     match move notice {
-                        .TrafficMoved(traffic) => totals.push(traffic.received)
                         .Receiving(files) => for file in files { progress.push(file.received) }
                         .FilesWaiting => done.notify_all()
                         _ => ()
                     }
                 }?
-                assert totals.len() > 2
-                assert totals[totals.len() - 1] > totals[0]
                 assert progress.len() == 6
                 assert progress[5] == 2_400_000
                 assert tailscale.waiting_files()?.any { file => file.name == "harbour at dusk.jpg" }

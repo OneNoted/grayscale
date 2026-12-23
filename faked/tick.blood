@@ -33,42 +33,11 @@ priv fn finish_sign_in(mut w: World) {
 priv fn move_traffic(mut w: World) {
     let .Some(index) = w.current else { return }
     let tick = w.tick
-    let started = ago(w, 0)
     for device in mut w.accounts[index].peers {
         if !device.online || device.busy == 0 { continue }
         let swell = WAVE[(tick + device.number) % 12] * device.busy * 1_100
         device.received += swell
         device.sent += swell / 5 + WAVE[(tick * 5 + device.number) % 12] * 300
-    }
-    let live = [device.clone() for device in w.accounts[index].peers if device.online && device.busy > 0]
-    announce(mut w, ENGINE) { mut j => engine(mut j, live, started) }
-}
-
-priv fn engine(mut j: std.json.Writer, live: Vec<Device>, started: str) {
-    let received: u64 = 0
-    let sent: u64 = 0
-    for device in live {
-        received += device.received
-        sent += device.sent
-    }
-    j.key("Engine")
-    j.object { mut e =>
-        pair_number(mut e, "RBytes", received)
-        pair_number(mut e, "WBytes", sent)
-        pair_number(mut e, "NumLive", live.len())
-        pair_number(mut e, "LiveDERPs", 1)
-        e.key("LivePeers")
-        e.object { mut peers =>
-            for device in live {
-                peers.key(key_of(device))
-                peers.object { mut p =>
-                    pair(mut p, "NodeKey", key_of(device))
-                    pair_number(mut p, "RxBytes", device.received)
-                    pair_number(mut p, "TxBytes", device.sent)
-                    pair(mut p, "LastHandshake", started)
-                }
-            }
-        }
     }
 }
 
