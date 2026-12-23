@@ -35,6 +35,24 @@ pub fn Theme.value_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, va
     takes_ring(mut v)
 }
 
+pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, width: f32, items: Vec<Item>) {
+    let menu = v.scope_id().child(key)
+    let id = menu.child("button")
+    let open = t.open == menu
+    let size = 18.0 + REACH * 2.0
+    v.stack(key, ui.Box.fixed(size, size)) { mut v =>
+        let over = v.is_hovered(id)
+        v.row("button", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: v.style(t.bare(id)) }) { mut v =>
+            v.on_click(Msg.asking(if open { .Shut } else { .Unfold { menu, first: 0, back: if over { ui.Id.none() } else { id } } }))
+            v.on_key(.Down, ui.Mods {}, Msg.asking(.Unfold { menu, first: 0, back: id }))
+            v.describe(if open { ui.EXPANDED } else { 0 }, name)
+            t.icon(mut v, "icon", .More, 18.0, if over || open { t.c.text } else { t.c.muted })
+        }
+        takes_ring(mut v)
+        t.menu_from(mut v, menu, .Right, width, size + 2.0, items)
+    }
+}
+
 pub fn menu_item_id(menu: ui.Id, at: u64) -> ui.Id { menu.child("menu").child("hang").child("edge").child("panel").index(at) }
 
 pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, corner: Corner, width: f32, below: f32, items: Vec<Item>) {

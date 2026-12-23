@@ -33,6 +33,40 @@ pub fn Theme.opener<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: s
     takes_ring(mut v, t.rolls)
 }
 
+@inline
+pub fn Theme.tabs<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, labels: [str], chosen: u64, pick: |u64| -> Msg) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 20.0 - REACH * 2.0, align: .Center }) { mut v =>
+        for i in 0..labels.len() {
+            let ink = v.style(ui.Style { hover_color: .Some(t.c.text), inherit_hover: true, ..t.type_style(.Label, if i == chosen { .Text } else { .Muted }) })
+            v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: v.style(t.bare(v.scope_id().index(i))) }) { mut v =>
+                v.on_click(pick(i))
+                v.describe(ui.SELECTABLE | (if i == chosen { ui.SELECTED } else { 0 }), labels[i])
+                v.text_box("words", labels[i], .Hug, .Fixed(Type.Label.line()), ink)
+            }
+            takes_ring(mut v)
+        }
+    }
+}
+
+pub fn Theme.back<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    let ink = if v.is_hovered(id) { t.c.text } else { t.c.muted }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 4.0, align: .Center, style: v.style(t.bare(id)) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, "Back to ${words}")
+        t.icon(mut v, "arrow", .ChevronLeft, 16.0, ink)
+        v.text_box("words", words, .Hug, .Fixed(Type.Label.line()), v.style(ui.Style { font: Type.Label.font(), color: .Some(ink) }))
+    }
+    takes_ring(mut v)
+}
+
+pub fn Theme.copy_row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, copied: str, width: f32) {
+    let done = copied == text
+    t.row(mut v, key, Row { name: text.clone(), name_type: .Code, acts: .Pointed, value: if done { "Copied" } else { "" }, width, room: 64.0 }, .Some(Msg.asking(.Copy(text.clone())))) { mut v =>
+        if done { v.row("done", ui.Box { w: .Hug, pad: ui.Insets.xy(REACH, 0.0) }) { mut v => t.word(mut v, "words", "Copied", .Label, .Success) } } else { t.act(mut v, "copy", "Copy", .Label, Msg.asking(.Copy(text.clone()))) }
+    }
+}
+
 @derive(Copy, Eq)
 pub enum Side { Below, Above, Beside }
 

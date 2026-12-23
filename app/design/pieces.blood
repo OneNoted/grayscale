@@ -15,15 +15,10 @@ pub fn Theme.strip<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, height: f32, ch
 }
 
 pub fn Theme.fact<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, ink: Ink) {
-    v.row(key, ui.Box { gap: 12.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
-        t.label(mut v, label)
+    v.row(key, ui.Box { pad: ui.Insets.xy(EDGE, 6.0) }) { mut v =>
+        v.text_box("name", label, .Fixed(120.0), .Hug, v.style(t.type_style(.Small, .Muted)))
         t.prose(mut v, "value", value, .Small, ink)
     }
-}
-
-pub fn Theme.label<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
-    let style = v.style(t.type_style(.Small, .Secondary))
-    v.text_box("name", words, .Fixed(96.0), .Hug, style)
 }
 
 pub fn Theme.badge<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, ink: Ink) {

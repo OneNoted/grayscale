@@ -114,6 +114,12 @@ pub fn Theme.shown(t: Theme, colour: f32, column: f32, rolls: bool) -> Theme {
     move shown
 }
 
+pub fn Theme.rolling(t: Theme) -> Theme {
+    let rolling = t.clone()
+    rolling.rolls = true
+    move rolling
+}
+
 pub fn Theme.chrome(t: Theme) -> ui.tokens.Theme {
     match t.scheme { .Dark => .Dark, .Light => .Light }
 }

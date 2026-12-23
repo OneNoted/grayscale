@@ -1,7 +1,7 @@
 namespace grayscale
 
 @derive(Copy, Eq)
-pub enum Type { Note, Caption, Fact, Part, Small, Label, Name, Body, Strong, Lead, Title, Heading, Code }
+pub enum Type { Note, Caption, Fact, Part, Small, Label, Name, Body, Strong, Lead, Title, Subject, Heading, Code }
 
 pub fn Type.font(kind: Type) -> ui.Font {
     match kind {
@@ -16,6 +16,7 @@ pub fn Type.font(kind: Type) -> ui.Font {
         .Strong => ui.Font.sized(16.0, LABEL)
         .Lead => ui.Font.sized(20.0, TEXT)
         .Title => ui.Font.sized(20.0, HEADING)
+        .Subject => ui.Font.sized(24.0, HEADING)
         .Heading => ui.Font.sized(28.0, HEADING)
         .Code => ui.Font.sized(13.0, ui.FACE_MONO)
     }
@@ -28,6 +29,7 @@ pub fn Type.line(kind: Type) -> f32 {
         .Name => 22.0
         .Body | .Strong => 24.0
         .Lead | .Title => 28.0
+        .Subject => 30.0
         .Heading => 36.0
     }
 }
