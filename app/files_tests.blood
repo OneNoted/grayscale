@@ -41,6 +41,20 @@ fn chosen(s: grayscale.State) -> Vec<str> {
     if s.files.dialog is .Send(sending) { [file.name.clone() for file in sending.picker.chosen] } else { [] }
 }
 
+fn press_row(mut s: grayscale.State, row: u64) {
+    let path = match s.files.dialog {
+        .Send(sending) => path_at(sending.picker, row)
+        .Folder(picker) => path_at(picker, row)
+        .Share(sharing) => path_at(sharing.picker, row)
+        .None => ""
+    }
+    pick(mut s, .Press(path))
+}
+
+fn path_at(picker: grayscale.files.Picker, row: u64) -> str {
+    if picker.listing is .Ready(entries) && row < picker.rows.len() { entries[picker.rows[row]].path.clone() } else { "" }
+}
+
 fn pick(mut s: grayscale.State, move pick: grayscale.files.Pick) { told(mut s, .Files(.Pick(move pick))) }
 
 test "the picker lists folders first and leaves out hidden files" {
@@ -70,8 +84,8 @@ test "typing narrows the picker and a file can be chosen and let go" {
 
 test "chosen files are kept while moving between folders" {
     let s = choosing()
-    pick(mut s, .Press(1))
-    pick(mut s, .Press(0))
+    press_row(mut s, 1)
+    press_row(mut s, 0)
     assert asked(s).contains(.Files(.List("/home/mira/Photos")))
     answered(mut s, .Listed { folder: "/home/mira", entries: [entry("late.txt", .File, 1)] })
     assert rows(s).is_empty()
@@ -102,8 +116,8 @@ test "without a device, sending starts by asking for one" {
     answered(mut s, .Listed { folder: "/home/mira", entries: [entry("notes.txt", .File, 3), entry("Boat plan.pdf", .File, 9)] })
     told(mut s, .Files(.Go))
     assert s.files.transfers.is_empty()
-    pick(mut s, .Press(0))
-    pick(mut s, .Press(1))
+    press_row(mut s, 0)
+    press_row(mut s, 1)
     told(mut s, .Files(.Go))
     assert s.files.dialog is .None
     assert s.files.transfers.len() == 2
@@ -114,7 +128,7 @@ test "without a device, sending starts by asking for one" {
 
 test "changing the device keeps the files" {
     let s = choosing()
-    pick(mut s, .Press(1))
+    press_row(mut s, 1)
     told(mut s, .Files(.Another))
     told(mut s, .Files(.Choose("n7")))
     assert chosen(s) == ["Boat plan.pdf"]
@@ -125,7 +139,7 @@ test "changing the device keeps the files" {
 
 test "starting from a device skips choosing one" {
     let s = choosing()
-    pick(mut s, .Press(1))
+    press_row(mut s, 1)
     told(mut s, .Files(.Go))
     assert s.files.transfers[0].load.peer == "pebble"
 }
@@ -145,7 +159,7 @@ test "devices that can’t receive files say why" {
 
 test "a refused device keeps the files chosen" {
     let s = choosing()
-    pick(mut s, .Press(1))
+    press_row(mut s, 1)
     told(mut s, .Files(.Choose("n5")))
     assert s.toast is .Some(toast) && toast.words == "ipad can’t receive files. Offline."
     assert chosen(s) == ["Boat plan.pdf"]
@@ -153,7 +167,7 @@ test "a refused device keeps the files chosen" {
 
 fn sent(size: u64) -> grayscale.State {
     let s = choosing()
-    pick(mut s, .Press(1))
+    press_row(mut s, 1)
     told(mut s, .Files(.Go))
     s.files.transfers[0].size = size
     s.files.commands = []
@@ -312,7 +326,7 @@ test "on the Files screen the rows tell what happened, so nothing repeats it" {
 
 test "clearing one list leaves the other" {
     let s = choosing()
-    pick(mut s, .Press(1))
+    press_row(mut s, 1)
     told(mut s, .Files(.Go))
     news(mut s, .Ended { id: 1, ending: .Sent })
     answered(mut s, .Waiting([waiting("a.txt")]))
@@ -331,7 +345,7 @@ test "the picker opens where the last files came from, and at home when that fol
     assert folder_of(s) == "/home/mira"
     pick(mut s, .Visit("/home/mira/Boat"))
     answered(mut s, .Listed { folder: "/home/mira/Boat", entries: [grayscale.files.Entry { name: "plan.pdf", path: "/home/mira/Boat/plan.pdf", sort: .File }] })
-    pick(mut s, .Press(0))
+    press_row(mut s, 0)
     told(mut s, .Files(.Go))
     assert asked(s).contains(.Files(.Recall("/home/mira/Boat")))
     told(mut s, .Ask(.Files(.Send(.Some("n7")))))
@@ -382,7 +396,7 @@ fn share(s: grayscale.State) -> grayscale.files.Sharing { if s.files.dialog is .
 
 test "sharing a folder suggests a free name and waits until the folder was checked" {
     let s = to_share()
-    pick(mut s, .Press(1))
+    press_row(mut s, 1)
     answered(mut s, .Listed { folder: "/home/mira/Photos", entries: [] })
     assert share(s).name == "photos (1)"
     s.jobs.clear()
@@ -415,4 +429,21 @@ test "a folder with private files warns before it is shared, and an answer about
     assert share(s).caution() == "This folder holds .ssh."
     answered(mut s, .Inspected { folder: "/home/mira", check: .CouldNotLook })
     assert !share(s).caution().is_empty()
+}
+
+test "a press in the picker opens what was drawn, even when the folder has changed since" {
+    let s = choosing()
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("Aardvark.txt", .File, 3), entry("notes.txt", .File, 3)] })
+    pick(mut s, .Press("/home/mira/notes.txt"))
+    assert chosen(s) == ["notes.txt"]
+    pick(mut s, .Press("/home/mira/Boat plan.pdf"))
+    assert chosen(s) == ["notes.txt"]
+}
+
+test "closing the window right after a folder opened doesn’t leave the picker deaf to the next click" {
+    let s = to_share()
+    press_row(mut s, 1)
+    assert s.files.dialog is .Share(sharing) && sharing.picker.settling
+    s.files.rest()
+    assert s.files.dialog is .Share(rested) && !rested.picker.settling
 }

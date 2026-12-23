@@ -100,6 +100,8 @@ pub fn State.with_picker(mut s: State, change: |mut Picker| -> Vec<grayscale.Ask
     move asks
 }
 
+pub fn State.rest(mut s: State) { let _ = s.with_picker { mut picker => { picker.settling = false; [] } } }
+
 fn State.with_sharing(mut s: State, change: |mut Sharing| -> ()) {
     let dialog = std.mem.replace(mut s.dialog, .None)
     s.dialog = match move dialog {

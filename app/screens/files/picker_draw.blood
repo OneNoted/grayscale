@@ -93,7 +93,7 @@ priv fn draw_entry(p: Picker, entry: Entry, row: u64, w: grayscale.World, t: gra
     let dated = room > 440.0
     let ink: grayscale.Ink = if on { .Accent } else if folder || p.wanted is .Files { .Text } else { .Muted }
     v.row("entry", ui.Box { h: .Fixed(ROW - 2.0), gap: 12.0, align: .Center, style: v.style(t.picked(row == p.roll.at)) }) { mut v =>
-        v.on_click(.Pick(.Press(row)))
+        v.on_click(.Pick(.Press(entry.path.clone())))
         if !folder { v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }), entry.name) }
         t.icon(mut v, "icon", if folder { .Files } else { .Document }, 20.0, if on { t.c.accent } else { t.c.muted })
         t.short_name(mut v, "name", entry.name, .Label, ink, room - (if dated { 290.0 } else { 180.0 }))

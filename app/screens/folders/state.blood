@@ -82,6 +82,7 @@ pub fn State.call_off(mut s: State, unwanted: |Errand| -> bool) {
 
 pub fn State.rest(mut s: State) {
     s.away = true
+    s.settling = false
     if s.running.is_empty() && s.album.shots.is_empty() && s.viewer is .None { return }
     s.call_off { _errand => true }
     s.freed.append_copy([shot.image for shot in s.album.shots])

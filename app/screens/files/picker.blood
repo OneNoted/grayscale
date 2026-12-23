@@ -35,7 +35,7 @@ pub enum Pick {
     Search { query: str }
     Step { by: i64 }
     Scroll { dy: f32 }
-    Press { row: u64 }
+    Press { path: str }
     PressCurrent
     Sort { order: Order }
     ToggleHidden
@@ -52,7 +52,12 @@ pub fn Picker.update(mut p: Picker, pick: Pick, height: f32) -> Vec<grayscale.As
         .Search(query) => { p.query = query.clone(); p.roll.to(0); p.arrange(height) }
         .Step(by) => p.roll.step(by)
         .Scroll(dy) => p.roll.scroll(dy)
-        .Press(row) => { p.roll.at = row; return p.press() }
+        .Press(path) => {
+            let .Ready(entries) = p.listing else { return [] }
+            let .Some(row) = p.rows.find_index { i => entries[i].path == path } else { return [] }
+            p.roll.at = row
+            return p.press()
+        }
         .PressCurrent => return p.press()
         .Sort(order) => { p.order = order; p.roll.to(0); p.arrange(height) }
         .ToggleHidden => { p.hidden = !p.hidden; p.arrange(height) }

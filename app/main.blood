@@ -57,6 +57,7 @@ priv fn show(mut state: State, lines: Lines, mut halts: Halts, mut looks: Halts,
     }
     lines.window.with { w => w.store(0, .Release) }
     state.folders.rest()
+    state.files.rest()
     for command in std.mem.replace(mut state.folders.commands, []) { looks.mind(lines.peeks, command) }
     clear_away(std.mem.replace(mut state.folders.freed, []), mut runner)
     runner.close()

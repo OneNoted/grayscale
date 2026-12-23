@@ -43,7 +43,7 @@ test "files are picked from a real folder, sent, and a sleeping device can be tr
                 for peer in mut s.world.known.peers { if peer.id == "n000022CNTRL" { peer.online = true } }
                 told(mut s, .Ask(.Files(.Send(.Some("n000022CNTRL")))))
                 carry_on(mut s, den.path(".settings"))
-                pick(mut s, .Press(1))
+                press_row(mut s, 1)
                 told(mut s, .Files(.Go))
                 carry_on(mut s, den.path(".settings"))
                 assert s.files.transfers[0].fact(false).ends_with(" didn’t answer")
