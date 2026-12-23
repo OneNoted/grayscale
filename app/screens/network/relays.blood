@@ -1,29 +1,48 @@
 namespace grayscale.network
 
-priv const FEW: u64 = 4
-priv const NAMED: f32 = 140.0
-priv const DELAY: f32 = 72.0
-priv const FAR_MS: f64 = 110.0
+priv const NAMED: f32 = 106.0
+priv const DELAY: f32 = 56.0
+priv const RELAY_ROW: f32 = 30.0
+priv const FAR_MS: f64 = 100.0
 
-priv fn draw_relays(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_relays(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, few: u64, mut v: ui.View<Msg>) {
     let .Some(report) = s.report else { return }
     let count = report.latencies.len()
     if count == 0 { return }
-    let shown = if s.all { count } else { std.num.min(count, FEW) }
-    let longest = std.f64.max(report.latencies[shown - 1].latency_ms, FAR_MS)
-    t.section(mut v, "relays", "Relays near you", { mut v =>
-        if count > FEW { t.act(mut v, "all", if s.all { "Show fewer" } else { "Show all $count" }, .Part, .ToggleAll) }
-    }) { mut v => for i in 0..shown { draw_relay(report.latencies[i], report.nearest, longest, t, mut v) } }
+    let near = [1u64 for relay in report.latencies if relay.latency_ms <= FAR_MS].len()
+    let usual = std.num.min(count, std.num.clamp(near, 3, few))
+    let shown = if s.all { count } else { usual }
+    let longest = std.f64.max(report.latencies[shown - 1].latency_ms, 1.0)
+    v.col("relays", ui.Box { pad: ui.Insets.xy(20.0 - grayscale.EDGE, 0.0) }) { mut v =>
+        t.heading(mut v, "head", "Relays", if width < 330.0 { "" } else { "for when a direct path fails" }) { mut v =>
+            if count > usual { t.act(mut v, "all", if s.all { "Fewer" } else { "All $count" }, .Part, .ToggleAll) }
+        }
+        for i in 0..shown { draw_relay(report.latencies[i], report.nearest, longest, width - 40.0, t, mut v) }
+        let words = relayed_words(w)
+        if !words.is_empty() { v.row("now", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v => t.prose(mut v, "words", words, .Fact, .Muted) } }
+    }
 }
 
-priv fn draw_relay(relay: tailscale.RegionLatency, nearest: Option<tailscale.Region>, longest: f64, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn relayed_words(w: grayscale.World) -> str {
+    let names: Vec<str> = []
+    let through = ""
+    for peer in w.devices() {
+        if !peer.online || w.is_this(peer) { continue }
+        if peer.route is .Derp(code) { names.push(peer.name.clone()); through = code.clone() }
+    }
+    if names.is_empty() { return "" }
+    if names.len() > 1 { return "${grayscale.overview.listed(names)} go through relays right now." }
+    if through.is_empty() { "${names[0]} goes through a relay right now." } else { "${names[0]} goes through ${grayscale.place(through)} right now." }
+}
+
+priv fn draw_relay(relay: tailscale.RegionLatency, nearest: Option<tailscale.Region>, longest: f64, width: f32, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let mine = nearest is .Some(home) && home.id == relay.derp.id
-    let track = t.column - NAMED - DELAY
-    v.row("relay-${relay.derp.id}", ui.Box { h: .Fixed(36.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
-        v.text_box("name", relay.derp.name, .Fixed(NAMED), .Fixed(20.0), v.style(t.type_style(.Label, .Text)))
+    let track = std.f32.max(width - NAMED - DELAY, 20.0)
+    v.row("relay-${relay.derp.id}", ui.Box { h: .Fixed(RELAY_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        t.cell(mut v, "name", NAMED, relay.derp.name, if mine { .Label } else { .Small }, if mine { .Text } else { .Secondary })
         let grown = v.spring("grown", (relay.latency_ms / longest).to_f32(), ui.motion.REFLOW)
-        v.row("track", ui.Box { w: .Fixed(track), h: .Fixed(6.0) }) { mut v => t.bar(mut v, "bar", std.f32.max(track * grown, 6.0), if mine { t.c.accent } else { t.c.track }) }
-        t.right_cell(mut v, "latency", latency_words(relay.latency_ms), DELAY)
-        v.describe(0, "${relay.derp.name}, ${latency_words(relay.latency_ms)}${if mine { ", in use" } else { "" }}")
+        v.row("track", ui.Box { w: .Fixed(track), h: .Fixed(6.0) }) { mut v => t.bar(mut v, "bar", std.f32.max(track * ui.clamp01(grown), 6.0), if mine { t.c.accent } else { t.c.track }) }
+        t.cell(mut v, "latency", DELAY, grayscale.delay_words(relay.latency_ms), .Fact, .Muted, true)
+        v.describe(0, "${relay.derp.name}, ${grayscale.delay_words(relay.latency_ms)}${if mine { ", nearest" } else { "" }}")
     }
 }

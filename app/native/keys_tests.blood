@@ -46,7 +46,7 @@ test "the keyboard walks the device list and closes the details" {
     assert s.screen is .Devices
     press(mut w, mut s, .Down, ui.Mods {})
     press(mut w, mut s, .Down, ui.Mods {})
-    assert s.devices.chosen == .Some("n5")
+    assert s.devices.chosen == .Some("n2")
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.devices.chosen is .None
 }
@@ -173,18 +173,18 @@ test "the wheel scrolls a long list and stops at its end" {
     let s = crowd()
     let w = opened(mut s)
     feed(mut w, mut s, .Wheel { x: 600.0, y: 400.0, dy: 560.0 })
-    assert s.devices.list.shown().anchor == 11
+    assert s.devices.list.shown().anchor == 14
     feed(mut w, mut s, .Wheel { x: 600.0, y: 400.0, dy: 900_000.0 })
-    assert s.devices.list.shown().end == 400
+    assert s.devices.list.shown().end == 402
 }
 
 test "clicking a row opens its details, and clicking it again closes them" {
     let s = crowd()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 145.0)
+    click(mut w, mut s, 600.0, 169.0)
     assert s.devices.chosen == .Some("n4")
     wait(mut w, mut s)
-    click(mut w, mut s, 400.0, 145.0)
+    click(mut w, mut s, 400.0, 169.0)
     assert s.devices.chosen is .None
 }
 
@@ -194,19 +194,19 @@ test "typing on the devices screen searches it, Enter opens the first and Escape
     press(mut w, mut s, .Char { ch: '2' }, ui.Mods { cmd: true })
     wait(mut w, mut s)
     typed_text(mut w, mut s, "nas")
-    assert s.devices.query == "nas" && s.devices.is_seeking()
+    assert s.devices.query == "nas"
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.devices.chosen == .Some("n2")
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.devices.chosen is .None && s.devices.query == "nas"
     press(mut w, mut s, .Escape, ui.Mods {})
-    assert !s.devices.is_seeking()
+    assert s.devices.query.is_empty()
 }
 
 test "the wheel scrolls the list with the pointer on a row, and leaves it alone over the details" {
     let s = crowd()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 145.0)
+    click(mut w, mut s, 600.0, 169.0)
     wait(mut w, mut s)
     feed(mut w, mut s, .Move { x: 420.0, y: 300.0 })
     feed(mut w, mut s, .Wheel { x: 420.0, y: 300.0, dy: 96.0 })
@@ -215,6 +215,30 @@ test "the wheel scrolls the list with the pointer on a row, and leaves it alone 
     feed(mut w, mut s, .Wheel { x: 900.0, y: 230.0, dy: 96.0 })
     assert s.devices.list.shown().anchor == 2
 }
+
+test "the keys in the details work, and Ctrl C leaves typed words alone" {
+    let status = network(.Running)
+    status.peers[0].runs_ssh = true
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    let w = opened(mut s)
+    told(mut s, .Ask(.Reveal("n2")))
+    w.invalidate()
+    wait(mut w, mut s)
+    s.jobs.clear()
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard == .Some("100.64.0.2")
+    press(mut w, mut s, .Enter, ui.Mods { cmd: true })
+    assert asked(s) == [grayscale.Job.OpenTerminal { host: "100.64.0.2", own: "" }]
+    s.clipboard = .None
+    told(mut s, .Devices(.Search("na")))
+    told(mut s, .Devices(.Choose("n2")))
+    w.invalidate()
+    wait(mut w, mut s)
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard is .None
+}
+
 
 test "Enter in the sign out dialog cancels, because Cancel has the focus" {
     let s = connected()
@@ -567,7 +591,7 @@ test "the scrollbar can be dragged, and pressing beside its handle jumps there" 
     wait(mut w, mut s)
     let height = grayscale.devices.list_height(s.world)
     let top = s.world.window.h - height
-    let most = grayscale.ROW * 400.0 - height
+    let most = grayscale.TABLE_ROW * 402.0 - height
     let half = (height - 36.0) * 0.5
     let reached = slide(mut w, mut s, top + 6.0, top + 6.0 + half)
     assert std.f32.abs(reached - most * 0.5) < 2.0
@@ -600,19 +624,69 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
     }
 }
 
+test "the actions of a device are reached with the keyboard, and Escape goes back to the device" {
+    let s = crowd()
+    let w = opened(mut s)
+    let row = grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list").child("n4")
+    let more = row.child("main").child("side").child("buttons").child("more").child("button")
+    assert w.rect_of(row) is .Some(_) && w.rect_of(more) is .None
+    focused(mut w, mut s, row)
+    wait(mut w, mut s)
+    assert w.rect_of(more) is .Some(_)
+    focused(mut w, mut s, more)
+    for _ in 0..3 { wait(mut w, mut s) }
+    assert w.rect_of(more) is .Some(_)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    for _ in 0..3 { wait(mut w, mut s) }
+    assert s.theme.open == row.child("main").child("side")
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.theme.open.is_none()
+    assert w.focused() == row
+}
+
+test "the first frame after the window changes size is already laid out for it" {
+    for screen in [grayscale.Screen.Overview, .Devices, .Network] {
+        let s = crowd()
+        told(mut s, .Ask(.Go(screen)))
+        let w = opened(mut s)
+        for (wide, tall) in [(700.0f32, 500.0f32), (1300.0, 900.0)] {
+            let id = grayscale.page_id()
+            w.input_with(mut s, .Resize { width: wide, height: tall }, grayscale.draw, { mut _s, move _msg, move cmds => move cmds })
+            let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+            let first = w.rect_of(id) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+            assert s.world.window.w != wide
+            assert first.x == (if wide < 940.0 { grayscale.RAIL } else { grayscale.SIDEBAR })
+            assert first.x + first.w == wide && first.h == tall
+        }
+    }
+}
+
+test "movement comes back once the size of the window is steady" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 720.0, ..ui.WindowInfo {} }))
+    told(mut s, .Resized(ui.WindowInfo { w: 1000.0, h: 720.0, ..ui.WindowInfo {} }))
+    told(mut s, .Steady { w: 900.0, h: 720.0 })
+    assert s.world.window.resized
+    told(mut s, .Steady { w: 1000.0, h: 720.0 })
+    assert !s.world.window.resized
+    told(mut s, .Resized(ui.WindowInfo { w: 1000.0, h: 720.0, focused: true, ..ui.WindowInfo {} }))
+    assert !s.world.window.resized
+}
+
 test "a check explains itself under the pointer, and a problem without being asked" {
     let s = connected()
-    s.screen = .Network
+    told(mut s, .Ask(.Go(.Network)))
     s.network.report = .Some(tailscale.NetworkReport { udp: true, ipv4: "203.0.113.9", hard_nat: .Yes, port_mapping: .No, captive_portal: .No })
     s.network.check = .Done
     let w = opened(mut s)
     wait(mut w, mut s)
-    let checks = grayscale.page_id().child("network").child("scroll").child("page").child("content").child("body").child("checks")
+    let checks = grayscale.page_id().child("network").child("scroll").child("page").child("content").child("main").child("side").child("checks")
     let why = checks.child("ipv6").child("why").child("card")
     assert w.rect_of(checks.child("router").child("words").child("about")) is .Some(_)
     assert w.rect_of(why) is .None
     let row = w.rect_of(checks.child("ipv6").child("row")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
-    assert row.h == grayscale.ROW
+    assert row.h == grayscale.TABLE_ROW
     feed(mut w, mut s, .Move { x: row.x + 200.0, y: row.y + 20.0 })
     wait(mut w, mut s)
     let card = w.rect_of(why) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)

@@ -168,7 +168,7 @@ pub fn Theme.chrome(t: Theme) -> ui.tokens.Theme {
 }
 
 @derive(Copy, Eq)
-pub enum Ink { Text, Secondary, Muted, Accent, Success, Warning, Danger, OnSolid, OnDanger }
+pub enum Ink { Text, Secondary, Muted, Accent, Other, Success, Warning, Danger, OnSolid, OnDanger }
 
 pub fn Theme.ink(t: Theme, ink: Ink) -> ui.Color {
     match ink {
@@ -176,6 +176,7 @@ pub fn Theme.ink(t: Theme, ink: Ink) -> ui.Color {
         .Secondary => t.c.secondary
         .Muted => t.c.muted
         .Accent => t.c.accent
+        .Other => t.c.other
         .Success => t.c.success
         .Warning => t.c.warning
         .Danger => t.c.danger

@@ -186,4 +186,4 @@ pub fn pong_words(pong: tailscale.Pong) -> Answer {
     .Pong { ms: pong.latency_ms, words: "${delay_words(pong.latency_ms)}, ${path}" }
 }
 
-pub fn delay_words(ms: f64) -> str { "${std.text.fmt_f64_fixed(ms, if ms < 10.0 { 1 } else { 0 })} ms" }
+pub fn delay_words(ms: f64) -> str { "${std.text.fmt_f64_fixed(ms, if ms < 9.95 { 1 } else { 0 })} ms".replace(".0 ", " ") }

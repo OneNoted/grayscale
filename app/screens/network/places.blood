@@ -1,0 +1,141 @@
+namespace grayscale.network
+
+priv const RINGS: [f32; 9] = [2.0, 10.0, 30.0, 60.0, 120.0, 250.0, 500.0, 1000.0, 2000.0]
+priv const NEAREST: f32 = 60.0
+priv const LEANS: f32 = 0.93
+priv const STAYS: f32 = 0.2
+priv const LATEST: u64 = 5
+pub const NAMED_UP_TO: u64 = 40
+
+pub fn depth(ms: f32) -> f32 { std.f32.log1p(std.f32.max(ms, 0.0)) }
+
+pub fn farthest(depths: [f32]) -> f32 {
+    let most: f32 = 0.0
+    for at in depths { most = std.f32.max(most, at) }
+    for ring in RINGS { if ring >= NEAREST && depth(ring) >= most - 0.02 { return ring } }
+    RINGS[RINGS.len() - 1]
+}
+
+pub fn rings(far: f32) -> Vec<f32> { [ring for ring in RINGS if ring <= far && (far <= 250.0 || ring != 30.0)] }
+
+pub fn usual(pulses: [f32]) -> Option<f32> {
+    if pulses.is_empty() { return .None }
+    let last = [pulses[i] for i in pulses.len() - std.num.min(pulses.len(), LATEST)..pulses.len()]
+    last.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    .Some(last[last.len() / 2])
+}
+
+pub fn settled(before: Option<f32>, ms: f32) -> f32 {
+    let at = depth(ms)
+    if before is .Some(old) && std.f32.abs(old - at) < STAYS { old } else { at }
+}
+
+@derive(Eq, Show)
+pub struct Spot { pub device: str, pub at: Option<f32>, pub slot: f32, pub right: bool, pub talks: bool }
+
+priv fn usual_delay(w: grayscale.World, device: str) -> Option<f32> {
+    let .Some(.Took(now)) = w.delays.get_view(device) else { return .None }
+    let pulses: Vec<f32> = w.pulses.lookup(device) ?? []
+    .Some(usual(pulses) ?? now.to_f32())
+}
+
+pub fn State.place(mut s: State, w: grayscale.World) {
+    let devices = w.devices()
+    let order = [i for i in 0..devices.len() if devices[i].online && !devices[i].expired && !w.is_this(devices[i])]
+    order.sort_by { (a: u64, b: u64) -> Ordering => devices[a].name.cmp(devices[b].name) }
+    let old: Map<str, f32> = Map.new()
+    for spot in s.spots { if spot.at is .Some(at) { old.insert(spot.device.clone(), at) } }
+    let spots: Vec<Spot> = []
+    let halves: [u64; 2] = [(order.len() + 1) / 2, order.len() / 2]
+    for i in 0..order.len() {
+        let peer = devices[order[i]]
+        let ms = usual_delay(w, peer.id)
+        let at: Option<f32> = match ms { .Some(took) => .Some(settled(old.lookup(peer.id), took)), .None => .None }
+        let many = halves[i % 2]
+        let slot = if many < 2 { 0.0 } else { LEANS * (2.0 * (i / 2).to_f32() / (many - 1).to_f32() - 1.0) }
+        spots.push(Spot { device: peer.id.clone(), at, slot, right: i % 2 == 0, talks: grayscale.talking(peer) })
+    }
+    s.spots = move spots
+}
+
+@derive(Copy)
+pub struct Dial { pub w: f32, pub h: f32, pub far: f32 }
+
+pub fn Dial.centre(d: Dial) -> ui.canvas.Pt { ui.canvas.Pt.new(d.w * 0.5, d.h * 0.5) }
+
+pub fn Dial.edge(d: Dial) -> f32 { std.f32.min(d.w - grayscale.EDGE * 2.0, d.h) * 0.5 - (if d.w < 584.0 { 40.0 } else { 26.0 }) }
+
+pub fn Dial.radius(d: Dial, at: f32) -> f32 {
+    let inner = d.edge() * 0.2
+    inner + (d.edge() - inner) * ui.clamp01(at / d.far)
+}
+
+pub fn Dial.point(d: Dial, at: f32, slot: f32, right: bool) -> ui.canvas.Pt {
+    let r = d.radius(at)
+    let across = std.f32.sqrt(std.f32.max(1.0 - slot * slot, 0.0)) * r
+    ui.canvas.Pt.new(d.w * 0.5 + (if right { across } else { -across }), d.h * 0.5 + slot * r)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Hang { Hidden, Right, Left, Above, Below }
+
+@derive(Copy)
+pub struct Tag { pub at: ui.canvas.Pt, pub width: f32, pub right: bool, pub talks: bool, pub known: bool }
+
+pub const TAG: f32 = 18.0
+priv const REACH: f32 = 12.0
+
+pub fn Hang.rect(h: Hang, at: ui.canvas.Pt, width: f32) -> ui.Rect {
+    match h {
+        .Right | .Hidden => ui.Rect.new(at.x + REACH, at.y - TAG * 0.5, width, TAG)
+        .Left => ui.Rect.new(at.x - REACH - width, at.y - TAG * 0.5, width, TAG)
+        .Above => ui.Rect.new(at.x - width * 0.5, at.y - REACH - TAG + 2.0, width, TAG)
+        .Below => ui.Rect.new(at.x - width * 0.5, at.y + REACH - 2.0, width, TAG)
+    }
+}
+
+priv fn meets(a: ui.Rect, b: ui.Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+
+priv fn crosses(r: ui.Rect, from: ui.canvas.Pt, to: ui.canvas.Pt) -> bool {
+    for i in 0..=24u64 {
+        let part = i.to_f32() / 24.0
+        let (x, y) = (from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part)
+        if x >= r.x - 1.0 && x <= r.x + r.w + 1.0 && y >= r.y + 1.0 && y <= r.y + r.h - 1.0 { return true }
+    }
+    false
+}
+
+pub fn hang(tags: [Tag], d: Dial, kept: [ui.Rect]) -> Vec<Hang> {
+    let hung: Vec<Hang> = Vec.filled(tags.len(), Hang.Hidden)
+    let taken = kept.to_vec()
+    let centre = d.centre()
+    taken.push(ui.Rect.new(centre.x - 30.0, centre.y - 30.0, 60.0, 60.0))
+    let crowded = tags.len() > NAMED_UP_TO
+    for talks in [true, false] {
+        if !talks && crowded { break }
+        for i in 0..tags.len() {
+            if tags[i].talks != talks || !tags[i].known { continue }
+            let order: [Hang; 4] = if tags[i].right { [.Right, .Below, .Above, .Left] } else { [.Left, .Below, .Above, .Right] }
+            for way in order {
+                let r = way.rect(tags[i].at, tags[i].width)
+                if r.x < 0.0 || r.y < 0.0 || r.x + r.w > d.w || r.y + r.h > d.h { continue }
+                if taken.any({ other => meets(r, other) }) { continue }
+                if covers(tags, i, r, centre, crowded) { continue }
+                hung[i] = way
+                taken.push(r)
+                break
+            }
+        }
+    }
+    move hung
+}
+
+priv fn covers(tags: [Tag], own: u64, r: ui.Rect, centre: ui.canvas.Pt, crowded: bool) -> bool {
+    for k in 0..tags.len() {
+        if k == own { continue }
+        let at = tags[k].at
+        if !(crowded && !tags[k].talks) && meets(r, ui.Rect.new(at.x - 7.0, at.y - 7.0, 14.0, 14.0)) { return true }
+        if tags[k].talks && !tags[own].talks && crosses(r, centre, at) { return true }
+    }
+    false
+}

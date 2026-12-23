@@ -42,7 +42,7 @@ test "a new sample slides the graph without drawing the screen again" {
     assert kinds == ["paint", "idle"]
     assert start.x > rest.x
     let step = before.x - rest.x
-    assert step > 12.5 && step < 12.9
+    assert step > 4.8 && step < 5.0
 }
 
 test "the slide ends once nobody can see it move" {
@@ -54,9 +54,9 @@ test "the slide ends once nobody can see it move" {
     sampled(mut s, 260)
     w.invalidate()
     let _ = ticked(mut w, mut s)
-    for _ in 0..grayscale.overview.SLIDE_MS / 16 { let _ = ticked(mut w, mut s) }
+    for _ in 0..s.world.traffic.slide_ms() / 16 { let _ = ticked(mut w, mut s) }
     let late = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
-    told(mut s, .Overview(.Rest(s.world.traffic.count)))
+    told(mut s, .Rest(s.world.traffic.count))
     w.invalidate()
     let _ = ticked(mut w, mut s)
     let rest = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x

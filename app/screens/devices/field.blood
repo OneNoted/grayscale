@@ -1,3 +1,43 @@
 namespace grayscale.devices
 
-pub fn field() -> ui.Id { grayscale.page_id().child("devices").child("page").child("list").child("head").child("title").child("find").child("inside").child("line").child("field") }
+pub fn field() -> ui.Id { grayscale.page_id().child("devices").child("page").child("list").child("head").child("title").child("find").child("search").child("field") }
+
+priv const FIND: f32 = 300.0
+priv const TABS_FROM: f32 = 560.0
+
+priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    v.col("head", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(head_height(w)), gap: 10.0, pad: ui.Insets { top: w.page_pad() } }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(36.0), gap: 16.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+            t.line(mut v, "name", "Devices", .Heading, .Text)
+            let room = std.f32.min(width - 128.0, FIND)
+            let style = v.style(ui.Style { bg: .Some(t.c.panel), radius: grayscale.RADIUS_ROW, corners: .Squircle })
+            v.col("find", ui.Box { w: .Fixed(room), h: .Fixed(38.0), justify: .Center, pad: ui.Insets { left: 12.0, right: 5.0 }, style }) { mut v =>
+                t.find(mut v, "search", if room < 250.0 { "Find a device" } else { "Name, tag, person or address" }, s.query, .EndSearch, .Enter) { move query => .Search(move query) }
+            }
+        }
+        v.row("tools", ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
+            let labels = [filter.title() for filter in FILTERS]
+            let counts = [s.counts.get(i) ?? 0 for i in 0..FILTERS.len()]
+            let at = FILTERS.find_index({ filter => filter == s.filter }) ?? 0
+            if width >= TABS_FROM { t.counted_tabs(mut v, "filter", labels, counts, at) { i => .Show(FILTERS[i]) } }
+            else { t.value(mut v, "filter", grayscale.Value { words: "${labels[at]} ${counts[at]}", name: "Show" }, .Left, 190.0, [grayscale.Item { words: labels[i].clone(), note: "${counts[i]}", chosen: i == at, ask: .Devices(.Show(FILTERS[i])) } for i in 0..FILTERS.len()]) }
+            v.space()
+            if !s.tags.is_empty() || !(s.whose is .Anyone) {
+                let name = grayscale.shortened(mut v, s.whose.title(), grayscale.Type.Fact.font(), 118.0)
+                t.value(mut v, "whose", grayscale.Value { words: name, name: "Tag", ink: if s.whose is .Anyone { .Secondary } else { .Accent } }, .Right, 208.0, tag_items(s, w))
+            }
+            t.value(mut v, "order", grayscale.Value { words: s.order.title(), name: "Order" }, .Right, 176.0, [grayscale.Item { words: order.title(), chosen: s.order == order, ask: .Devices(.Sort(order)) } for order in ORDERS])
+        }
+    }
+}
+
+priv fn tag_items(s: State, w: grayscale.World) -> Vec<grayscale.Item> {
+    let items = [grayscale.Item { words: whose.title(), chosen: s.whose == whose, ask: .Devices(.Narrow(whose.clone())) } for whose in [Whose.Anyone, .Mine, .Tagged]]
+    let fits = std.f32.clamp((w.page_height() - head_height(w) - 40.0) / 36.0 - 4.0, 2.0, 16.0).to_u64()
+    for i in 0..std.num.min(s.tags.len(), fits) {
+        let (tag, count) = s.tags[i]
+        items.push(grayscale.Item { words: bare(tag), note: "$count", chosen: s.whose == Whose.Tag(tag.clone()), ask: .Devices(.Narrow(.Tag(tag.clone()))) })
+    }
+    if s.tags.len() > fits { items.push(grayscale.Item { words: "Search for another…", ask: .Devices(.Seek) }) }
+    move items
+}

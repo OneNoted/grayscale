@@ -1,7 +1,67 @@
 namespace grayscale.tests
 
-test "devices are listed by name, this one included" {
-    assert names(connected()) == ["amsterdam-exit", "ipad", "jonas-laptop", "nas", "workbench"]
+test "devices are listed by how they are doing and then by name, this one included" {
+    assert names(connected()) == ["amsterdam-exit", "nas", "workbench", "ipad", "jonas-laptop"]
+}
+
+fn busy_network() -> tailscale.Status {
+    let status = network(.Running)
+    status.peers.push(tailscale.Peer { route: .Direct("203.0.113.9:1"), active: true, ..device("n6", "tower", true) })
+    status.peers.push(tailscale.Peer { expired: true, last_seen: "2026-09-20T10:00:00Z", ..device("n7", "old-pi", false) })
+    move status
+}
+
+fn headings(s: grayscale.State) -> Vec<str> {
+    let list: Vec<str> = []
+    for line in s.devices.lines { if line is .Heading { group, count } { list.push("${group.title()} $count") } }
+    move list
+}
+
+test "talking devices come first, and signed out ones are last and folded" {
+    let s = grayscale.State {}
+    synced(mut s, busy_network())
+    assert headings(s) == ["Talking now 1", "Online 3", "Offline 2", "Signed out 1"]
+    assert names(s) == ["tower", "amsterdam-exit", "nas", "workbench", "ipad", "jonas-laptop"]
+    told(mut s, .Devices(.Step(-1)))
+    assert s.devices.chosen == .Some("n3")
+    told(mut s, .Devices(.Unfold))
+    assert names(s)[6] == "old-pi"
+    told(mut s, .Devices(.Unfold))
+    assert names(s).len() == 6
+    told(mut s, .Devices(.Search("pi")))
+    assert names(s).contains("old-pi")
+    told(mut s, .Devices(.Search("")))
+    told(mut s, .Ask(.Reveal("n7")))
+    assert s.devices.chosen == .Some("n7") && names(s).contains("old-pi")
+}
+
+test "the filters count what the search and the tag leave over" {
+    let s = grayscale.State {}
+    synced(mut s, busy_network())
+    assert s.devices.counts == [7u64, 4, 2, 1]
+    told(mut s, .Devices(.Narrow(.Mine)))
+    assert s.devices.counts == [4u64, 2, 1, 1]
+    told(mut s, .Devices(.Narrow(.Tag("tag:exit"))))
+    assert names(s) == ["amsterdam-exit"] && s.devices.counts == [1u64, 1, 0, 0]
+    told(mut s, .Devices(.Search("nas")))
+    assert names(s).is_empty() && s.devices.counts == [0u64, 0, 0, 0]
+    assert s.devices.tags == [("tag:exit", 1u64), ("tag:storage", 1)]
+    told(mut s, .Ask(.Devices(.Browse(.SignedOut))))
+    assert names(s) == ["old-pi"] && s.devices.whose == .Anyone
+    assert headings(s).is_empty()
+    told(mut s, .Devices(.Step(1)))
+    assert s.devices.chosen == .Some("n7") && s.devices.list.shown().first == 0
+}
+
+test "columns leave a table in a fixed order, and its width is always used up" {
+    for width in [364.0f32, 444.0, 608.0, 744.0, 804.0, 1104.0, 1600.0] {
+        let sum: f32 = 0.0
+        for cell in grayscale.devices.widths(width) { assert cell >= 0.0; sum += cell }
+        assert std.f32.abs(sum - width) < 0.01
+    }
+    let shown = [[cell > 0.0 for cell in grayscale.devices.widths(width)] for width in [608.0f32, 744.0]]
+    assert shown[0] == [true, true, true, true, true, false, false, true, false]
+    assert shown[1] == [true, true, true, true, true, true, true, true, false]
 }
 
 test "search matches names, owners, tags and addresses" {
@@ -28,13 +88,14 @@ test "filters and search work together" {
     assert names(s) == ["amsterdam-exit", "nas", "workbench"]
     told(mut s, .Devices(.Search("nas")))
     assert names(s) == ["nas"]
-    told(mut s, .Devices(.Show(.Tagged)))
+    told(mut s, .Devices(.Show(.All)))
+    told(mut s, .Devices(.Narrow(.Tagged)))
     told(mut s, .Devices(.Search("exit node")))
     assert names(s) == ["amsterdam-exit"]
     told(mut s, .Devices(.Search("")))
     assert names(s) == ["amsterdam-exit", "nas"]
-    told(mut s, .Devices(.Show(.Mine)))
-    assert names(s) == ["ipad", "workbench"]
+    told(mut s, .Devices(.Narrow(.Mine)))
+    assert names(s) == ["workbench", "ipad"]
 }
 
 test "last seen puts online devices first, then the most recent" {
@@ -48,11 +109,11 @@ test "arrow keys walk the list and stop at its ends" {
     told(mut s, .Devices(.Step(1)))
     assert s.devices.chosen == .Some("n4")
     told(mut s, .Devices(.Step(1)))
-    assert s.devices.chosen == .Some("n5")
+    assert s.devices.chosen == .Some("n2")
     told(mut s, .Devices(.Step(50)))
-    assert s.devices.chosen == .Some("n1")
+    assert s.devices.chosen == .Some("n3")
     told(mut s, .Devices(.Step(1)))
-    assert s.devices.chosen == .Some("n1")
+    assert s.devices.chosen == .Some("n3")
 }
 
 test "the chosen row scrolls into view in a long list" {
@@ -62,7 +123,7 @@ test "the chosen row scrolls into view in a long list" {
     synced(mut s, move status)
     told(mut s, .Devices(.Step(-1)))
     let shown = s.devices.list.shown()
-    assert shown.end == 405
+    assert shown.end == 407
     assert shown.end - shown.first < 20
     told(mut s, .Devices(.Search("edge-1200")))
     assert s.devices.list.shown().first == 0
@@ -99,7 +160,7 @@ test "a kind of connection finds the devices that have it, from any screen" {
     status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
     let s = grayscale.State {}
     synced(mut s, move status)
-    told(mut s, .Ask(.Devices(.Find("through Tailscale"))))
+    told(mut s, .Ask(.Devices(.Find("through a relay"))))
     assert s.screen is .Devices
     assert names(s) == ["lantern"]
 }

@@ -3,6 +3,15 @@ namespace grayscale
 pub fn page_id() -> ui.Id { ui.key("root").child("body").child("page") }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let (w, h) = (v.width(), v.height())
+    if w == s.world.window.w && h == s.world.window.h { draw_window(s, mut v); return }
+    let turned = s.clone()
+    turned.world.window = Viewport { w, h, resized: true, ..s.world.window }
+    turned.arrange()
+    draw_window(turned, mut v)
+}
+
+priv fn draw_window(s: State, mut v: ui.View<Msg>) {
     let colour = v.spring("colour", if s.world.journey().has_colour() { 1.0 } else { 0.0 }, ui.motion.DRIFT)
     let t = s.theme.changing(mut v).shown(colour, s.world.column())
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })
@@ -39,8 +48,8 @@ priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
         return
     }
     match s.screen {
-        .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, s.network, t, mut v) }
-        .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, t, mut v) }
+        .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, s.network, s.settings.update, t, mut v) }
+        .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, s.folders, t, mut v) }
         .Exits => v.scope("exits", { move msg => Msg.Exits(move msg) }) { mut v => exits.draw(s.exits, s.world, t, mut v) }
         .Files => draw_files(s, t, mut v)
         .Serve => v.scope("serve", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw(s.serve, s.world, t, mut v) }
@@ -64,8 +73,9 @@ priv fn draw_files(s: State, t: Theme, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_banner(s: State, t: Theme, mut v: ui.View<Msg>) {
-    v.col("banner", ui.Box { h: .Fixed(BANNER), align: .Center, justify: .End, pad: ui.Insets.xy(24.0 - EDGE, 0.0) }) { mut v =>
-        v.row("line", ui.Box { max_w: COLUMN + EDGE * 2.0, h: .Fixed(32.0), gap: GAP, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
+    let room = s.world.room(mut v)
+    v.col("banner", ui.Box { h: .Fixed(BANNER), align: .Center, justify: .End }) { mut v =>
+        v.row("line", ui.Box { w: .Fixed(room.width + EDGE * 2.0), h: .Fixed(32.0), gap: GAP, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
             t.icon(mut v, "icon", .Warning, 20.0, t.c.warning)
             t.line(mut v, "words", "Lost contact with Tailscale. Last update ${since(s.world.now, s.world.known_at)}.", .Small, .Text)
             if s.world.is_running(.StartService) { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.act(mut v, "start", "Start Tailscale", .Label, .Ask(.StartService)) }

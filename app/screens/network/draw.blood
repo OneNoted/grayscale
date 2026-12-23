@@ -1,59 +1,53 @@
 namespace grayscale.network
 
-priv const STALE_NS: i64 = 300_000_000_000
+priv const MAP_LEAST: f32 = 360.0
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let head = headline(s, w)
-    t.led_page(mut v, head.title, head.words, { mut v =>
-        if s.check is .Running {
-            v.row("busy", ui.Box { w: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v =>
-                t.spinner(mut v, "sign", 16.0, t.c.muted)
-                t.word(mut v, "words", "Checking…", .Label, .Muted)
-            }
-        } else { t.act(mut v, "check", "Check again", .Label, .Check) }
-    }) { mut v =>
+    let room = w.room(mut v)
+    let span = w.span(mut v)
+    let side: f32 = if room.width >= 1000.0 { 344.0 } else { 300.0 }
+    let between: f32 = if room.width >= 1000.0 { 36.0 } else { 24.0 }
+    let wide = room.width - side - between
+    let size = ui.Size { w: wide + grayscale.EDGE * 2.0, h: std.f32.clamp(std.f32.min(wide + 36.0, room.height - 150.0), MAP_LEAST, 780.0) }
+    let mapped = wide >= MAP_LEAST && room.height >= 560.0 && !s.spots.is_empty()
+    let head = headline(s, w, mapped)
+    t.wide_page(mut v, room, head.title, head.words, 20.0, { _v => () }) { mut v =>
         draw_health(w, t, mut v)
-        draw_connections(w, t, mut v)
-        draw_checks(s, w, t, mut v)
-        draw_relays(s, t, mut v)
+        if mapped {
+            v.row("main", ui.Box { gap: between - grayscale.EDGE, align: .Start }) { mut v =>
+                draw_map(s, w, t, size, mut v)
+                v.col("side", ui.Box { w: .Fixed(side), gap: 24.0 }) { mut v => draw_side(s, w, t, side, if room.height < 1000.0 { 4 } else { 8 }, mut v) }
+            }
+        } else if room.width >= 600.0 {
+            let width = grayscale.column_width(room.width, 2, 24.0)
+            v.row("main", ui.Box { gap: 24.0, align: .Start, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+                v.col("left", ui.Box { w: .Fixed(width) }) { mut v => draw_checks(s, w, t, width, mut v) }
+                v.col("right", ui.Box { w: .Fixed(width), pad: ui.Insets { top: 16.0 } }) { mut v => draw_relays(s, w, t, width, 6, mut v) }
+            }
+        } else { v.col("main", ui.Box { gap: 24.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => draw_side(s, w, t, room.width, 4, mut v) } }
+        draw_table(s, w, t, room.width, span, mut v)
     }
 }
 
-fn headline(s: State, w: grayscale.World) -> Verdict {
+priv fn draw_side(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, few: u64, mut v: ui.View<Msg>) {
+    draw_checks(s, w, t, width, mut v)
+    draw_relays(s, w, t, width, few, mut v)
+}
+
+fn headline(s: State, w: grayscale.World, mapped: bool) -> Verdict {
+    if grayscale.overview.blocking(w) is .Some(_) { return Verdict { level: .Slow, title: "Something is in the way", words: "Tailscale has a warning about this network." } }
     let .Some(report) = s.report else {
         return if s.check is .Failed(why) { Verdict { level: .Bad, title: "Couldn’t check the network", words: why.clone() } }
             else { Verdict { level: .Plain, title: "Checking your network", words: "This takes a few seconds." } }
     }
     let sum = verdict(report)
+    if mapped && sum.level is .Good { sum.words = "Closer to the middle is faster. Lines are devices you’re talking to now, and a dashed one goes through a relay." }
     if s.check is .Failed(why) { sum.words = "${sum.words} The last check failed. ${why}" }
-    else if w.now.ns - s.checked.ns > STALE_NS { sum.words = "${sum.words} Checked ${grayscale.since(w.now, s.checked)}." }
     move sum
 }
 
 priv fn look_of(level: Level) -> (grayscale.Icon, grayscale.Ink) {
     match level { .Good => (.Check, .Success), .Plain => (.Info, .Muted), .Slow => (.Warning, .Warning), .Bad => (.Failed, .Danger) }
-}
-
-priv fn draw_connections(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let count = tally(w)
-    let total = count.direct + count.through + count.relayed + count.quiet
-    t.section(mut v, "connections", "Connections", { _v => () }) { mut v =>
-        if total == 0 { t.remark(mut v, "none", "No other device is online."); return }
-        let parts = [(tailscale.Route.Direct(""), count.direct, t.c.success), (.PeerRelay(""), count.through, t.c.accent), (.Derp(""), count.relayed, t.c.warning), (.Idle, count.quiet, t.c.track)]
-        let shown: u64 = 0
-        for part in parts { if part.1 > 0 { shown += 1 } }
-        let room = t.column - 3.0 * (shown - 1).to_f32()
-        v.row("parts", ui.Box { h: .Fixed(26.0), gap: 3.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 10.0) }) { mut v =>
-            for i in 0..parts.len() {
-                if parts[i].1 == 0 { continue }
-                let part = v.spring("part-$i", room * parts[i].1.to_f32() / total.to_f32(), ui.motion.GLIDE)
-                v.row_ix(i, ui.Box { w: .Fixed(part), h: .Fixed(6.0) }) { mut v => t.bar(mut v, "bar", part, parts[i].2) }
-            }
-        }
-        v.row("legend", ui.Box { h: .Fixed(28.0), gap: 26.0 - grayscale.REACH * 2.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
-            for i in 0..parts.len() { if parts[i].1 > 0 { draw_count(grayscale.link_words(parts[i].0), parts[i].1, parts[i].2, t, mut v) } }
-        }
-    }
 }
 
 priv fn draw_count(label: str, count: u64, ink: ui.Color, t: grayscale.Theme, mut v: ui.View<Msg>) {
@@ -71,27 +65,34 @@ priv fn draw_count(label: str, count: u64, ink: ui.Color, t: grayscale.Theme, mu
     grayscale.takes_ring(mut v)
 }
 
-priv fn draw_checks(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_checks(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let list = match s.report { .Some(report) => findings(report), .None => [] }
-    if s.report is .None && s.check is .Running { draw_waiting(t, mut v); return }
     if s.lock is .Known(lock) { list.push(lock_finding(lock)) }
     if s.lock is .Failed(why) { list.push(Finding { key: "lock", level: .Plain, name: "Tailnet lock", fact: "Couldn’t read it", words: why.clone() }) }
-    if list.is_empty() { return }
-    t.section(mut v, "checks", if s.report is .Some(_) { "What was checked" } else { "Your tailnet" }, { _v => () }) { mut v =>
+    let narrow = t.clone()
+    narrow.column = width
+    t.panel(mut v, "checks") { mut v =>
+        t.heading(mut v, "head", "Checks", if s.report is .Some(_) && !(s.check is .Running) { grayscale.since(w.now, s.checked) } else { "" }) { mut v =>
+            if s.check is .Running {
+                v.row("busy", ui.Box { w: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v =>
+                    t.spinner(mut v, "sign", 14.0, t.c.muted)
+                    t.word(mut v, "words", "Checking…", .Part, .Muted)
+                }
+            } else { t.act(mut v, "check", "Check again", .Part, .Check) }
+        }
+        if s.report is .None && s.check is .Running { draw_waiting(t, mut v) }
         for finding in list {
-            draw_finding(finding, t, mut v)
-            if finding.key == "lock" && s.lock is .Known(lock) && lock is .On { key, signed, .. } && !signed { t.copy_row(mut v, "key", key, w.copied, t.column) }
+            draw_finding(finding, narrow, mut v)
+            if finding.key == "lock" && s.lock is .Known(lock) && lock is .On { key, signed, .. } && !signed { t.copy_row(mut v, "key", key, w.copied, width - 16.0) }
         }
     }
 }
 
 priv fn draw_waiting(t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "checks", "What is checked", { _v => () }) { mut v =>
-        for width in [168.0f32, 132.0, 96.0, 148.0] {
-            v.row("wait-$width", ui.Box { h: .Fixed(grayscale.ROW), gap: grayscale.GAP, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
-                t.skeleton(mut v, "sign", 20.0, 12.0)
-                t.skeleton(mut v, "words", width, 12.0)
-            }
+    for width in [128.0f32, 58.0, 44.0, 92.0] {
+        v.row("wait-$width", ui.Box { h: .Fixed(grayscale.TABLE_ROW), gap: 13.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+            t.skeleton(mut v, "sign", 18.0, 12.0)
+            t.skeleton(mut v, "words", width, 12.0)
         }
     }
 }
@@ -103,9 +104,19 @@ priv fn draw_finding(finding: Finding, t: grayscale.Theme, mut v: ui.View<Msg>) 
         return
     }
     v.col(finding.key, ui.Box {}) { mut v =>
-        let over = t.over(mut v, "row")
-        t.row(mut v, "row", grayscale.Row { icon: .Some(icon), ink, name: finding.name.clone(), fact: finding.fact.clone(), about: finding.words.clone() }, .None) { _v => () }
-        t.hint(mut v, "why", finding.words, over, grayscale.INDENT)
+        let id = v.scope_id().child("row")
+        let over = v.hover_within(id) || t.held == id
+        let lit = v.spring("lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
+        let style = v.style(ui.Style { radius: grayscale.RADIUS_ROW, corners: .Squircle, focus_for: id, bg: .Some(t.over_panel().with_alpha(lit)) })
+        v.row("row", ui.Box { h: .Fixed(grayscale.TABLE_ROW), gap: 13.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style }) { mut v =>
+            v.on_click(.Ask(.Hold(id)))
+            v.describe(0, "${finding.name}, ${finding.fact}. ${finding.words}")
+            t.icon(mut v, "icon", icon, 18.0, t.ink(ink))
+            t.word(mut v, "name", finding.name, .Label, .Text)
+            v.text_box("fact", finding.fact, .Fill, .Fixed(20.0), v.style(ui.Style { text_align: .Some(.Right), ..t.type_style(.Fact, .Muted) }))
+        }
+        grayscale.holds(mut v, id)
+        t.hint(mut v, "why", finding.words, over, 31.0)
     }
 }
 

@@ -8,12 +8,29 @@ fn reported(mut s: grayscale.State, move answer: grayscale.network.Answer) {
     finished(mut s, .Network(.Check("tailscale")), .Network(move answer))
 }
 
-test "opening Network runs one check" {
+test "the first page that shows the network runs one check, and only Network reads the lock" {
+    for screen in [grayscale.Screen.Overview, .Network] {
+        let s = grayscale.State { screen: .Settings }
+        synced(mut s, network(.Running))
+        assert s.network.check is .Never
+        told(mut s, .Ask(.Go(screen)))
+        assert s.network.check is .Running
+        assert asked(s).contains(.Network(.Check("tailscale")))
+        assert asked(s).contains(.Network(.ReadLock)) == (screen is .Network)
+    }
+}
+
+test "asking for a check while one is running still opens Network" {
+    let s = connected()
+    assert s.screen is .Overview && s.network.check is .Running
+    told(mut s, .Ask(.Network(.Check)))
+    assert s.screen is .Network
+    assert !asked(s).contains(.Network(.Check("tailscale")))
+}
+
+test "news does not repeat a check that is done" {
     let s = connected()
     told(mut s, .Ask(.Go(.Network)))
-    assert s.network.check is .Running
-    assert asked(s).contains(.Network(.Check("tailscale")))
-    assert asked(s).contains(.Network(.ReadLock))
     reported(mut s, .Checked(report()))
     assert s.network.check is .Done
     s.jobs = []
@@ -41,7 +58,7 @@ test "the verdict names what matters most" {
     assert grayscale.network.verdict(hard).level is .Slow
     assert grayscale.network.verdict(tailscale.NetworkReport { hard_nat: .Yes, port_mapping: .Yes, ..report() }).level is .Good
     let facts = ["${finding.name}: ${finding.fact}" for finding in grayscale.network.findings(hard)]
-    assert facts == ["Direct connections: UDP gets through", "Router: Hard to get through", "IPv6: Not available, and not needed", "Sign-in page: None in the way"]
+    assert facts == ["Direct connections: Work", "Router: Hard to get through", "IPv6: Not available", "Sign-in page: None in the way"]
     let offline = grayscale.network.findings(tailscale.NetworkReport { udp: false, ..tailscale.NetworkReport {} })
     assert offline.any { finding => finding.key == "ipv4" && finding.level is .Bad }
 }
@@ -58,8 +75,111 @@ test "connections are counted for the other devices online" {
 test "the tailnet lock reads as a sentence" {
     assert grayscale.network.lock_finding(.Off).fact == "Off"
     let on = grayscale.network.lock_finding(.On { key: "k", signed: true, trusted: [tailscale.TrustedKey { key: "k", votes: 1 }], locked_out: [] })
-    assert on.fact == "On, and this device is approved" && on.words == "1 device can approve new ones."
+    assert on.fact == "On" && on.words == "This device is approved. 1 device can approve new ones."
     let out = grayscale.network.lock_finding(.On { key: "k", signed: true, trusted: [], locked_out: ["easel.example.com.", "lamp.example.com."] })
     assert out.fact == "2 devices are locked out" && out.words == "Nobody has approved easel, lamp yet."
     assert grayscale.network.lock_finding(.On { key: "k", signed: false, trusted: [], locked_out: [] }).level is .Bad
+}
+
+priv fn tag(x: f32, y: f32, right: bool, talks: bool) -> grayscale.network.Tag { grayscale.network.Tag { at: ui.canvas.Pt.new(x, y), width: 60.0, right, talks, known: true } }
+
+test "names on the map never cover each other, a dot or the edge" {
+    let dial = grayscale.network.Dial { w: 700.0, h: 700.0, far: grayscale.network.depth(60.0) }
+    let tags: Vec<grayscale.network.Tag> = []
+    for i in 0..40u64 {
+        let slot = -0.93 + 1.86 * (i / 2).to_f32() / 19.0
+        let at = dial.point(grayscale.network.depth((i * 7 % 60).to_f32()), slot, i % 2 == 0)
+        tags.push(grayscale.network.Tag { at, width: 90.0, right: i % 2 == 0, talks: i % 5 == 0, known: i != 3 })
+    }
+    let hung = grayscale.network.hang(tags, dial, [])
+    let rects = [hung[i].rect(tags[i].at, 90.0) for i in 0..40u64 if !(hung[i] is .Hidden)]
+    assert rects.len() > 20
+    assert hung[3] is .Hidden
+    for i in 0..rects.len() {
+        assert rects[i].x >= 0.0 && rects[i].x + rects[i].w <= 700.0
+        for k in 0..i { assert rects[i].x >= rects[k].x + rects[k].w || rects[k].x >= rects[i].x + rects[i].w || rects[i].y >= rects[k].y + rects[k].h || rects[k].y >= rects[i].y + rects[i].h }
+        for other in tags { assert !(other.at.x > rects[i].x && other.at.x < rects[i].x + rects[i].w && other.at.y > rects[i].y && other.at.y < rects[i].y + rects[i].h) }
+    }
+}
+
+test "a name that is too long for one side goes to another, and many devices only name the talking ones" {
+    let dial = grayscale.network.Dial { w: 700.0, h: 700.0, far: 4.0 }
+    assert grayscale.network.hang([tag(690.0, 350.0, true, true)], dial, []) == [grayscale.network.Hang.Left]
+    assert grayscale.network.hang([tag(500.0, 350.0, true, false)], dial, []) == [grayscale.network.Hang.Right]
+    let crowd = [tag(100.0 + (i % 5).to_f32() * 90.0, 20.0 + i.to_f32() * 12.0, true, i == 7) for i in 0..50u64]
+    let hung = grayscale.network.hang(crowd, dial, [])
+    for i in 0..50u64 { assert (hung[i] is .Hidden) == (i != 7) }
+}
+
+test "the rings make room for the slowest device, and nearer is closer to the middle" {
+    let dial = grayscale.network.Dial { w: 700.0, h: 700.0, far: grayscale.network.depth(60.0) }
+    assert dial.radius(grayscale.network.depth(0.4)) < dial.radius(grayscale.network.depth(8.0))
+    assert dial.radius(grayscale.network.depth(60.0)) == dial.edge()
+    assert grayscale.network.farthest([]) == 60.0
+    assert grayscale.network.farthest([grayscale.network.depth(59.0)]) == 60.0
+    assert grayscale.network.farthest([grayscale.network.depth(70.0), 0.0]) == 120.0
+    assert grayscale.network.farthest([grayscale.network.depth(9_000.0)]) == 2000.0
+    assert grayscale.network.rings(60.0) == [2.0f32, 10.0, 30.0, 60.0]
+}
+
+fn measured(mut s: grayscale.State, id: str, ms: f64) { s.world.delays.insert(id.clone(), .Took(ms)) }
+
+fn placed(s: grayscale.State, id: str) -> grayscale.network.Spot {
+    for spot in s.network.spots { if spot.device == id { return spot.clone() } }
+    grayscale.network.Spot { device: "", at: .None, slot: 9.0, right: false, talks: false }
+}
+
+test "a device keeps its place while its delay changes a little, and moves when it changes a lot" {
+    let s = connected()
+    measured(mut s, "n2", 20.0)
+    told(mut s, .Ask(.Go(.Network)))
+    let first = placed(s, "n2")
+    assert first.at is .Some(_) && placed(s, "n4").at is .None
+    assert s.network.spots.len() == 2
+    measured(mut s, "n2", 22.5)
+    synced(mut s, network(.Running))
+    assert placed(s, "n2") == first
+    s.world.pulses.insert("n2", [22.0f32, 21.0, 180.0, 20.0, 21.0])
+    synced(mut s, network(.Running))
+    assert placed(s, "n2") == first
+    s.world.pulses.insert("n2", [80.0f32, 82.0, 81.0, 20.0, 79.0])
+    synced(mut s, network(.Running))
+    assert placed(s, "n2").at is .Some(at) && at == grayscale.network.depth(80.0)
+    assert placed(s, "n2").slot == first.slot && placed(s, "n2").right == first.right
+    measured(mut s, "n2", 1.0)
+    s.world.delays.insert("n2", .Silent)
+    synced(mut s, network(.Running))
+    assert placed(s, "n2").at is .None
+}
+
+test "a line says how much goes through it, in steps that do not flicker" {
+    let few = [grayscale.Sample { down: 3_000.0 }]
+    assert grayscale.network.thickness([]) == 1.75
+    assert grayscale.network.thickness(few) == 1.75
+    let some = [grayscale.Sample { down: 640_000.0 } for _ in 0..9u64]
+    let more = [grayscale.Sample { down: 660_000.0 } for _ in 0..9u64]
+    let most = [grayscale.Sample { down: 12_400_000.0 } for _ in 0..9u64]
+    assert grayscale.network.thickness(some) > 1.75
+    assert grayscale.network.thickness(some) == grayscale.network.thickness(more)
+    assert grayscale.network.thickness(most) > grayscale.network.thickness(some)
+}
+
+test "what goes through a relay is told in a sentence" {
+    let status = network(.Running)
+    let s = connected()
+    assert grayscale.network.relayed_words(s.world).is_empty()
+    status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
+    synced(mut s, status.clone())
+    assert grayscale.network.relayed_words(s.world) == "lantern goes through Helsinki right now."
+    status.peers.push(tailscale.Peer { route: .Derp("fra"), ..device("n8", "lamp", true) })
+    synced(mut s, move status)
+    assert grayscale.network.relayed_words(s.world) == "lantern and lamp go through relays right now."
+}
+
+test "the title does not say all is well above a warning" {
+    let s = connected()
+    s.network.report = .Some(report())
+    assert grayscale.network.headline(s.network, s.world, true).title == "Your network works well"
+    told(mut s, .Arrived(.Warned([tailscale.Warning { code: "relay", title: "Relay server unavailable", text: "…", blocks_traffic: true }])))
+    assert grayscale.network.headline(s.network, s.world, true).title == "Something is in the way"
 }

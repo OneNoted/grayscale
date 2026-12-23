@@ -1,23 +1,84 @@
 namespace grayscale
 
-pub fn Theme.trend<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, points: [f32], ink: Ink = .Accent) {
-    let colour = t.ink(ink)
-    let top: f32 = 0.0
-    for point in points { top = std.f32.max(top, point) }
-    v.canvas_static(key, size) { mut c =>
-        if points.len() < 2 || top <= 0.0 { return }
-        let step = size.w / (points.len() - 1).to_f32()
-        let fill = colour.with_alpha(0.13)
-        let stroke = ui.canvas.StrokeStyle { width: 1.5, ink: colour, caps: ui.CAP_ROUND }
-        let a = ui.canvas.Pt.new(0.0, height_at(points[0], top, size.h))
-        for i in 1..points.len() {
-            let b = ui.canvas.Pt.new(step * i.to_f32(), height_at(points[i], top, size.h))
-            let floor = ui.canvas.Pt.new(a.x, size.h)
-            c.tri(a, b, floor, fill, fill, fill, 0)
-            c.tri(b, ui.canvas.Pt.new(b.x, size.h), floor, fill, fill, fill, 0)
-            c.line(a, b, stroke)
-            a = b
+priv const HOLD: u64 = 64
+priv const LEAST_STEP: f32 = 4.5
+pub const MOST_SPOTS: u64 = 60
+
+@derive(Copy, Eq, Show)
+pub struct Spot { pub back: u64, pub down: f32, pub up: f32 }
+
+pub fn grouped(samples: [Sample], count: u64, size: u64, reach: u64) -> Vec<Spot> {
+    let spots: Vec<Spot> = []
+    let len = samples.len()
+    let first = count - std.num.min(len, count)
+    let at: u64 = if len > reach + size { len - reach - size } else { 0 }
+    while at < len {
+        let end = std.num.min(len, ((first + at) / size + 1) * size - first)
+        let sum = Sample {}
+        for i in at..end { sum.down += samples[i].down; sum.up += samples[i].up }
+        let many = (end - at).to_f32()
+        spots.push(Spot { back: len - end, down: sum.down / many, up: sum.up / many })
+        at = end
+    }
+    move spots
+}
+
+@derive(Copy)
+pub struct Trend { pub ink: Ink = .Accent, pub both: bool = false }
+
+pub fn Theme.trend<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, traffic: Traffic, device: str, span: TimeSpan, look: Trend = Trend {}) {
+    let step = size.w / span.samples
+    let least = std.f32.max(LEAST_STEP, size.w / MOST_SPOTS.to_f32())
+    let group = std.num.max(std.f32.ceil(least * span.whole.to_f32() / size.w).to_u64(), 1)
+    let spots = grouped(traffic.of(device), traffic.count, group, span.whole)
+    let (low, high): (f32, f32) = (std.f32.MAX, 0.0)
+    for spot in spots {
+        let (least, most) = if look.both { (0.0f32, std.f32.max(spot.down, spot.up)) } else { (spot.down + spot.up, spot.down + spot.up) }
+        low = std.f32.min(low, least)
+        high = std.f32.max(high, most)
+    }
+    let floor = low * 0.6
+    let turned = step * (traffic.count % HOLD).to_f32()
+    let room = step * HOLD.to_f32()
+    let moves = v.style(span.motion())
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.row("strip", ui.Box { w: .Fixed(size.w + room), h: .Fixed(size.h), justify: .End, pad: ui.Insets { right: turned } }) { mut v =>
+            v.canvas_static_styled("line-${traffic.count / HOLD}", ui.Size { w: size.w + room, h: size.h }, moves) { mut c =>
+                if spots.len() < 2 { return }
+                let chords = chords_for(spots.len())
+                let edge = size.w + turned
+                let ink = t.ink(look.ink)
+                if high <= 0.0 {
+                    let y = size.h - 1.0
+                    c.line(ui.canvas.Pt.new(edge - step * spots[0].back.to_f32(), y), ui.canvas.Pt.new(edge, y), ui.canvas.StrokeStyle { width: 1.5, ink: t.c.track })
+                    return
+                }
+                if look.both {
+                    let rising = [ui.canvas.Pt.new(edge - step * spot.back.to_f32(), height_at(spot.up, high, size.h)) for spot in spots]
+                    let up = Brush { ink: t.c.other, chords }
+                    up.run(mut c, rising, size.h)
+                }
+                let points = [ui.canvas.Pt.new(edge - step * spot.back.to_f32(), height_at((if look.both { spot.down } else { spot.down + spot.up }) - floor, high - floor, size.h)) for spot in spots]
+                let down = Brush { ink, top: t.depth(0.12), bottom: 0.0, chords }
+                down.run(mut c, points, size.h)
+            }
         }
+    }
+    v.decorative()
+}
+
+pub fn Theme.pulse<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, delays: [f32], ink: Ink) {
+    let (low, high): (f32, f32) = (std.f32.MAX, 0.0)
+    for delay in delays { low = std.f32.min(low, delay); high = std.f32.max(high, delay) }
+    v.canvas_static(key, size) { mut c =>
+        if delays.len() < 2 { return }
+        let floor = low * 0.5
+        let top = std.f32.max(high, low * 1.6)
+        let step = size.w / (MOST_SPOTS - 1).to_f32()
+        let first = size.w - step * (delays.len() - 1).to_f32()
+        let points = [ui.canvas.Pt.new(first + step * i.to_f32(), height_at(delays[i] - floor, top - floor, size.h)) for i in 0..delays.len()]
+        let line = Brush { ink: t.ink(ink), width: 1.75 }
+        line.run(mut c, points, size.h)
     }
     v.decorative()
 }

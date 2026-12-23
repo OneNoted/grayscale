@@ -137,6 +137,7 @@ pub fn main() -> u8 {
         state.serve.home = state.files.places.home.clone()
         state.world.wishes = remembered_wishes(settings)
         state.world.at_login = starts_at_login(settings)
+        state.world.east = std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }
         state.bell.on = !options.drawing
         state.terminal = std.sys.Env.var("TERMINAL") ?? ""
         run(options, settings, font_folder(), door, move state)

@@ -1,111 +1,102 @@
 namespace grayscale.devices
 
-priv const BETWEEN: f32 = 48.0
+priv const PANEL: f32 = 328.0
+priv const BETWEEN: f32 = 44.0
+priv const STAND: f32 = 20.0
 
-@derive(Copy)
-struct Plan { beside: bool, left: f32, list: f32, side: f32 }
-
-fn plan(w: grayscale.World, open: f32) -> Plan {
-    let page = w.page_width()
-    let column = w.column()
-    let both = std.f32.clamp(page - 76.0, 684.0, 904.0)
-    let side = (both - BETWEEN) * 0.5
-    let from = (page - column) * 0.5
-    Plan { beside: page >= 760.0, left: from + ((page - both) * 0.5 - from) * open, list: column + (side - column) * open, side }
-}
-
-pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn draw(s: State, w: grayscale.World, folders: grayscale.folders.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Step(1))
     v.key(.Up, ui.Mods {}, .Step(-1))
-    v.key(.PageDown, ui.Mods {}, .Step(8))
-    v.key(.PageUp, ui.Mods {}, .Step(-8))
+    v.key(.PageDown, ui.Mods {}, .Step(12))
+    v.key(.PageUp, ui.Mods {}, .Step(-12))
     v.key(.Escape, ui.Mods {}, .Close)
+    let room = w.room(mut v)
+    let span = w.span(mut v)
     let chosen = w.device(s.chosen ?? "")
-    let open = v.spring("panel-open", if chosen is .Some(_) { 1.0 } else { 0.0 }, ui.motion.GLIDE)
-    if !(plan(w, 0.0).beside) {
-        if chosen is .Some(peer) { draw_alone(peer, w, t, mut v) } else { v.row("page", ui.Box.fill()) { mut v => draw_list(s, w, t, plan(w, 0.0), 0.0, mut v) } }
-        return
+    if chosen is .Some(peer) {
+        shortcuts(peer, s, w, mut v)
+        if !stands_beside(w) { draw_alone(peer, w, folders, t, room, span, mut v); return }
     }
-    let p = plan(w, open)
-    v.row("page", ui.Box.fill()) { mut v =>
-        draw_list(s, w, t, p, open, mut v)
-        if open < 0.01 { return }
-        let .Some(peer) = w.device(s.chosen ?? s.last) else { return }
-        v.col("detail", ui.Box { w: .Fixed(p.side + grayscale.EDGE * 2.0), h: .Fill, style: v.style(ui.Style { opacity: ui.clamp01(open) }) }) { mut v => draw_panel(peer, w, t, p.side, mut v) }
-    }
-}
-
-priv fn draw_list(s: State, w: grayscale.World, t: grayscale.Theme, p: Plan, open: f32, mut v: ui.View<Msg>) {
-    let edge = grayscale.EDGE
-    let wide = p.list + edge * 2.0
-    let taken = p.left + p.list + BETWEEN - edge
-    let height = list_height(w)
-    v.col("list", ui.Box { w: .Fixed(w.page_width() + (taken - w.page_width()) * open), h: .Fill }) { mut v =>
-        v.col("head", ui.Box { w: .Fixed(p.left + wide), h: .Fixed(HEAD), gap: 10.0, pad: ui.Insets { left: p.left - edge, right: edge, top: 36.0 } }) { mut v =>
-            t.page_head(mut v, "Devices") { mut v =>
-                t.seek(mut v, "find", "Name, owner, tag or IP", s.query, s.is_seeking(), .Seek, .EndSearch, .Enter) { move query => .Search(move query) }
-            }
-            v.row("narrow", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(edge - grayscale.REACH, 0.0) }) { mut v =>
-                let labels = [filter.title() for filter in FILTERS]
-                let at: u64 = 0
-                for i in 0..FILTERS.len() { if FILTERS[i] == s.filter { at = i } }
-                t.tabs(mut v, "filter", labels, at) { i => .Show(FILTERS[i]) }
-                v.space()
-                if open < 0.01 { t.value(mut v, "order", grayscale.Value { words: s.order.title(), name: "Order", ink: .Muted }, .Right, 176.0, [grayscale.Item { words: order.title(), chosen: s.order == order, ask: .Devices(.Sort(order)) } for order in ORDERS]) }
-            }
+    let open = if stands_beside(w) { ui.clamp01(w.eased(mut v, "open", if chosen is .Some(_) { 1.0 } else { 0.0 })) } else { 0.0 }
+    let taken = PANEL + BETWEEN - grayscale.EDGE
+    let narrow = room.width - taken
+    let width = room.width - taken * open
+    let bar = w.eased(mut v, "sidebar", w.window.w - w.page_width())
+    let left = (w.window.w - bar - room.width) * 0.5
+    let cells = between(widths(room.width), widths(narrow), open)
+    v.row("page", ui.Box { h: .Fill, pad: ui.Insets { left: left - grayscale.EDGE } }) { mut v =>
+        v.col("list", ui.Box { w: .Fixed(width + grayscale.EDGE + BETWEEN), h: .Fill }) { mut v =>
+            head(s, w, t, width, mut v)
+            if s.lines.is_empty() { draw_none(s, t, width, mut v) } else { draw_lines(s, w, t.rolling(), cells, width, span, mut v) }
         }
-        if s.rows.is_empty() { v.col("nobody", ui.Box { h: .Fixed(std.f32.min(height, 280.0)), pad: ui.Insets { left: p.left } }) { mut v => draw_none(s, t, mut v) }; return }
-        draw_rows(s, w, t.rolling(), p, height, open < 0.01, mut v)
+        if open <= 0.001 { return }
+        let .Some(peer) = w.device(s.chosen ?? s.last) else { return }
+        v.col("detail", ui.Box { w: .Fixed(PANEL), h: .Fill, pad: ui.Insets.xy(0.0, STAND) }) { mut v =>
+            v.col("surface", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, ..t.panel_style() }), pad: ui.Insets.xy(10.0, 0.0) }) { mut v => draw_panel(peer, w, folders, t, PANEL - 44.0, span, true, mut v) }
+        }
     }
 }
 
-priv fn draw_none(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn shortcuts(peer: tailscale.Peer, s: State, w: grayscale.World, mut v: ui.View<Msg>) {
+    if s.query.is_empty() && !peer.ips.is_empty() { v.key(.Char { ch: 'c' }, ui.Mods { cmd: true }, .Ask(.Copy(peer.ips[0].clone()))) }
+    if can_open_terminal(peer, w) { v.key(.Enter, ui.Mods { cmd: true }, .Ask(.OpenTerminal(w.host_of(peer)))) }
+}
+
+priv fn draw_none(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let everything = s.filter is .All && s.whose is .Anyone
     let (title, words) = if !s.query.is_empty() {
-        ("No results for “${s.query}”", if s.filter is .All { "Try a name, an owner, a tag or an IP address." } else { "Only looking at “${s.filter.title()}”." })
+        ("No results for “${s.query}”", if everything { "Try a name, a person, a tag, an address or what it runs." } else { "Only looking at ${std.text.lower(s.filter.title())} devices${if s.whose is .Anyone { "" } else { ", ${std.text.lower(s.whose.title())}" }}." })
     } else {
         match s.filter {
             .Offline => ("No offline devices", "All your signed-in devices are online.")
             .SignedOut => ("No signed-out devices", "Devices appear here when their key expires.")
-            .Tagged => ("No tagged devices", "Admins tag servers and other shared devices in the admin console.")
             .Online => ("Nothing is online", "Devices show up here when they connect.")
-            .All | .Mine => ("No devices yet", "Install Tailscale on another device and sign in with the same account.")
-        }
-    }
-    t.blank(mut v, "none", title, words) { mut v => if !(s.filter is .All) { t.act(mut v, "all", "Look at all devices", .Label, .Show(.All)) } }
-}
-
-priv fn draw_rows(s: State, w: grayscale.World, t: grayscale.Theme, p: Plan, height: f32, alone: bool, mut v: ui.View<Msg>) {
-    let devices = w.devices()
-    let at = s.list.shown()
-    let over = v.hover_within(v.scope_id().child("rows"))
-    v.stack("rows", ui.Box { h: .Fixed(height) }) { mut v =>
-        v.col("place", ui.Box { pad: ui.Insets { left: p.left - grayscale.EDGE } }) { mut v =>
-            v.list("list", ui.Box { w: .Fixed(p.list + grayscale.EDGE * 2.0), h: .Fixed(height) }, at) { mut v =>
-                for row in at.first..at.end { draw_device(s, devices[s.rows[row]], w, t, p.list, mut v) }
+            .All => match s.whose {
+                .Tagged | .Tag(_) => ("No tagged devices", "Admins tag servers and other shared devices in the admin console.")
+                .Mine | .Anyone => ("No devices yet", "Install Tailscale on another device and sign in with the same account.")
             }
         }
-        if alone || over { v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, grayscale.ROW * s.rows.len().to_f32(), ui.engine.points(s.list.offset())) { dy => .Scroll(dy) } } }
+    }
+    v.col("empty", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(240.0) }) { mut v =>
+        t.blank(mut v, "none", title, words) { mut v => if !everything { t.act(mut v, "all", "Look at all devices", .Label, .Browse(.All)) } }
+    }
+}
+
+priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: [f32], width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
+    let height = list_height(w)
+    let at = s.list.shown()
+    let devices = w.devices()
+    let offset = ui.engine.points(s.list.offset())
+    v.stack("rows", ui.Box { h: .Fixed(height) }) { mut v =>
+        v.list("list", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(height) }, at) { mut v =>
+            for line in at.first..at.end {
+                match s.lines[line] {
+                    .Heading { group, count } => draw_group(s, w, group, count, t, mut v)
+                    .Device(index) => draw_device(s, devices[index], w, t, cells, span, height - line.to_f32() * grayscale.TABLE_ROW + offset, mut v)
+                }
+            }
+        }
+        v.col("track", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0 + 16.0) }) { mut v =>
+            t.scrollbar(mut v, height, grayscale.TABLE_ROW * s.list.len().to_f32(), offset) { dy => .Scroll(dy) }
+        }
     }
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
 }
 
-priv fn fact_of(peer: tailscale.Peer, w: grayscale.World) -> (str, grayscale.Ink) {
-    if peer.expired { return ("Key expired", .Danger) }
-    if w.is_this(peer) { return ("This device", .Muted) }
-    if w.uses(peer) { return ("Exit node in use", .Accent) }
-    (if w.is_mine(peer) || !peer.tags.is_empty() { "" } else { w.owner_name(peer) }, .Muted)
+priv fn draw_group(s: State, w: grayscale.World, group: Group, count: u64, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let folds = group is .SignedOut && (s.is_folding() || s.unfolded) && s.filter is .All
+    v.row("group-${group.rank()}", ui.Box { h: .Fixed(grayscale.TABLE_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 6.0 } }) { mut v =>
+        t.word(mut v, "title", group.title(), .Part, .Muted)
+        t.word(mut v, "count", "$count", .Fact, .Muted)
+        if group is .SignedOut { t.word(mut v, "since", latest(w), .Fact, .Muted) }
+        v.space()
+        if folds { t.act(mut v, "fold", if s.unfolded { "Hide" } else { "Show" }, .Part, .Unfold) }
+    }
 }
 
-priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let (fact, ink) = fact_of(peer, w)
-    let total = peer.received + peer.sent
-    let address = if peer.ips.is_empty() { "" } else { peer.ips[0].clone() }
-    t.row(mut v, peer.id, grayscale.Row {
-        icon: .Some(grayscale.system_icon(peer)), name: peer.name.clone(), tint: if peer.online { .Text } else { .Secondary }, fact, fact_ink: ink, width
-        value: if s.order is .Traffic && total > 0 { grayscale.bytes(total.to_f64()) } else if peer.online { "" } else { grayscale.ago(w.now, peer) }
-        lit: peer.online, picked: s.chosen is .Some(id) && id == peer.id, acts: if address.is_empty() { .Never } else { .Pointed }, room: 54.0
-    }, .Some(.Choose(peer.id.clone()))) { mut v =>
-        let done = w.copied == address
-        t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy ${address}" }, .Ask(.Copy(address.clone())))
-    }
+priv fn latest(w: grayscale.World) -> str {
+    let newest = ""
+    for peer in w.devices() { if peer.expired && peer.last_seen > newest { newest = peer.last_seen.clone() } }
+    let .Some(at) = grayscale.moment_of(newest) else { return "" }
+    "the last one ${std.text.lower(grayscale.since(w.now, at))}"
 }

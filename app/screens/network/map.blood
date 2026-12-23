@@ -1,0 +1,177 @@
+namespace grayscale.network
+
+priv const GLIDES: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.6, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.6, bounce: 0.0 } }
+priv const A_CANVAS: u64 = 100
+priv const CARD: f32 = 232.0
+priv const NEAR: f32 = 16.0
+
+@derive(Copy)
+struct Dot { spot: u64, at: ui.canvas.Pt, hang: Hang, width: f32 }
+
+priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
+    let depths = [spot.at ?? 0.0 for spot in s.spots]
+    let edge = farthest(depths)
+    let goal = Dial { w: size.w, h: size.h, far: depth(edge) }
+    let dial = Dial { far: v.spring("far", goal.far, GLIDES), ..goal }
+    let marks = rings(edge)
+    let dots = dots_of(s, w, goal, dial, marks, mut v)
+    v.stack("map", ui.Box.fixed(size.w, size.h)) { mut v =>
+        draw_rings(t, dial, marks, mut v)
+        draw_lines(s, w, t, dial, dots, mut v)
+        draw_dots(s, w, t, size, dots, mut v)
+        let centre = dial.centre()
+        v.col("here", ui.Box { pad: ui.Insets { left: centre.x - 25.0, top: centre.y - 25.0 } }) { mut v =>
+            let disc = v.style(ui.Style { bg: .Some(t.c.solid), corners: .Circle })
+            v.row("disc", ui.Box { w: .Fixed(50.0), h: .Fixed(50.0), align: .Center, justify: .Center, style: disc }) { mut v =>
+                t.icon(mut v, "icon", match w.known.this { .Some(this) => grayscale.system_icon(this), .None => .Desktop }, 22.0, t.c.on_solid)
+            }
+        }
+        for dot in dots { draw_name(s, w, t, dot, mut v) }
+        for dot in dots { if s.spots[dot.spot].device == s.pointed { draw_card(s, w, t, size, dot, mut v) } }
+    }
+    v.on_input { move e => match e.kind {
+        .Move => { let under = device_under(s, dots, e.x, e.y); if under == s.pointed { .Pass } else { .Send(.Point(under)) } }
+        .Leave => if s.pointed.is_empty() { .Pass } else { .Send(.Point("")) }
+        .Down { button: .Left, .. } => { let under = device_under(s, dots, e.x, e.y); if under.is_empty() { .Pass } else { .Send(.Ask(.Reveal(under))) } }
+        _ => .Pass
+    } }
+    v.decorative()
+}
+
+priv fn dots_of(s: State, w: grayscale.World, goal: Dial, dial: Dial, marks: [f32], mut v: ui.View<Msg>) -> Vec<Dot> {
+    let centre = goal.centre()
+    let kept = [ui.Rect.new(centre.x - 26.0, centre.y - goal.radius(depth(mark)) - 20.0, 52.0, 18.0) for mark in marks]
+    let tags: Vec<Tag> = []
+    let dots: Vec<Dot> = []
+    for i in 0..s.spots.len() {
+        let spot = s.spots[i]
+        let name = match w.device(spot.device) { .Some(peer) => peer.name.clone(), .None => "" }
+        let width = v.measure_text(name, name_type(spot.talks).font()) + 2.0
+        tags.push(Tag { at: goal.point(spot.at ?? goal.far, spot.slot, spot.right), width, right: spot.right, talks: spot.talks, known: spot.at is .Some(_) })
+        let at = v.spring("at-${spot.device}", spot.at ?? goal.far, GLIDES)
+        let slot = v.spring("slot-${spot.device}", if spot.right { spot.slot } else { spot.slot - 4.0 }, GLIDES)
+        let right = slot > -2.0
+        dots.push(Dot { spot: i, at: dial.point(at, std.f32.clamp(if right { slot } else { slot + 4.0 }, -1.0, 1.0), right), hang: .Hidden, width })
+    }
+    let hung = hang(tags, goal, kept)
+    for i in 0..dots.len() { dots[i].hang = hung[i] }
+    move dots
+}
+
+priv fn name_type(talks: bool) -> grayscale.Type { if talks { .Part } else { .Fact } }
+
+priv fn device_under(s: State, dots: [Dot], x: f32, y: f32) -> str {
+    let best: Option<u64> = .None
+    let nearest = NEAR
+    for i in 0..dots.len() {
+        let away = std.f32.sqrt((dots[i].at.x - x) * (dots[i].at.x - x) + (dots[i].at.y - y) * (dots[i].at.y - y))
+        if away < nearest { nearest = away; best = .Some(i) }
+    }
+    if best is .None {
+        for i in 0..dots.len() {
+            let r = dots[i].hang.rect(dots[i].at, dots[i].width)
+            if !(dots[i].hang is .Hidden) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h { best = .Some(i) }
+        }
+    }
+    match best { .Some(i) => s.spots[dots[i].spot].device.clone(), .None => "" }
+}
+
+priv fn draw_rings(t: grayscale.Theme, dial: Dial, marks: [f32], mut v: ui.View<Msg>) {
+    let centre = dial.centre()
+    v.canvas_static("rings", ui.Size { w: dial.w, h: dial.h }) { mut c =>
+        for mark in marks { if depth(mark) <= dial.far + 0.01 { c.arc(centre, dial.radius(depth(mark)), 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.0, ink: t.c.line }) } }
+    }
+    for i in 0..marks.len() {
+        if depth(marks[i]) > dial.far + 0.01 { continue }
+        let words = "${marks[i].to_u64()} ms"
+        let wide = v.measure_text(words, grayscale.Type.Note.font())
+        v.col("ring-$i", ui.Box { pad: ui.Insets { left: centre.x - wide * 0.5, top: centre.y - dial.radius(depth(marks[i])) - 18.0 } }) { mut v => t.word(mut v, "words", words, .Note, .Muted) }
+    }
+}
+
+pub fn thickness(samples: [grayscale.Sample]) -> f32 {
+    let many = std.num.min(samples.len(), 5)
+    if many == 0 { return 1.75 }
+    let sum: f32 = 0.0
+    for i in samples.len() - many..samples.len() { sum += samples[i].down + samples[i].up }
+    let wide = 1.75 + 0.7 * std.f32.max(std.f32.log10(std.f32.max(sum / many.to_f32(), 1.0) / 3000.0), 0.0)
+    std.f32.min((wide * 4.0 + 0.5).to_u64().to_f32() / 4.0, 6.0)
+}
+
+priv fn path_ink(peer: tailscale.Peer, t: grayscale.Theme) -> ui.Color {
+    let (_, ink) = grayscale.connection(peer)
+    t.ink(ink)
+}
+
+priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, dial: Dial, dots: [Dot], mut v: ui.View<Msg>) {
+    let centre = dial.centre()
+    for part in 0..(dots.len() + A_CANVAS - 1) / A_CANVAS {
+        v.canvas_static("lines-$part", ui.Size { w: dial.w, h: dial.h }) { mut c =>
+            for i in part * A_CANVAS..std.num.min(dots.len(), (part + 1) * A_CANVAS) {
+                let spot = s.spots[dots[i].spot]
+                if !spot.talks { continue }
+                let .Some(peer) = w.device(spot.device) else { continue }
+                let (_, ink) = grayscale.connection(peer)
+                let relayed = ink is .Warning
+                let width = thickness(w.traffic.of(spot.device))
+                let line = ui.canvas.StrokeStyle { width: if relayed { std.f32.min(width, 2.5) } else { width }, ink: path_ink(peer, t).with_alpha(if spot.device == s.pointed { 1.0 } else if t.scheme is .Light { 0.8 } else { 0.6 }), caps: ui.CAP_ROUND }
+                c.line(centre, dots[i].at, if relayed { ui.canvas.StrokeStyle { dash_period: 9.0, dash_duty: 0.45, caps: ui.CAP_DASH, ..line } } else { line })
+            }
+        }
+    }
+}
+
+priv fn draw_dots(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, dots: [Dot], mut v: ui.View<Msg>) {
+    let small: f32 = if dots.len() > 200 { 5.0 } else if dots.len() > 90 { 6.0 } else { 8.0 }
+    for part in 0..(dots.len() + A_CANVAS - 1) / A_CANVAS {
+        v.canvas_static("dots-$part", size) { mut c =>
+            for i in part * A_CANVAS..std.num.min(dots.len(), (part + 1) * A_CANVAS) {
+                draw_dot(s.spots[dots[i].spot], dots[i].at, small, w, t, s.pointed, mut c)
+            }
+        }
+    }
+}
+
+priv fn draw_dot(spot: Spot, at: ui.canvas.Pt, small: f32, w: grayscale.World, t: grayscale.Theme, pointed: str, mut c: ui.canvas.Ctx) {
+    let ink = if spot.talks && w.device(spot.device) is .Some(peer) { path_ink(peer, t) } else { t.c.edge }
+    if spot.device == pointed { c.line(at, at, ui.canvas.StrokeStyle { width: 24.0, ink: ink.with_alpha(0.16), caps: ui.CAP_ROUND }) }
+    if spot.at is .None && !spot.talks {
+        c.arc(at, small * 0.5 - 0.75, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5, ink: t.c.edge.with_alpha(0.6) })
+        return
+    }
+    if spot.talks { c.line(at, at, ui.canvas.StrokeStyle { width: 17.0, ink: t.c.canvas, caps: ui.CAP_ROUND }) }
+    c.line(at, at, ui.canvas.StrokeStyle { width: if spot.talks { 12.0 } else { small }, ink, caps: ui.CAP_ROUND })
+}
+
+priv fn draw_name(s: State, w: grayscale.World, t: grayscale.Theme, dot: Dot, mut v: ui.View<Msg>) {
+    if dot.hang is .Hidden { return }
+    let spot = s.spots[dot.spot]
+    let .Some(peer) = w.device(spot.device) else { return }
+    let r = dot.hang.rect(dot.at, dot.width)
+    let ink: grayscale.Ink = if spot.talks || spot.device == s.pointed { .Text } else { .Muted }
+    v.col("name-${spot.device}", ui.Box { pad: ui.Insets { left: std.f32.max(r.x, 0.0), top: std.f32.max(r.y - 1.0, 0.0) } }) { mut v =>
+        let align: ui.TextAlign = match dot.hang { .Left => .Right, .Above | .Below => .Center, _ => .Left }
+        let ground: Option<ui.Color> = if s.spots.len() > NAMED_UP_TO { .Some(t.c.canvas.with_alpha(0.8)) } else { .None }
+        v.text_box("words", peer.name, .Fixed(dot.width), .Fixed(20.0), v.style(ui.Style { text_align: .Some(align), bg: ground, radius: grayscale.RADIUS_SMALL, ..t.type_style(name_type(spot.talks), ink) }))
+    }
+}
+
+priv fn draw_card(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, dot: Dot, mut v: ui.View<Msg>) {
+    let spot = s.spots[dot.spot]
+    let .Some(peer) = w.device(spot.device) else { return }
+    let link = w.link(peer)
+    let lines = [if !spot.talks { if link.is_empty() { "Online, not measured" } else { "Quiet, $link" } } else { link }].to_vec()
+    if spot.talks && w.traffic.now(spot.device) is .Some(now) { lines.push("${grayscale.speed_words(now.down)} from it, ${grayscale.speed_words(now.up)} to it") }
+    lines.push(grayscale.devices.system(peer, w))
+    let height = 44.0 + 18.0 * lines.len().to_f32()
+    let left = std.f32.clamp(dot.at.x - CARD * 0.5, 0.0, size.w - CARD)
+    let top = if dot.at.y + 18.0 + height <= size.h { dot.at.y + 18.0 } else { dot.at.y - 18.0 - height }
+    let style = v.style(ui.Style { fade_enter: true, transition: .Curve(grayscale.ENTER), ..t.raised_style() })
+    v.col("card-place", ui.Box { pad: ui.Insets { left, top } }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(CARD), h: .Fixed(height), pad: ui.Insets.xy(14.0, 11.0), style: v.style(ui.Style { blocks_input: false, ..v.lookup_style(style) }) }) { mut v =>
+            t.short_name(mut v, "name", peer.name, .Label, .Text, CARD - 28.0)
+            for i in 0..lines.len() { v.row_ix(i, ui.Box { h: .Fixed(18.0) }) { mut v => t.line(mut v, "words", lines[i], .Fact, if i == 0 { .Secondary } else { .Muted }) } }
+        }
+        v.decorative()
+    }
+}

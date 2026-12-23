@@ -1,0 +1,47 @@
+namespace grayscale.overview
+
+priv const MOST_ROWS: u64 = 9
+priv const LEAST: f32 = 154.0
+priv const APART: f32 = 22.0
+
+priv fn rank(peer: tailscale.Peer) -> u64 { if peer.expired { 3 } else if !peer.online { 2 } else if grayscale.talking(peer) { 0 } else { 1 } }
+
+priv fn directory(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
+    let peers = w.devices()
+    let order = [i for i in 0..peers.len() if !w.is_this(peers[i])]
+    let n = grayscale.columns(room.width, LEAST, APART, 8)
+    let width = grayscale.column_width(room.width, n, APART)
+    let shown = std.num.min(order.len(), n * MOST_ROWS)
+    let positions: Map<str, u64> = Map.new()
+    for i in 0..s.busy.len() { positions.insert(s.busy[i].clone(), i) }
+    order.sort_by { (a: u64, b: u64) -> Ordering =>
+        let by = rank(peers[a]).cmp(rank(peers[b]))
+        if !(by is .Equal) { return by }
+        if rank(peers[a]) == 0 { return (positions.lookup(peers[a].id) ?? s.busy.len()).cmp(positions.lookup(peers[b].id) ?? s.busy.len()) }
+        peers[a].name.cmp(peers[b].name)
+    }
+    v.col("directory", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", "Every device", if order.len() > shown { "${order.len() - shown} more in the list" } else { "" }) { mut v =>
+            t.act(mut v, "open", "Open the list", .Part, .Ask(.Devices(.Browse(.All))))
+        }
+        for r in 0..(shown + n - 1) / n {
+            v.row_ix(r, ui.Box { gap: APART - grayscale.REACH * 2.0, pad: ui.Insets { left: grayscale.REACH } }) { mut v =>
+                for j in r * n..std.num.min(shown, (r + 1) * n) { entry(peers[order[j]], w, t, width, mut v) }
+            }
+        }
+    }
+}
+
+priv fn entry(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child(peer.id)
+    let at = rank(peer)
+    let words = if at == 3 { "signed out" } else if at == 0 { std.text.lower(w.link(peer)) } else { std.text.lower(grayscale.seen(w.now, peer)) }
+    v.row(peer.id, ui.Box { w: .Fixed(width + grayscale.REACH * 2.0), h: .Fixed(28.0), gap: 6.0, align: .Center, pad: ui.Insets { left: grayscale.REACH - 3.0, right: grayscale.REACH }, style: v.style(t.pressable(id)) }) { mut v =>
+        v.on_click(.Ask(.Reveal(peer.id.clone())))
+        v.describe(0, "${peer.name}, $words")
+        let (_, ink) = grayscale.connection(peer)
+        t.status(mut v, "status", match at { 0 => .Talking(if ink is .Warning { .Warning } else { .Success }), 1 => .On, 2 => .Off, _ => .Gone })
+        t.line(mut v, "name", peer.name, .Small, match at { 0 => .Text, 1 => .Secondary, _ => .Muted })
+    }
+    grayscale.holds(mut v, id)
+}
