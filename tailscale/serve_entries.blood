@@ -33,7 +33,7 @@ priv fn collect(config: std.json.Value, owner: ServeOwner, mut entries: Vec<Serv
             let address = word_at(values[i], "TCPForward")
             if address.is_empty() { continue }
             let host = word_at(values[i], "TerminateTLS")
-            let funnel = !host.is_empty() && is_true(config, ["AllowFunnel", "$host:${keys[i]}"])
+            let funnel = if host.is_empty() { !public_address(config, keys[i]).is_empty() } else { is_true(config, ["AllowFunnel", "$host:${keys[i]}"]) }
             entries.push(Served {
                 owner: owner.clone()
                 listener: .Tcp { port: std.num.parse_u64(keys[i]) ?? 0, tls_host: if host.is_empty() { .None } else { .Some(host) } }
@@ -42,6 +42,13 @@ priv fn collect(config: std.json.Value, owner: ServeOwner, mut entries: Vec<Serv
             })
         }
     }
+}
+
+priv fn public_address(config: std.json.Value, port: str) -> str {
+    if config.get_view("AllowFunnel") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() { if values[i] is .Bool(true) && keys[i].ends_with(":$port") { return keys[i].clone() } }
+    }
+    ""
 }
 
 priv fn read_target(handler: std.json.Value) -> ServeTarget {

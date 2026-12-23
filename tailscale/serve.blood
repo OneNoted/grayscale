@@ -86,7 +86,7 @@ pub fn ServeConfig.add(mut config: ServeConfig, entry: Served) {
 }
 
 pub fn ServeConfig.publish(mut config: ServeConfig, entry: Served, public: bool) {
-    let host_port = entry.listener.host_port()
+    let host_port = config.public_name(entry)
     if host_port.is_empty() { return }
     config.put(owner_path(entry.owner), ["AllowFunnel", host_port], if public { .Some(.Bool(true)) } else { .None })
     config.entries = read_entries(config.raw)
@@ -96,10 +96,11 @@ pub fn ServeConfig.remove(mut config: ServeConfig, entry: Served) -> Removed {
     let base = owner_path(entry.owner)
     let port: Vec<str> = ["TCP", std.text.show(entry.listener.port())]
     let removed = Removed { entry: entry.clone(), handler: config.json_at(base, entry.listener.place()), port: config.json_at(base, port) }
+    let public_name = config.public_name(entry)
     config.put(base, entry.listener.place(), .None)
     config.entries = read_entries(config.raw)
     if !config.uses_port(entry) { config.put(base, port, .None) }
-    if !config.uses_host(entry) { config.put(base, ["AllowFunnel", entry.listener.host_port()], .None) }
+    if !config.uses_host(entry) { config.put(base, ["AllowFunnel", public_name], .None) }
     removed
 }
 
@@ -110,10 +111,18 @@ pub fn ServeConfig.restore(mut config: ServeConfig, removed: Removed) -> bool {
     let port = std.json.Value.parse(removed.port) catch { std.json.Bad { .. } => return false }
     let base = owner_path(entry.owner)
     if !config.uses_port(entry) { config.put(base, ["TCP", std.text.show(entry.listener.port())], .Some(move port)) }
-    if !config.uses_host(entry) { config.put(base, ["AllowFunnel", entry.listener.host_port()], .None) }
+    if !config.uses_host(entry) { config.put(base, ["AllowFunnel", config.public_name(entry)], .None) }
     config.put(base, entry.listener.place(), .Some(move handler))
     config.entries = read_entries(config.raw)
     true
+}
+
+priv fn ServeConfig.public_name(config: ServeConfig, entry: Served) -> str {
+    let named = entry.listener.host_port()
+    if !named.is_empty() { return named }
+    let owned = config.raw.clone()
+    for part in owner_path(entry.owner) { owned = owned.get(part) ?? std.json.Value.Null }
+    public_address(owned, std.text.show(entry.listener.port()))
 }
 
 priv fn ServeConfig.uses_port(config: ServeConfig, entry: Served) -> bool {
@@ -121,7 +130,7 @@ priv fn ServeConfig.uses_port(config: ServeConfig, entry: Served) -> bool {
 }
 
 priv fn ServeConfig.uses_host(config: ServeConfig, entry: Served) -> bool {
-    config.entries.any { other => other.owner == entry.owner && other.listener.host_port() == entry.listener.host_port() }
+    config.entries.any { other => other.owner == entry.owner && other.listener.port() == entry.listener.port() && other.listener.host_port() == entry.listener.host_port() }
 }
 
 priv fn ServeConfig.json_at(config: ServeConfig, base: Vec<str>, path: Vec<str>) -> str {
