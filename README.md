@@ -50,17 +50,13 @@ The devices and people in these pictures are made up.
 
 ## Install
 
-You need Linux on x86-64 with glibc 2.38 or newer, [Tailscale](https://tailscale.com/download/linux) and a Vulkan driver. Ubuntu 24.04, Fedora 39 and Arch are new enough.
-
-Download the archive from the [latest release](https://github.com/OneNoted/grayscale/releases/latest), then:
-
 ```sh
-tar -xzf grayscale-*-linux-x86_64.tar.gz
-cd grayscale-*-linux-x86_64
-scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/OneNoted/grayscale/main/install.sh | sh
 ```
 
-This puts Grayscale in `~/.local` and adds it to your app launcher. It doesn't need root. Set `PREFIX` to install it somewhere else.
+This downloads the [latest release](https://github.com/OneNoted/grayscale/releases/latest), checks its SHA-256 digest, puts it in `~/.local` and adds it to your app launcher. It doesn't use root. If your system is missing a library, it tells you which packages to install. Run it again to update. [Read the script](install.sh) first if you like.
+
+You need Linux on x86-64 with glibc 2.38 or newer, [Tailscale](https://tailscale.com/download/linux) and a Vulkan driver. Ubuntu 24.04, Fedora 39 and Arch are new enough.
 
 Tailscale only takes orders from its operator. If Grayscale says it needs permission, run this once:
 
