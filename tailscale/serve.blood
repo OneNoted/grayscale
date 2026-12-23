@@ -82,6 +82,13 @@ pub fn ServeConfig.add(mut config: ServeConfig, entry: Served) {
     config.entries = read_entries(config.raw)
 }
 
+pub fn ServeConfig.publish(mut config: ServeConfig, entry: Served, public: bool) {
+    let host_port = entry.listener.host_port()
+    if host_port.is_empty() { return }
+    config.put(owner_path(entry.owner), ["AllowFunnel", host_port], if public { .Some(.Bool(true)) } else { .None })
+    config.entries = read_entries(config.raw)
+}
+
 pub fn ServeConfig.remove(mut config: ServeConfig, entry: Served) {
     let base = owner_path(entry.owner)
     let port_name: str = ""

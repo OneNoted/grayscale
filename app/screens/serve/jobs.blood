@@ -44,7 +44,7 @@ priv fn apply(seen: Vec<tailscale.Served>, change: Change) -> Answer needs { tai
         match change {
             .Add(entry) | .Restore(entry) => config.add(entry)
             .Remove(entry) => config.remove(entry)
-            .Publish { entry, public } => config.add(tailscale.Served { owner: entry.owner.clone(), listener: entry.listener.clone(), target: entry.target.clone(), funnel: public })
+            .Publish { entry, public } => config.publish(entry, public)
         }
         config.save()?
         .Changed { change: change.clone(), entries: tailscale.serve_config()?.entries }
