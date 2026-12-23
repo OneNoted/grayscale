@@ -61,6 +61,11 @@ description = "Build the optimised app into dist"
 depends = ["resources"]
 run = "blood build grayscale.main -o dist/grayscale"
 
+[tasks.measure]
+description = "Measure CPU and memory in a real window on an invisible screen"
+depends = ["build", "faked"]
+run = "./scripts/measure.sh"
+
 [tasks.install]
 description = "Install Grayscale for this user"
 depends = ["build"]
