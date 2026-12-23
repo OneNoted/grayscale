@@ -55,7 +55,7 @@ pub struct World {
 @derive(Copy, Eq, Show)
 pub enum Delay { Took { ms: f64 }, Silent }
 
-pub struct Pong { pub device: str, pub words: str, pub reached: bool }
+pub struct Pong { pub device: str, pub words: str, pub reached: bool, pub at: std.time.Timestamp }
 
 pub fn World.journey(w: World) -> Journey {
     if w.moving is .Switching { to, .. } { return .Switching(to.clone()) }
@@ -99,6 +99,11 @@ pub fn World.device(w: World, id: str) -> Option<view tailscale.Peer> {
     let devices = w.devices()
     for i in 0..devices.len() { if devices[i].id == id { return .Some(devices[i]) } }
     .None
+}
+
+pub fn World.host_of(w: World, peer: tailscale.Peer) -> str {
+    let named = w.saved is .None || (w.saved is .Some(prefs) && prefs.magic_dns)
+    if named && !peer.dns_name.is_empty() { without_dot(peer.dns_name) } else if peer.ips.is_empty() { "" } else { peer.ips[0].clone() }
 }
 
 pub fn World.is_this(w: World, peer: tailscale.Peer) -> bool {

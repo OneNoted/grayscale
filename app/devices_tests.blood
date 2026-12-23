@@ -16,16 +16,23 @@ test "search matches names, owners, tags and addresses" {
     assert names(s).is_empty()
 }
 
+test "a name that starts with what is typed comes before an owner that contains it" {
+    let s = connected()
+    told(mut s, .Devices(.Search("nas")))
+    assert names(s) == ["nas", "jonas-laptop"]
+}
+
 test "filters and search work together" {
     let s = connected()
     told(mut s, .Devices(.Show(.Online)))
     assert names(s) == ["amsterdam-exit", "nas", "workbench"]
     told(mut s, .Devices(.Search("nas")))
     assert names(s) == ["nas"]
-    told(mut s, .Devices(.Show(.Exits)))
-    assert names(s).is_empty()
-    told(mut s, .Devices(.Search("")))
+    told(mut s, .Devices(.Show(.Tagged)))
+    told(mut s, .Devices(.Search("exit node")))
     assert names(s) == ["amsterdam-exit"]
+    told(mut s, .Devices(.Search("")))
+    assert names(s) == ["amsterdam-exit", "nas"]
     told(mut s, .Devices(.Show(.Mine)))
     assert names(s) == ["ipad", "workbench"]
 }
@@ -69,4 +76,30 @@ test "news keeps the chosen device until it leaves the network" {
     assert s.devices.chosen == .Some("n2")
     synced(mut s, tailscale.Status { backend: .Running, this: .Some(device("n1", "workbench", true)) })
     assert s.devices.chosen is .None
+}
+
+test "a device is reached by its name, or by its address when names are off" {
+    let s = connected()
+    let peer = tailscale.Peer { dns_name: "nas.example.com.", ..device("n2", "nas", true) }
+    prefer(mut s, tailscale.Prefs { magic_dns: true })
+    assert s.world.host_of(peer) == "nas.example.com"
+    prefer(mut s, tailscale.Prefs { magic_dns: false })
+    assert s.world.host_of(peer) == peer.ips[0]
+}
+
+test "a terminal is opened with the person’s own terminal as the second choice" {
+    let s = connected()
+    s.terminal = "foot"
+    told(mut s, .Ask(.OpenTerminal("nas.example.com")))
+    assert asked(s) == [grayscale.Job.OpenTerminal { host: "nas.example.com", own: "foot" }]
+}
+
+test "a kind of connection finds the devices that have it, from any screen" {
+    let status = network(.Running)
+    status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    told(mut s, .Ask(.Devices(.Find("through Tailscale"))))
+    assert s.screen is .Devices
+    assert names(s) == ["lantern"]
 }

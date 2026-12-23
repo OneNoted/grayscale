@@ -78,7 +78,7 @@ priv fn launch(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Proc
 }
 
 @derive(Copy, Eq, Show)
-pub enum Going { Absent, Failed, Done, Still }
+pub enum Going { Absent, Failed { code: i64 }, Done, Still }
 
 pub fn set_going(program: str, args: Vec<str>, patience_ns: u64) -> Going needs { std.sys.Process } {
     let command = std.sys.command(program)
@@ -93,7 +93,7 @@ pub fn set_going(program: str, args: Vec<str>, patience_ns: u64) -> Going needs 
             child.abort()
         }
     }
-    match exit { .Some(.Code(0)) => .Done, .Some(_) => .Failed, .None => .Still }
+    match exit { .Some(.Code(0)) => .Done, .Some(.Code(code)) => .Failed(code.to_i64()), .Some(_) => .Failed(-1), .None => .Still }
 }
 
 priv const OPENING_NS: u64 = 3_000_000_000
@@ -113,6 +113,31 @@ pub fn is_web(address: str) -> bool {
 pub fn open_page(url: str) -> Answer needs { std.sys.Process } {
     if !is_web(url) { return .Failed("Grayscale only opens web pages, so it didn’t open “${url}”.") }
     if opens(url) { .Done } else { .Failed("Grayscale couldn’t open a browser. Go to ${url} yourself.") }
+}
+
+priv const LAUNCHER: str = "xdg-terminal-exec"
+priv const LAUNCHING_NS: u64 = 1_500_000_000
+
+pub fn terminal_commands(own: str, host: str) -> Vec<Vec<str>> {
+    let remote: Vec<str> = ["ssh", "--", host.clone()]
+    let commands: Vec<Vec<str>> = [[LAUNCHER.clone()].to_vec()]
+    for word in remote { commands[0].push(word.clone()) }
+    let mine = [word.clone() for word in own.split(" ") if !word.is_empty()]
+    if mine.is_empty() { return move commands }
+    let name = std.path.file_name(mine[0]) ?? ""
+    mine.push(if name == "gnome-terminal" || name == "ptyxis" || name == "kgx" { "--" } else { "-e" })
+    for word in remote { mine.push(word.clone()) }
+    commands.push(move mine)
+    move commands
+}
+
+pub fn open_terminal(commands: Vec<Vec<str>>) -> Answer needs { std.sys.Process } {
+    for command in commands {
+        let going = set_going(command[0], command[1..command.len()].to_vec(), LAUNCHING_NS)
+        let missing = going is .Absent || (command[0] == LAUNCHER && going is .Failed(code) && code == 1)
+        if !missing { return .Done }
+    }
+    .Failed("Grayscale found no terminal to open. Copy the SSH command from the menu beside it and run it yourself.")
 }
 
 pub fn start_service() -> Answer needs { std.sys.Process } {

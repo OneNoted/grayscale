@@ -62,6 +62,7 @@ pub fn main() -> u8 {
         let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings), remembered_fold(settings), remembered_exits(settings))
         state.files.places = files.find_places(settings)
         state.serve.home = state.files.places.home.clone()
+        state.terminal = std.sys.Env.var("TERMINAL") ?? ""
         run(options, settings, font_folder(), move state)
     }
 }

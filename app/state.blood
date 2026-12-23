@@ -33,6 +33,7 @@ pub struct State {
     pub toast: Option<Toast> = .None
     pub jobs: Vec<Ticket> = []
     pub clipboard: Option<str> = .None
+    pub terminal: str = ""
     pub habits: Vec<Habit> = []
     meant: Option<Way> = .None
     pub proc: str = ""
@@ -98,7 +99,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.grant(move ask, mut cmds)
         }
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
-        .Devices(inner) => if devices.update(mut s.devices, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Devices(inner) => s.grant_all(devices.update(mut s.devices, move inner, s.world), mut cmds)
         .Exits(inner) => s.grant_all(exits.update(mut s.exits, move inner, s.world), mut cmds)
         .Files(inner) => s.grant_all(files.update(mut s.files, move inner, s.world), mut cmds)
         .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
@@ -236,7 +237,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
     match answer {
         .Pong { ms, words } => {
             s.world.delays.insert(pinged(job), .Took(ms))
-            s.world.ping = .Some(Pong { device: pinged(job), words: words.clone(), reached: true })
+            s.world.ping = .Some(Pong { device: pinged(job), words: words.clone(), reached: true, at: s.world.now })
         }
         .Desktop { scheme, calm } => {
             s.desktop = scheme
@@ -249,7 +250,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
         }
         .Failed(why) => if job is .Ping { .. } {
-            s.world.ping = .Some(Pong { device: pinged(job), words: why.clone(), reached: false })
+            s.world.ping = .Some(Pong { device: pinged(job), words: why.clone(), reached: false, at: s.world.now })
         } else { s.say(why, .Danger, .None, mut cmds) }
         .Done | .Changed(_) => {}
         .Exits(inner) => s.grant_all(exits.settle(mut s.exits, mut s.world, inner), mut cmds)
@@ -280,7 +281,7 @@ fn State.issue(mut s: State, move job: Job) {
 pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
     match move ask {
         .Go(screen) => s.visit(screen, mut cmds)
-        .Reveal(device) => { s.screen = .Devices; s.devices.reveal(device, s.world) }
+        .Reveal(device) => { s.visit(.Devices, mut cmds); s.devices.reveal(device, s.world) }
         .Connect(on) => if s.world.can_turn() {
             s.world.turn = .Turning { on, landed: .None }
             s.start_job(.Connect(on))
@@ -298,6 +299,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             cmds.after(std.time.millis(1600), .Uncopy(move text))
         }
         .OpenPage(url) => s.start_job(.OpenPage(move url))
+        .OpenTerminal(host) => s.start_job(.OpenTerminal { host: move host, own: s.terminal.clone() })
         .Ping { device, address } => { s.world.ping = .None; s.start_job(.Ping { device: move device, address: move address }) }
         .UseExit(choice) => {
             let before = s.world.picked()
@@ -311,10 +313,10 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
                 s.grant(.UseExit(choice.clone()), mut cmds)
             }
         }
-        .Roll(dy) => if s.screen is .Exits { cmds.send(.Exits(.Scroll(dy))) }
+        .Roll(dy) => if s.screen is .Exits { cmds.send(.Exits(.Scroll(dy))) } else if s.screen is .Devices { cmds.send(.Devices(.Scroll(dy))) }
         .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
-        .FindDevice => { s.screen = .Devices; cmds.focus(devices.field()) }
+        .FindDevice => s.grant(.Devices(.Seek), mut cmds)
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
             focus_when_shown(palette.field(), mut cmds)
@@ -361,6 +363,10 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.world.watch.findings.retain { other => other.id != finding.id }
             s.world.forget_surveys()
             s.start_job(.Accept { account: s.world.account(), finding: move finding })
+        }
+        .Devices(msg) => {
+            if !(s.screen is .Devices) { s.visit(.Devices, mut cmds) }
+            s.grant_all(devices.update(mut s.devices, move msg, s.world), mut cmds)
         }
     }
 }
@@ -420,6 +426,7 @@ priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
         s.start_job(.Exits(.Suggest))
         focus_when_shown(exits.field(), mut cmds)
     }
+    if screen is .Devices && !(s.world.journey().has_page()) { focus_when_shown(devices.field(), mut cmds) }
     if screen is .Settings && s.settings.update is .Unasked { settings.begin(mut s.settings, .Check); s.start_job(.Settings(.Check)) }
 }
 

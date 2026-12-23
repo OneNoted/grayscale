@@ -1,11 +1,9 @@
 namespace grayscale.devices
 
-pub const ROW: f32 = 56.0
-
 @derive(Copy, Eq, Show)
-pub enum Filter { All, Online, Mine, Tagged, Exits }
+pub enum Filter { All, Online, Mine, Tagged }
 
-pub const FILTERS: [Filter; 5] = [.All, .Online, .Mine, .Tagged, .Exits]
+pub const FILTERS: [Filter; 4] = [.All, .Online, .Mine, .Tagged]
 
 pub fn Filter.title(f: Filter) -> str {
     match f {
@@ -13,7 +11,6 @@ pub fn Filter.title(f: Filter) -> str {
         .Online => "Online"
         .Mine => "Mine"
         .Tagged => "Tagged"
-        .Exits => "Exit nodes"
     }
 }
 
@@ -24,31 +21,38 @@ pub const ORDERS: [Order; 4] = [.Name, .Recent, .Traffic, .Owner]
 
 pub fn Order.title(o: Order) -> str {
     match o {
-        .Name => "Name"
+        .Name => "By name"
         .Recent => "Last seen"
-        .Traffic => "Traffic"
-        .Owner => "Owner"
+        .Traffic => "Most traffic"
+        .Owner => "By owner"
     }
 }
 
 pub struct State {
     pub query: str = ""
+    pub searching: bool = false
     pub filter: Filter = .All
     pub order: Order = .Name
-    pub ordering: bool = false
     pub chosen: Option<str> = .None
+    pub last: str = ""
     pub rows: Vec<u64> = []
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
 }
 
+@derive(Eq)
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Search { query: str }
+    Find { query: str }
+    Seek
+    EndSearch
+    Enter
     Show { filter: Filter }
     Sort { order: Order }
-    ToggleOrders
     Choose { device: str }
     Close
     Step { by: i64 }
     Scroll { dy: f32 }
 }
+
+pub fn State.is_seeking(s: State) -> bool { s.searching || !s.query.is_empty() }

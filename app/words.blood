@@ -61,6 +61,13 @@ pub fn seen(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
     }
 }
 
+pub fn ago(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
+    match seconds_since(now, peer.last_seen) {
+        .Some(seconds) => if seconds < 60 { "Just now" } else { "${span(seconds)} ago" }
+        .None => "Offline"
+    }
+}
+
 pub enum Expiry { Never, Soon { words: str }, Later { words: str }, Past { words: str } }
 
 pub fn expiry(now: std.time.Timestamp, peer: tailscale.Peer) -> Expiry {
@@ -107,6 +114,15 @@ pub fn path_words(route: tailscale.Route) -> str {
         .Direct(_) => "Direct"
         .PeerRelay(_) => "Through a relay in your tailnet"
         .Derp(code) => if code.is_empty() { "Relayed" } else { "Relayed through ${place(code)}" }
+    }
+}
+
+pub fn link_words(route: tailscale.Route) -> str {
+    match route {
+        .Direct(_) => "direct"
+        .PeerRelay(_) => "through your own relay"
+        .Derp(_) => "through Tailscale"
+        .Idle => "quiet"
     }
 }
 

@@ -141,7 +141,7 @@ priv fn draw_entry(entry: tailscale.Served, w: grayscale.World, t: grayscale.The
     let key = "entry $address"
     let over = t.over(mut v, key)
     t.row(mut v, key, grayscale.Row {
-        icon: .Some(target_icon(entry.target)), name: named(entry.target), fact: shown(address), fact_type: .Code, fact_ink: .Secondary, acts: .Always, side: ACTS, moves: true
+        icon: .Some(target_icon(entry.target)), name: named(entry.target), fact: shown(address), fact_type: .Code, fact_ink: .Secondary, acts: .Always, room: ACTS, moves: true
     }, .Some(.Ask(if opens(entry) { .OpenPage(address.clone()) } else { .Copy(address.clone()) }))) { mut v =>
         if over {
             t.sign(mut v, "copy", if copied { .Check } else { .Copy }, if copied { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))

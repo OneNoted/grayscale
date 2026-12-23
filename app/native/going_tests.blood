@@ -22,7 +22,7 @@ test "a program started for the person outlives the time Grayscale waits for it,
 test "a program that ends at once says how it went" {
     provide { std.sys.Host } {
         assert grayscale.set_going("true", [], 2_000_000_000) is .Done
-        assert grayscale.set_going("false", [], 2_000_000_000) is .Failed
+        assert grayscale.set_going("false", [], 2_000_000_000) is .Failed(1)
         assert grayscale.set_going("no-such-program-here", [], 2_000_000_000) is .Absent
     }
 }
@@ -36,5 +36,25 @@ test "an address that is not a web page is never opened" {
     provide { std.sys.Host, NoPrograms } {
         let .Failed(why) = grayscale.open_page("file:///srv/notes.txt") else { assert false; return }
         assert why == "Grayscale only opens web pages, so it didn’t open “file:///srv/notes.txt”."
+    }
+}
+
+test "the person’s own terminal gets the command as it is, and the launcher goes first" {
+    let host = "odd name; reboot"
+    assert grayscale.terminal_commands("", host) == [["xdg-terminal-exec", "ssh", "--", host.clone()].to_vec()].to_vec()
+    assert grayscale.terminal_commands("/usr/bin/foot --maximized", "nas")[1] == ["/usr/bin/foot", "--maximized", "-e", "ssh", "--", "nas"].to_vec()
+    assert grayscale.terminal_commands("gnome-terminal", "nas")[1] == ["gnome-terminal", "--", "ssh", "--", "nas"].to_vec()
+}
+
+test "a terminal is tried until one starts, and a missing one says so" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let note = folder.join("note")?
+        let absent: Vec<str> = ["no-such-terminal-here", "-e", "ssh"]
+        let stand_in: Vec<str> = ["sh", "-c", "printf '%s\\n' \"$$@\" > \"$$0\"", note.clone(), "ssh", "--", "a b; c"]
+        assert grayscale.open_terminal([absent.clone(), stand_in]) is .Done
+        assert words_in(note).lines() == ["ssh", "--", "a b; c"]
+        assert grayscale.open_terminal([absent]) is .Failed(_)
     }
 }
