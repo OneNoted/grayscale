@@ -81,7 +81,7 @@ priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<
     }
     if shares.empty > 0 {
         v.row("dead", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
-            t.quiet_act(mut v, "empty", "${if count == 0 { "" } else { "and " }}${shares.empty} with nothing running", .Fact, .Ask(.Go(.Serve)))
+            t.quiet_act(mut v, "empty", "${if count == 0 { "" } else { "and " }}${shares.empty} with nothing running", .Fact, .Ask(.Serve(.ShowEmpty)))
         }
     }
 }
