@@ -10,8 +10,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Back => return s.back()
         .Pick(pick) => return s.with_picker { mut picker => picker.update(pick, pick_height(w)) }
         .Aim(aim) => s.aim(move aim, w)
-        .Save(name) => s.save(name)
-        .SaveAll => for file in s.waiting() { s.save(file.name) }
+        .Save(name) => s.save(name, s.size_of(name))
+        .SaveAll => for file in s.waiting() { s.save(file.name, file.size) }
         .AskDelete(name) => s.dialog = .Delete(move name)
         .Delete(name) => { s.dialog = .None; return [.Run(.Files(.Delete(move name)))] }
         .ChangeFolder => {
@@ -100,10 +100,13 @@ priv fn State.send(mut s: State, device: str, w: grayscale.World) -> Vec<graysca
     []
 }
 
-priv fn State.save(mut s: State, name: str) {
+priv fn State.size_of(s: State, name: str) -> u64 {
+    for file in s.waiting() { if file.name == name { return file.size } }
+    0
+}
+
+priv fn State.save(mut s: State, name: str, size: u64) {
     if s.saving(name) is .Some(_) { return }
-    let size: u64 = 0
-    for file in s.waiting() { if file.name == name { size = file.size } }
     s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves))
 }
 
@@ -126,7 +129,7 @@ priv fn State.stop(mut s: State, id: u64) {
 priv fn State.retry(mut s: State, id: u64) {
     let .Some(at) = s.transfers.find_index { x => x.load.id == id && x.is_over() } else { return }
     let .Some(old) = s.transfers.try_remove(at) else { return }
-    s.start(old.load.name, old.load.errand.clone(), old.size, old.peer)
+    if old.is_save() { s.save(old.load.name, old.size) } else { s.start(old.load.name, old.load.errand.clone(), old.size, old.peer) }
 }
 
 priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {
