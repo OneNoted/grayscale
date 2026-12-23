@@ -78,7 +78,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     let now = grayscale.exits.now(w)
     if now.choice { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${now.title}", also: "turn off exit node VPN disable", ask: .Leave(.Straight) }) }
     if w.suggestion() is .Some(best) && !(w.picked() is .Automatic) && grayscale.exits.chooses_by_itself(w.known.version) {
-        out.push(Entry { icon: .Exit, title: "Use the closest exit node", hint: w.long_name_of(best), also: "automatic VPN on", ask: .Leave(.Automatic) })
+        out.push(Entry { icon: .Exit, title: "Use Tailscale’s pick", hint: w.long_name_of(best), also: "automatic closest nearest exit node VPN on", ask: .Leave(.Automatic) })
     }
     if w.known.this is .Some(this) && !this.ips.is_empty() {
         out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
@@ -106,7 +106,12 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         if !w.can_leave_through(peer) || !peer.online || w.uses(peer) { continue }
         out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .Leave(.Device(peer.id.clone())) })
     }
-    for way in grayscale.exits.vpn_ways(w) { if !w.takes(way) { out.push(Entry { icon: .Globe, title: "Use ${w.way_title(way)}", hint: "Mullvad VPN", ask: .Leave(way.clone()) }) } }
+    for way in grayscale.exits.vpn_ways(w) {
+        if w.takes(way) { continue }
+        let city = if way is .Country(code) && w.best_server(code, "") is .Some(server) { grayscale.city_of(server) } else { "" }
+        let title = w.way_title(way)
+        out.push(Entry { icon: .Globe, title: "Use $title", hint: "Mullvad", also: grayscale.exits.plain("$title $city VPN"), ask: .Leave(way.clone()) })
+    }
     move out
 }
 pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("panel").child("top").child("search").child("field") }

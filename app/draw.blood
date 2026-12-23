@@ -106,7 +106,7 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
     t.dialog(mut v, "operator", 480.0, .None, .Ask(.Dismiss)) { mut v =>
         v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets.all(24.0) }) { mut v =>
             draw_heading("Tailscale refused that change", t, mut v)
-            t.prose(mut v, "words", "Nothing changed. Only the operator of this device can control Tailscale. Run this command once in a terminal to become the operator, then try again.", .Small, .Secondary)
+            t.prose(mut v, "words", "Nothing changed. Only the operator of this computer can control Tailscale. Run this command once in a terminal to become the operator, then try again.", .Small, .Secondary)
             v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", OPERATOR, s.world.copied) }
         }
     }
@@ -117,7 +117,7 @@ priv const ANYWHERE: [(str, str); 8] = [
     ("Fold or open the sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Shift W")
 ]
 
-priv const LISTS: [(str, str); 4] = [("Move through it", "Arrows"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Show hidden files to send", "Ctrl H")]
+priv const LISTS: [(str, str); 5] = [("Move through it", "Arrows"), ("Open a country", "Right"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Show hidden files to send", "Ctrl H")]
 
 priv const PICTURES: [(str, str); 2] = [("Next or previous", "Right or Left"), ("Zoom in or out", "+ or -")]
 
