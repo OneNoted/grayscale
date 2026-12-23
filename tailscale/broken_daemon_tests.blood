@@ -15,7 +15,7 @@ fn answer_once(den: Den, reply: str) needs { std.sys.Unix, std.sys.Net } {
     } catch { std.sys.IoError { .. } => den.ready.notify_all() }
 }
 
-fn status_from(reply: str) -> tailscale.ApiError needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+fn status_from(reply: str) -> tailscale.ApiError needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("grayscale")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let den = Den.at(folder.path())

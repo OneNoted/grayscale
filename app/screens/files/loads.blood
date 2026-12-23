@@ -40,7 +40,7 @@ pub fn is_still(account: str) -> bool needs { tailscale.Daemon } fails { tailsca
     account.is_empty() || (tailscale.current_account()? is .Some(now) && now.id == account)
 }
 
-pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     if halt.is_set() { return .Stopped }
     match load.errand {
         .Send { device, path } => try {

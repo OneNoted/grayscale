@@ -18,7 +18,7 @@ pub fn Halts.mind(mut h: Halts, peeks: std.sync.Channel<Peek>, command: folders.
     }
 }
 
-pub fn peek(mailbox: Mailbox, peeks: std.sync.Channel<Peek>) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, Wake } {
+pub fn peek(mailbox: Mailbox, peeks: std.sync.Channel<Peek>) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock, Wake } {
     loop {
         let peek = peeks.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let Peek { glance, halt } = move peek

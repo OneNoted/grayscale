@@ -15,7 +15,8 @@ pub struct RemoteShare { pub device: str, pub name: str }
 pub struct Elsewhere { pub shares: Vec<RemoteShare> = [], pub silent: Vec<str> = [] }
 
 priv const CONNECT_MS: u64 = 5_000
-priv const LISTING_MS: u64 = 10_000
+priv const QUIET_MS: u64 = 10_000
+priv const LISTING_MS: u64 = 30_000
 priv const DOWNLOAD_MS: u64 = 60_000
 priv const LISTING_LIMIT: u64 = 16_777_216
 priv const WANTED: str = "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/><getlastmodified/></prop></propfind>"
@@ -27,7 +28,7 @@ pub fn dav_address(at: str, path: Vec<str>) -> str { "dav://$at${remote_path(pat
 pub fn web_address(at: str, path: Vec<str>) -> str { "http://$at${remote_path(path)}" }
 
 pub fn shared_folders(at: str, status: Status, stop: std.sync.WaitFlag) -> Option<Elsewhere>
-    needs { std.sys.Net, std.sys.Poll } fails { ApiError, ShareError }
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError, ShareError }
 {
     if !status.may_open_folders { fail ShareError.NotAllowed }
     let .Some(devices) = list_folder(at, [status.tailnet.clone()], stop)? else { return .None }
@@ -48,15 +49,17 @@ pub fn shared_folders(at: str, status: Status, stop: std.sync.WaitFlag) -> Optio
 }
 
 pub fn list_folder(at: str, path: Vec<str>, stop: std.sync.WaitFlag) -> Option<Vec<RemoteItem>>
-    needs { std.sys.Net, std.sys.Poll } fails { ApiError }
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError }
 {
     let .Some(wire) = reach(at, stop)? else { return .None }
     defer wire.close()
-    wire.patience_ms = .Some(LISTING_MS)
+    wire.patience_ms = .Some(QUIET_MS)
+    wire.end_within(LISTING_MS)
     let .Some(head) = wire.ask("PROPFIND ${remote_path(path)} HTTP/1.0\r\nHost: $at\r\nDepth: 1\r\nContent-Type: application/xml\r\nContent-Length: ${WANTED.len()}\r\n\r\n$WANTED", stop)? else { return .None }
     if head.status != 207 { fail .Garbled("a folder on another device") }
     loop {
-        if wire.received.len() > LISTING_LIMIT { fail .Garbled("a folder with this many files") }
+        if std.num.max(wire.received.len(), head.length ?? 0) > LISTING_LIMIT { fail .Garbled("a folder with this many files") }
+        if head.length is .Some(length) && wire.received.len() >= length { break }
         match wire.receive(stop)? {
             .More => ()
             .Stopped => return .None
@@ -68,7 +71,7 @@ pub fn list_folder(at: str, path: Vec<str>, stop: std.sync.WaitFlag) -> Option<V
 }
 
 pub fn save_remote(at: str, path: Vec<str>, folder: str, stop: std.sync.WaitFlag, on_progress: |u64, u64|) -> Option<str>
-    needs { std.sys.Net, std.sys.Poll, std.sys.Fs } fails { ApiError, FileError }
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { ApiError, FileError }
 {
     let name = if path.is_empty() { "" } else { path[path.len() - 1].clone() }
     if !is_plain_name(name) { fail FileError { path: name.clone(), message: "This is not a safe file name" } }
@@ -93,24 +96,26 @@ pub fn save_remote(at: str, path: Vec<str>, folder: str, stop: std.sync.WaitFlag
             wire.received.clear()
             on_progress(saved, size)
         }
+        if saved == size { break }
         match wire.receive(stop)? {
             .More => ()
             .Stopped => return .None
             .End => break
         }
     }
-    if saved != size { fail .Garbled("a file that ended early") }
+    if saved < size { fail .Garbled("a file that ended early") }
     complete = true
     .Some(saved_as.clone())
 }
 
-pub fn read_remote(at: str, path: Vec<str>, from: u64, length: u64, stop: std.sync.WaitFlag) -> Option<Piece>
-    needs { std.sys.Net, std.sys.Poll } fails { ApiError }
+pub fn read_remote(at: str, path: Vec<str>, from: u64, length: u64, within_ms: Option<u64>, stop: std.sync.WaitFlag) -> Option<Piece>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError }
 {
     if length == 0 { return .Some(Piece { bytes: [], whole: 0 }) }
     let .Some(wire) = reach(at, stop)? else { return .None }
     defer wire.close()
-    wire.patience_ms = .Some(LISTING_MS)
+    wire.patience_ms = .Some(QUIET_MS)
+    if within_ms is .Some(total) { wire.end_within(total) }
     let .Some(head) = wire.ask("GET ${remote_path(path)} HTTP/1.0\r\nHost: $at\r\nRange: bytes=$from-${from + length - 1}\r\n\r\n", stop)? else { return .None }
     let .Some(coming) = head.length else { fail .Garbled("a file without a size") }
     let whole = match head.status {
@@ -173,7 +178,7 @@ priv fn socket_address(at: str) -> std.sys.SocketAddr fails { ApiError } {
     fail .Garbled("the address of the shared folders")
 }
 
-priv fn Wire.ask(mut w: Wire, request: str, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+priv fn Wire.ask(mut w: Wire, request: str, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
     if w.send(std.bytes.Bytes.from_vec(std.bytes.of_str(request)), stop)? is .Stopped { return .None }
     w.receive_head(stop)?
 }

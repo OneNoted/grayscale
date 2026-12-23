@@ -6,7 +6,7 @@ Package {
         Dep { name: "fuzzy" }
         Dep { name: "preview" }
         Dep { name: "syntax" }
-        Dep { name: "tailscale", caps: [.Net] }
+        Dep { name: "tailscale", caps: [.Net, .Clock] }
         Dep { name: "toml" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

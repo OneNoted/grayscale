@@ -4,7 +4,7 @@ fn Den.host_folders(den: Den, port: std.sync.Atomic<u64>) needs { std.sys.Unix, 
     faked.run_with_folders(den.socket, .Home, 20, den.ready, den.stop, port) ?? ()
 }
 
-fn look_on(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } {
+fn look_on(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     while !s.folders.commands.is_empty() {
         for command in std.mem.replace(mut s.folders.commands, []) {
             let .Start(glance) = command else { continue }
@@ -21,7 +21,7 @@ fn look_on(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Net, std.sy
     }
 }
 
-fn step_into(mut s: grayscale.State, name: str) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } {
+fn step_into(mut s: grayscale.State, name: str) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let .Some(room) = s.folders.room() else { assert false; return }
     told(mut s, .Folders(.Press(room.path_to(name))))
     look_on(mut s)

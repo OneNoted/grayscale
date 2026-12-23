@@ -31,7 +31,7 @@ pub enum Sight {
     Stopped
 }
 
-pub fn Glance.perform(g: Glance, stop: std.sync.WaitFlag) -> Sight needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } {
+pub fn Glance.perform(g: Glance, stop: std.sync.WaitFlag) -> Sight needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     if stop.is_set() { return .Stopped }
     try {
         match g.errand {
@@ -79,7 +79,7 @@ priv fn drawn(bytes: [u8], size: preview.Size, turn: u64) -> Sight {
 }
 
 priv fn Glance.draw_tile(g: Glance, source: Source, bytes: u64, side: u64, sharp: bool, stop: std.sync.WaitFlag) -> Sight
-    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError }
+    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { tailscale.ApiError }
 {
     let size = preview.Size.Cover(side)
     let .Some(start) = g.take(source, 0, std.num.min(bytes, START), stop)? else { return .Stopped }
@@ -100,17 +100,17 @@ priv fn Glance.draw_tile(g: Glance, source: Source, bytes: u64, side: u64, sharp
 }
 
 priv fn Glance.take(g: Glance, source: Source, from: u64, length: u64, stop: std.sync.WaitFlag) -> Option<Vec<u8>>
-    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError }
+    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { tailscale.ApiError }
 {
     let .Some(piece) = g.piece(source, from, length, stop)? else { return .None }
     .Some(piece.bytes)
 }
 
 priv fn Glance.piece(g: Glance, source: Source, from: u64, length: u64, stop: std.sync.WaitFlag) -> Option<tailscale.Piece>
-    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError }
+    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { tailscale.ApiError }
 {
     match source {
-        .Shared(path) => tailscale.read_remote(g.at, path, from, length, stop)?
+        .Shared(path) => tailscale.read_remote(g.at, path, from, length, .None, stop)?
         .Waiting(name) => {
             if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }
             let .Some(bytes) = tailscale.read_waiting(name, from + length, stop)? else { return .None }

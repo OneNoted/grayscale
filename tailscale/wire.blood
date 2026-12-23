@@ -8,6 +8,7 @@ linear struct Wire {
     poller: std.sys.Poller
     received: std.bytes.Bytes
     patience_ms: Option<u64>
+    ends_at: Option<u64> = .None
 }
 
 @derive(Copy, Eq)
@@ -43,23 +44,26 @@ fn Wire.send(mut w: Wire, bytes: std.bytes.Bytes, stop: std.sync.WaitFlag) -> En
     .Finished
 }
 
-fn Wire.receive(mut w: Wire, stop: std.sync.WaitFlag) -> Received needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+fn Wire.end_within(mut w: Wire, total_ms: u64) needs { std.sys.Clock } { w.ends_at = .Some(std.sys.Clock.now() + total_ms * 1_000_000) }
+
+fn Wire.receive(mut w: Wire, stop: std.sync.WaitFlag) -> Received needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
     loop {
         if stop.is_set() { return .Stopped }
+        if w.ends_at is .Some(end) && std.sys.Clock.now() >= end { fail .TimedOut }
         let got: Option<u64> = try { .Some(std.sys.Net.recv_upto(w.fd, mut w.received, 65_536)?) } catch { e => { let _ = waiting(e)?; .None } }
         if got is .Some(count) { return if count == 0 { .End } else { .More } }
         if !w.settle(.Readable, stop)? { return .Stopped }
     }
 }
 
-fn Wire.receive_head(mut w: Wire, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
+fn Wire.receive_head(mut w: Wire, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
     loop {
         if parse_head(w.received.view_of())? is .Some(head) {
             if head.status >= 200 && head.status < 300 {
                 w.received.consume(head.start)
                 return .Some(move head)
             }
-            while w.received.len() < head.start + HEAD_LIMIT {
+            while w.received.len() < head.start + std.num.min(head.length ?? HEAD_LIMIT, HEAD_LIMIT) {
                 match w.receive(stop)? {
                     .More => ()
                     .Stopped => return .None

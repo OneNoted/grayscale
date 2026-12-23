@@ -47,10 +47,10 @@ test "folders on other devices are found, opened and saved without overwriting" 
                 let .Some(empty) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], den.folder, go) { _, _ => () }? else { assert false; return }
                 assert std.sys.Fs.read(empty)?.is_empty()
                 let notes = ["Harbour Finch", "attic-nas", "photos", "läsmig.txt"].to_vec()
-                assert tailscale.read_remote(at, notes, 0, 5, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("abcde"), whole: 12 })
-                assert tailscale.read_remote(at, notes, 10, 500, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("kl"), whole: 12 })
-                assert tailscale.read_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], 0, 500, go)? == .Some(tailscale.Piece { bytes: [], whole: 0 })
-                let beyond = try tailscale.read_remote(at, notes, 12, 500, go)
+                assert tailscale.read_remote(at, notes, 0, 5, .None, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("abcde"), whole: 12 })
+                assert tailscale.read_remote(at, notes, 10, 500, .None, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("kl"), whole: 12 })
+                assert tailscale.read_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], 0, 500, .None, go)? == .Some(tailscale.Piece { bytes: [], whole: 0 })
+                let beyond = try tailscale.read_remote(at, notes, 12, 500, .None, go)
                 assert beyond is .Err(.Refused { status: 416, .. })
                 let missing = try tailscale.list_folder(at, ["Harbour Finch", "attic-nas", "music"], go)
                 assert missing is .Err(.Refused { status: 404, .. })
@@ -65,13 +65,22 @@ test "folders on other devices are found, opened and saved without overwriting" 
     }
 }
 
-fn answer_folders_once(listener: std.os.Fd, reply: [u8]) -> bool needs { std.sys.Net } {
+@derive(Copy, Eq)
+enum Manner { Closing, Holding, Dripping }
+
+fn answer_folders_once(listener: std.os.Fd, reply: [u8], manner: Manner, done: std.sync.WaitFlag) -> bool needs { std.sys.Net } {
     try {
         let client = std.sys.Net.accept(listener)?
         defer std.sys.Net.close_quiet(move client)
         let asked = std.bytes.Bytes.new()
         while asked.view_of().find(0, asked.len(), b"\r\n\r\n") == asked.len() { if std.sys.Net.recv_upto(client, mut asked, 4096)? == 0 { return false } }
-        std.sys.Net.send(client, reply)?
+        let sent: u64 = 0
+        while manner is .Dripping && sent < reply.len() && !done.wait_timeout(30_000_000) {
+            std.sys.Net.send(client, reply[sent..sent + 1])?
+            sent += 1
+        }
+        if manner != .Dripping { std.sys.Net.send(client, reply)? }
+        if manner is .Holding { let _ = done.wait_timeout(5_000_000_000) }
         true
     } catch { std.sys.IoError { .. } => false }
 }
@@ -79,21 +88,27 @@ fn answer_folders_once(listener: std.os.Fd, reply: [u8]) -> bool needs { std.sys
 @derive(Copy)
 enum Asking { Listing, Saving, Reading }
 
-fn reply_to(asking: Asking, reply: str, folder: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+fn reply_to(asking: Asking, reply: str, folder: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    reply_by(asking, reply, folder, .Closing)?
+}
+
+fn reply_by(asking: Asking, reply: str, folder: str, manner: Manner) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move listener)
     let at = "127.0.0.1:${std.sys.Net.local_port(listener)?}"
     let bytes = std.bytes.of_str(reply)
     let never = std.sync.WaitFlag.new()
     defer never.close()
+    let done = std.sync.WaitFlag.new()
+    defer done.close()
     let words = ""
     scope {
-        let server = fork { answer_folders_once(listener, bytes) }
+        let server = fork { answer_folders_once(listener, bytes, manner, done) }
         words = try {
             match asking {
                 .Listing => std.text.join(sketch(tailscale.list_folder(at, ["net", "nas"], never)? ?? []), ", ")
                 .Reading => {
-                    let piece = tailscale.read_remote(at, ["net", "nas", "a.txt"], 10, 20, never)? ?? tailscale.Piece { bytes: [], whole: 0 }
+                    let piece = tailscale.read_remote(at, ["net", "nas", "a.txt"], 10, 20, .None, never)? ?? tailscale.Piece { bytes: [], whole: 0 }
                     "${std.text.from_utf8_lossy(piece.bytes)} of ${piece.whole}"
                 }
                 .Saving => { let _ = tailscale.save_remote(at, ["net", "nas", "films", "a.mp4"], folder, never) { _, _ => () }?; "saved" }
@@ -106,6 +121,7 @@ fn reply_to(asking: Asking, reply: str, folder: str) -> str needs { std.sys.Fs, 
             tailscale.ApiError.Conflict | tailscale.ApiError.Forbidden(_) => "other"
             tailscale.FileError { message, .. } => message
         }
+        done.notify_all()
         let _ = std.tasks.Task.join_ok(move server)
     }
     move words
@@ -135,7 +151,7 @@ test "an answer from the folder server is refused rather than followed or guesse
     }
 }
 
-fn part(reply: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } { reply_to(.Reading, reply, "")? }
+fn part(reply: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } { reply_to(.Reading, reply, "")? }
 
 test "a part of a file must be the part that was asked for" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
@@ -208,5 +224,53 @@ test "nobody at the address, or no address at all, is an answer too" {
             assert outcome is .Err(.Garbled(_))
         }
         assert tailscale.dav_address(tailscale.TAILDRIVE, ["Harbour Finch", "attic-nas", "2025 & before"]) == "dav://100.100.100.100:8080/Harbour%20Finch/attic-nas/2025%20%26%20before"
+    }
+}
+
+layer Hurried: std.sys.Clock needs { std.sys.Clock } {
+    fn now() -> u64 { std.sys.Clock.now() * 50 }
+    ..
+}
+
+test "a complete answer ends at its length, even when the connection stays open" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let start = std.sys.Clock.now()
+        assert reply_by(.Listing, listing(["/net/nas/", "/net/nas/a.txt"]), "", .Holding)? == "a.txt 0"
+        assert reply_by(.Reading, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-12/13\r\nContent-Length: 3\r\n\r\nabc", "", .Holding)? == "abc of 13"
+        assert reply_by(.Saving, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfilm", folder.path(), .Holding)? == "saved"
+        assert std.sys.Fs.read_text(folder.join("a.mp4")?)? == "film"
+        for asking in [Asking.Listing, .Reading, .Saving] {
+            assert reply_by(asking, "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found", folder.path(), .Holding)? == "refused: 404"
+        }
+        assert std.sys.Clock.now() - start < 3_000_000_000
+    }
+}
+
+test "a listing that drips in one byte at a time is given up" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let start = std.sys.Clock.now()
+        provide { Hurried } { assert reply_by(.Listing, listing(["/net/nas/", "/net/nas/a.txt"]), "", .Dripping)? == "timed out" }
+        assert std.sys.Clock.now() - start < 3_000_000_000
+    }
+}
+
+test "a part of a file has a total time only when one is given" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let at = "127.0.0.1:${std.sys.Net.local_port(listener)?}"
+        let done = std.sync.WaitFlag.new()
+        defer done.close()
+        let never = std.sync.WaitFlag.new()
+        defer never.close()
+        scope {
+            let server = fork { answer_folders_once(listener, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfilm", .Dripping, done) }
+            let outcome = try tailscale.read_remote(at, ["net", "nas", "a.mp4"], 0, 4, .Some(300), never)
+            assert outcome is .Err(.TimedOut)
+            done.notify_all()
+            let _ = std.tasks.Task.join_ok(move server)
+        }
     }
 }
