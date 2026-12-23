@@ -20,7 +20,7 @@ Name test files when you run `blood test` by hand, such as `blood test tailscale
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
 - `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. The ones in `app/native` need real sockets and the real text engine, so `test:window` runs them natively.
 
-The interface never waits for the daemon. A worker owns the connection, posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
+The interface never waits for the daemon. One worker runs the jobs that change the connection, in order. Three assistants run everything else, such as reading a folder or checking the network, so the switch never waits for them. Three carriers move files, and each transfer has its own stop flag. Each worker posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
 
 The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
 
@@ -33,13 +33,17 @@ dist/faked --socket /tmp/grayscale.sock --scene home
 curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/status
 ```
 
-The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped` and `unhealthy`. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `tailscale.Netcheck.Command("dist/faked")` works without the real command.
+The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped` and `unhealthy`. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command.
 
 A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_support_tests.blood`.
 
 ## Screens
 
-Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for the worker.
+Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for a worker. A screen with its own jobs keeps them in its folder as `Job`, `Answer` and `perform`, and the app wraps them in one variant each.
+
+`--screen` also opens what a screen can show, such as `files/send`, `files/folder`, `serve/add` or `devices/attic-nas`.
+
+Blood’s UI library ignores files dropped on the window on Linux, so files are chosen in the app’s own picker.
 
 ## Pinned dependencies
 
