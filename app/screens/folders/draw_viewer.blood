@@ -19,7 +19,7 @@ priv fn tile_spot(s: State, subject: Subject, w: grayscale.World, page: f32) -> 
 pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
     let .Some(viewer) = s.viewer else { return }
     let subject = viewer.subject()
-    let open = v.spring("open", if w.is_folded() { 0.0 } else { 1.0 }, ui.motion.SETTLE)
+    let open = w.eased(mut v, "open", if w.is_folded() { 0.0 } else { 1.0 })
     let page = w.window.w - grayscale.RAIL - (grayscale.SIDEBAR - grayscale.RAIL) * open
     if !viewer.closing {
         v.key(.Escape, ui.Mods {}, .Eye(.Close))
@@ -229,7 +229,7 @@ priv fn draw_words(viewer: Viewer, subject: Subject, w: grayscale.World, t: gray
                 }
             }
         }
-        v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, LINE * (viewer.strips.len() + 1).to_f32(), ui.engine.points(viewer.list.offset())) }
+        v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, LINE * (viewer.strips.len() + 1).to_f32(), ui.engine.points(viewer.list.offset())) { dy => .Eye(.Scroll(dy)) } }
     }
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Eye(.Scroll(dy))), _ => .Pass } }
 }

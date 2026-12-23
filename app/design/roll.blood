@@ -36,8 +36,7 @@ pub fn Roll.to(mut r: Roll, at: u64) {
     else if top + height > offset + r.list.view { let _ = r.list.scroll_to(top + height - r.list.view) }
 }
 
-@inline
-pub fn Theme.roll<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, r: Roll, height: f32, scrolled: |f32| -> Msg, body: |mut ui.View<Msg>, u64| -> ()) {
+pub fn Theme.roll<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Roll, height: f32, scrolled: |f32| -> Msg, body: |mut ui.View<Msg>, u64| -> ()) {
     let shown = r.list.shown()
     v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>
         v.list("list", ui.Box { h: .Fixed(height) }, shown) { mut v =>
@@ -45,19 +44,7 @@ pub fn Theme.roll<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, r: Roll, height:
                 v.col_at("row", row, ui.Box { h: .Fixed(r.row), pad: ui.Insets { left: 4.0, right: 10.0, top: 1.0, bottom: 1.0 } }) { mut v => body(mut v, row) }
             }
         }
-        t.roll_bar(mut v, r, height)
+        t.scrollbar(mut v, height, r.row * r.len().to_f32(), ui.engine.points(r.list.offset())) { dy => scrolled(dy) }
     }
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(scrolled(dy)), _ => .Pass } }
-}
-
-priv fn Theme.roll_bar<Msg>(t: Theme, mut v: ui.View<Msg>, r: Roll, height: f32) {
-    let total = r.row * r.len().to_f32()
-    if total <= height { return }
-    let thumb = std.f32.max(height * height / total, 32.0)
-    let top = (height - thumb) * ui.engine.points(r.list.offset()) / (total - height)
-    let style = v.style(ui.Style { bg: .Some(t.c.edge.with_alpha(0.3)), corners: .Capsule })
-    v.row("bar", ui.Box { justify: .End, pad: ui.Insets { top } }) { mut v =>
-        v.rect("thumb", ui.Box { w: .Fixed(4.0), h: .Fixed(thumb), style })
-        v.decorative()
-    }
 }

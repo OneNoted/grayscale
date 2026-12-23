@@ -141,7 +141,7 @@ priv fn draw_keys(title: str, keys: [(str, str)], t: Theme, mut v: ui.View<Msg>)
 
 priv fn draw_toast(toast: Toast, w: World, t: Theme, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { blocks_input: false, fade_enter: true, fade_exit: true, enter_dy: 12.0, transition: .Curve(ENTER), pad: ui.Insets { left: 16.0, right: 10.0, top: 8.0, bottom: 8.0 }, ..t.raised_style() })
-    let beside = v.spring("toast-beside", w.window.w - w.page_width(), ui.motion.SETTLE)
+    let beside = w.eased(mut v, "toast-beside", w.window.w - w.page_width())
     v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: beside + 24.0, right: 24.0, bottom: 24.0 } }) { mut v =>
         v.row_ix(toast.id, ui.Box { w: .Hug, max_w: 560.0, min_h: 46.0, gap: 10.0, align: .Center, style }) { mut v =>
             t.icon(mut v, "icon", if toast.ink is .Danger { .Failed } else if toast.ink is .Accent { .Info } else { .Check }, 20.0, t.ink(toast.ink))

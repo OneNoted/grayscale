@@ -113,6 +113,7 @@ pub struct Theme {
     pub held: ui.Id = ui.Id.none()
     pub open: ui.Id = ui.Id.none()
     pub column: f32 = COLUMN
+    pub grip: f32 = 0.0
     pub rolls: bool = false
     turns: u64 = 0
     worn: Vec<Palette> = []

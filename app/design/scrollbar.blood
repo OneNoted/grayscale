@@ -1,12 +1,42 @@
 namespace grayscale
 
-pub fn Theme.scrollbar<Msg>(t: Theme, mut v: ui.View<Msg>, height: f32, total: f32, offset: f32) {
-    if total <= height { return }
-    let thumb = std.f32.max(height * height / total, 32.0)
-    let top = (height - thumb) * offset / (total - height)
-    let style = v.style(ui.Style { bg: .Some(t.c.edge.with_alpha(0.3)), corners: .Capsule })
-    v.row("bar", ui.Box { justify: .End, pad: ui.Insets { top, right: 0.0 } }) { mut v =>
-        v.rect("thumb", ui.Box { w: .Fixed(4.0), h: .Fixed(thumb), style })
-        v.decorative()
+priv const REST: f32 = 4.0
+priv const HELD: f32 = 8.0
+priv const LANE: f32 = 14.0
+priv const LEAST_THUMB: f32 = 36.0
+
+@derive(Copy)
+struct Track { height: f32, total: f32, offset: f32 }
+
+fn Track.thumb(k: Track) -> f32 { std.f32.max(k.height * k.height / k.total, LEAST_THUMB) }
+
+fn Track.top(k: Track) -> f32 { (k.height - k.thumb()) * ui.clamp01(k.offset / (k.total - k.height)) }
+
+fn Track.gripped(k: Track, y: f32) -> f32 { if y >= k.top() && y <= k.top() + k.thumb() { y - k.top() } else { k.thumb() * 0.5 } }
+
+fn Track.dragged(k: Track, y: f32, grip: f32) -> f32 { ui.clamp01((y - grip) / (k.height - k.thumb())) * (k.total - k.height) - k.offset }
+
+@inline
+pub fn Theme.scrollbar<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, height: f32, total: f32, offset: f32, scrolled: |f32| -> Msg) {
+    if total <= height + 0.5 { return }
+    let k = Track { height, total, offset }
+    v.row("bar", ui.Box { justify: .End }) { mut v =>
+        let lane = v.scope_id().child("lane")
+        v.stack("lane", ui.Box { w: .Fixed(LANE), h: .Fixed(height) }) { mut v =>
+            v.on_drag { e =>
+                let at = e.y - e.rect.y
+                match e.kind {
+                    .Start => .Some(Msg.asking(.Grip(k.gripped(at))))
+                    .Move | .End => .Some(scrolled(k.dragged(at, t.grip)))
+                    .Cancel => .None
+                }
+            }
+            let near = v.spring("near", if v.hover_within(lane) { 1.0 } else { 0.0 }, POINT)
+            let wide = REST + (HELD - REST) * near
+            v.row("place", ui.Box { justify: .End, pad: ui.Insets { top: k.top(), right: 2.0 } }) { mut v =>
+                v.rect("thumb", ui.Box { w: .Fixed(wide), h: .Fixed(k.thumb()), style: v.style(ui.Style { bg: .Some(t.c.edge.with_alpha(0.3 + 0.35 * near)), corners: .Capsule }) })
+                v.decorative()
+            }
+        }
     }
 }

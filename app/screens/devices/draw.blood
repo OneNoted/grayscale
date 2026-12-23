@@ -82,7 +82,7 @@ priv fn draw_rows(s: State, w: grayscale.World, t: grayscale.Theme, p: Plan, hei
                 for row in at.first..at.end { draw_device(s, devices[s.rows[row]], w, t, p.list, mut v) }
             }
         }
-        if alone || over { v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, grayscale.ROW * s.rows.len().to_f32(), ui.engine.points(s.list.offset())) } }
+        if alone || over { v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, grayscale.ROW * s.rows.len().to_f32(), ui.engine.points(s.list.offset())) { dy => .Scroll(dy) } } }
     }
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
 }

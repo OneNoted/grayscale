@@ -28,7 +28,7 @@ pub enum Journey {
 }
 
 @derive(Copy, Eq)
-pub struct Viewport { pub w: f32, pub h: f32, pub scale: f32 = 1.0, pub folded: bool = false, pub viewing: bool = false }
+pub struct Viewport { pub w: f32, pub h: f32, pub scale: f32 = 1.0, pub folded: bool = false, pub viewing: bool = false, pub resized: bool = false }
 
 pub struct World {
     pub link: Link = .Looking
@@ -178,6 +178,13 @@ pub fn World.owner_name(w: World, peer: tailscale.Peer) -> str {
 pub const BANNER: f32 = 44.0
 pub const SIDEBAR: f32 = 232.0
 pub const RAIL: f32 = 64.0
+
+pub const AT_ONCE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.001, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.001, bounce: 0.0 } }
+
+pub fn World.eased<Msg>(w: World, mut v: ui.View<Msg>, key: str, to: f32) -> f32 {
+    let at = v.spring(key, to, if w.window.resized { AT_ONCE } else { ui.motion.SETTLE })
+    if w.window.resized { to } else { at }
+}
 
 pub fn World.is_narrow(w: World) -> bool { w.window.w < 940.0 }
 

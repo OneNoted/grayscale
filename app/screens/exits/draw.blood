@@ -26,7 +26,7 @@ pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View
             v.col("place", ui.Box { align: .Center }) { mut v =>
                 v.list("list", ui.Box { w: .Fixed(wide), h: .Fixed(height) }, at) { mut v => for row in at.first..at.end { draw_slot(s, s.rows[row], row, w, t, mut v) } }
             }
-            v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, height_of(s.rows), ui.engine.points(s.list.offset())) }
+            v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, height_of(s.rows), ui.engine.points(s.list.offset())) { dy => .Scroll(dy) } }
         }
     }
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }

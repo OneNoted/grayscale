@@ -109,7 +109,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Arrived(event) => s.receive(move event, mut cmds)
         .Ask(ask) => {
-            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .FocusSoon(_) | .Hold(_) | .Release | .Unfold { .. } | .Shut | .Roll(_)) { s.overlay = .None }
+            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .FocusSoon(_) | .Hold(_) | .Release | .Unfold { .. } | .Shut | .Roll(_) | .Grip(_)) { s.overlay = .None }
             s.grant(move ask, mut cmds)
         }
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -125,7 +125,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
         .Resized(info) => {
-            s.world.window = Viewport { w: info.w, h: info.h, scale: info.scale, ..s.world.window }
+            let resized = s.world.window.resized || info.w != s.world.window.w || info.h != s.world.window.h
+            s.world.window = Viewport { w: info.w, h: info.h, scale: info.scale, resized, ..s.world.window }
             s.arrange()
             s.bell.front = info.focused
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
@@ -238,6 +239,7 @@ priv fn State.make_room(mut s: State) {
     if !shown { s.folders.rest() }
     if s.folders.is_viewing() == s.world.window.viewing { return }
     s.world.window.viewing = s.folders.is_viewing()
+    s.world.window.resized = false
     s.arrange()
 }
 
@@ -409,6 +411,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Focus(id) => cmds.focus(id)
         .FocusSoon(id) => focus_when_shown(id, mut cmds)
         .Hold(id) => { s.holds += 1; s.theme.held = id }
+        .Grip(at) => s.theme.grip = at
         .Release => cmds.after(std.time.millis(30), .Lapse(s.holds))
         .Unfold { menu, first, back } => {
             s.theme.open = menu
@@ -423,6 +426,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         }
         .Fold => if !s.world.is_narrow() {
             s.world.window.folded = !s.world.window.folded
+            s.world.window.resized = false
             s.theme.open = ui.Id.none()
             s.arrange()
             s.issue(.RememberFold(s.world.window.folded))

@@ -77,7 +77,7 @@ priv fn draw_rows(room: Room, s: State, f: grayscale.files.State, t: grayscale.T
                 }
             }
         }
-        v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, room.top_of(room.rows.len()), ui.engine.points(room.list.offset())) }
+        v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, room.top_of(room.rows.len()), ui.engine.points(room.list.offset())) { dy => .Scroll(dy) } }
     }
 }
 

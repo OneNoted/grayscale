@@ -552,3 +552,50 @@ test "Ctrl Shift W quits for good, also from the palette, and Ctrl W alone does 
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.leaving
 }
+
+fn slide(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, from: f32, to: f32) -> f32 {
+    feed(mut w, mut s, .Move { x: 1092.0, y: from })
+    feed(mut w, mut s, .Down { x: 1092.0, y: from })
+    feed(mut w, mut s, .Move { x: 1092.0, y: to })
+    feed(mut w, mut s, .Up { x: 1092.0, y: to })
+    ui.engine.points(s.devices.list.offset())
+}
+
+test "the scrollbar can be dragged, and pressing beside its handle jumps there" {
+    let s = crowd()
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let height = grayscale.devices.list_height(s.world)
+    let top = s.world.window.h - height
+    let most = grayscale.ROW * 400.0 - height
+    let half = (height - 36.0) * 0.5
+    let reached = slide(mut w, mut s, top + 6.0, top + 6.0 + half)
+    assert std.f32.abs(reached - most * 0.5) < 2.0
+    assert std.f32.abs(slide(mut w, mut s, top + 18.0 + half, top + height + 50.0) - most) < 1.0
+    assert std.f32.abs(slide(mut w, mut s, top + 18.0 + half, top + 18.0 + half) - most * 0.5) < 2.0
+    assert slide(mut w, mut s, top + 18.0 + half, 0.0) == 0.0
+}
+
+fn page_x(w: ui.Scene<grayscale.Msg>) -> f32 { (w.rect_of(grayscale.page_id()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x }
+
+test "the sidebar glides when it is folded by hand, and is right at once when the window is resized" {
+    let s = connected()
+    let w = opened(mut s)
+    assert page_x(w) == grayscale.SIDEBAR
+    press(mut w, mut s, .Char { ch: 'b' }, ui.Mods { cmd: true })
+    feed(mut w, mut s, .Tick { now_ns: w.now_ns + 16_000_000 })
+    assert page_x(w) > grayscale.RAIL && page_x(w) < grayscale.SIDEBAR
+    for _ in 0..4 { wait(mut w, mut s) }
+    assert page_x(w) == grayscale.RAIL
+    press(mut w, mut s, .Char { ch: 'b' }, ui.Mods { cmd: true })
+    for _ in 0..4 { wait(mut w, mut s) }
+    assert page_x(w) == grayscale.SIDEBAR
+    let widths: Vec<f32> = [800.0, 1100.0, 900.0]
+    for wide in widths {
+        feed(mut w, mut s, .Resize { width: wide, height: 720.0 })
+        told(mut s, .Resized(ui.WindowInfo { w: wide, h: 720.0, ..ui.WindowInfo {} }))
+        w.invalidate()
+        let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+        assert page_x(w) == (if wide < 940.0 { grayscale.RAIL } else { grayscale.SIDEBAR })
+    }
+}

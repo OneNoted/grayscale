@@ -62,5 +62,5 @@ priv fn draw_folding(s: State, f: Folding, w: grayscale.World, t: grayscale.Them
             }
         }
     }
-    v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, total, offset) }
+    v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, total, offset) { dy => .Scroll(dy) } }
 }
