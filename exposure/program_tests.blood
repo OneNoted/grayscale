@@ -211,3 +211,28 @@ test "a second look needs nobody’s open files until a new port appears or an o
         assert seen_again(p, grown)?.ports[1].worker.mark == "50 99000"
     }
 }
+
+layer Early(move ends: str): std.sys.Fs needs { std.sys.Fs } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        if path == "$ends/stat" { std.sys.Fs.remove_tree(ends) ?? () }
+        std.sys.Fs.read(path)?
+    }
+    ..
+}
+
+test "a program that ends before its start is read is not described by halves either" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        p.boots(BOOT, "/home/mira")?
+        p.table("tcp", ["0100007F:0BB8 00000000:0000 0A 1000 1", "0100007F:0BB9 00000000:0000 0A 1000 2"])?
+        p.runs(50, "node server.js", "/usr/bin/node", ["1"])?
+        p.detail(50, "node", "/home/mira/code/atlas", 12_000, "/")?
+        p.runs(51, "vite", "/usr/bin/vite", ["2"])?
+        let ends = "${p.root}/50"
+        provide { Early(ends.clone()) } {
+            assert [told(port) for port in p.scan()?.ports] == ["3000 ? 127.0.0.1 |  | - | Nobody", "3001 vite 127.0.0.1 |  | - | Nobody"]
+        }
+    }
+}
