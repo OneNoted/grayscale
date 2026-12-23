@@ -421,6 +421,8 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Leave(way) => {
             let settled = s.world.takes(way) && (way is .Straight | .Automatic || (s.world.picked_node() is .Some(node) && node.online))
             if !settled && s.world.choice_for(way) is .Some(choice) {
+                let asleep = s.world.asleep(choice)
+                if !asleep.is_empty() { s.say("$asleep is offline, so nothing changed.", .Accent, .None, mut cmds); return }
                 s.meant = .Some(move way)
                 s.grant(.UseExit(choice.clone()), mut cmds)
             }

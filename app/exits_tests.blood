@@ -616,3 +616,23 @@ test "the choice is still in sight after the countries change order" {
     let offset = ui.engine.points(s.exits.list.offset())
     assert slot.y >= offset && slot.y + slot.h <= offset + grayscale.exits.list_height(s.world)
 }
+
+test "nobody is sent through an exit node that is offline, from the page or the quick switch" {
+    let s = vpn()
+    for server in mut s.world.known.servers { if server.id != "se-got-wg-001" { server.online = false } }
+    for (query, goes) in [("us-lax-wg", false), ("se-got-wg-002", false), ("se-got-wg-001", true)] {
+        told(mut s, .Exits(.Search(query.clone())))
+        s.jobs.clear()
+        told(mut s, .Exits(.PressCurrent))
+        assert asked(s).any({ job => job is .UseExit { .. } }) == goes
+        s.world.running.clear()
+    }
+    s.jobs.clear()
+    s.habits = [grayscale.Habit { account: s.world.account(), way: .Country("FI") }]
+    let items = s.ways_out()
+    let at = items.find_index({ item => item.words == "Finland" }) ?? 99
+    assert at < 99 && items[at].note == "Offline"
+    told(mut s, .Ask(.Leave(.Country("FI"))))
+    assert !asked(s).any { job => job is .UseExit { .. } }
+    assert s.toast is .Some(toast) && toast.words == "Helsinki is offline, so nothing changed."
+}

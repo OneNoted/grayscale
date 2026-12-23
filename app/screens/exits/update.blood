@@ -68,10 +68,9 @@ priv fn State.press(mut s: State, row: Row, w: grayscale.World) -> Vec<grayscale
         .Trouble => if w.trouble() is .Some(trouble) { .Leave(trouble.way.clone()) } else { return [] }
         .Straight => .Leave(.Straight)
         .Automatic => .Leave(.Automatic)
-        .Suggested(device) => .UseExit(.Device(device.clone()))
+        .Suggested(id) | .Server(id) => if w.node(id) is .Some(peer) && peer.online { .UseExit(.Device(id.clone())) } else { return [] }
         .Device { id, .. } => if w.device(id) is .Some(peer) && peer.online { .Leave(.Device(id.clone())) } else { return [] }
         .Place(place) => if place.online { .Leave(place.way.clone()) } else { return [] }
-        .Server(id) => .UseExit(.Device(id.clone()))
         .NoVpn => .OpenPage(MULLVAD)
         .NoNodes => .OpenPage(HOW)
         .NearYou => if w.prefs() is .Some(prefs) { .Change(.AllowLan(!prefs.allow_lan)) } else { return [] }
