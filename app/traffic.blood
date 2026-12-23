@@ -54,6 +54,15 @@ pub fn Traffic.note(mut t: Traffic, status: tailscale.Status, tick: u64) {
         }
         next.insert(peer.id.clone(), Meter { received: peer.received, sent: peer.sent, samples: move samples })
     }
+    for server in status.servers {
+        let before = t.meters.remove(server.id)
+        if server.received == 0 && server.sent == 0 { continue }
+        if seconds > 0.0 && before is .Some(meter) {
+            sum.down += speed(meter.received, server.received, seconds)
+            sum.up += speed(meter.sent, server.sent, seconds)
+        }
+        next.insert(server.id.clone(), Meter { received: server.received, sent: server.sent })
+    }
     t.meters = move next
     if seconds > 0.0 {
         keep(mut t.total, sum, times)

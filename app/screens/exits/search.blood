@@ -1,0 +1,51 @@
+namespace grayscale.exits
+
+priv const MARKS: [(str, str); 22] = [
+    ("å", "a"), ("ä", "a"), ("á", "a"), ("à", "a"), ("â", "a"), ("ã", "a"), ("æ", "ae"), ("ç", "c"), ("é", "e"), ("è", "e"), ("ê", "e")
+    ("í", "i"), ("ñ", "n"), ("ö", "o"), ("ó", "o"), ("ô", "o"), ("õ", "o"), ("ø", "o"), ("ü", "u"), ("ú", "u"), ("š", "s"), ("ž", "z")
+]
+
+pub fn plain(text: str) -> str {
+    let out = std.text.lower(text)
+    for mark in MARKS { if out.contains(mark.0) { out = out.replace(mark.0, mark.1) } }
+    out
+}
+
+pub fn fit(name: str, code: str, word: str) -> Option<u64> {
+    let text = plain(name)
+    if text == word || plain(code) == word { return .Some(0) }
+    if text.starts_with(word) { return .Some(1) }
+    for part in text.split(" ") { if part.starts_with(word) { return .Some(2) } }
+    if word.len() > 2 && text.contains(word) { .Some(3) } else { .None }
+}
+
+pub fn words_of(query: str) -> Vec<str> { [word.clone() for word in plain(query).split(" ") if !word.is_empty()] }
+
+pub fn country_fit(place: tailscale.Location, words: Vec<str>) -> Option<u64> {
+    let worst: u64 = 0
+    for word in words {
+        let .Some(rank) = fit(place.country, place.country_code, word) else { return .None }
+        worst = std.num.max(worst, rank)
+    }
+    .Some(worst)
+}
+
+pub fn city_fit(place: tailscale.Location, words: Vec<str>) -> Option<u64> {
+    let worst: u64 = 0
+    let named = false
+    for word in words {
+        let city = fit(place.city, place.city_code, word)
+        if city is .Some(_) { named = true }
+        let either = if city is .Some(_) { city } else { fit(place.country, place.country_code, word) }
+        let .Some(rank) = either else { return .None }
+        worst = std.num.max(worst, rank)
+    }
+    if named { .Some(worst) } else { .None }
+}
+
+pub fn device_fits(w: grayscale.World, peer: tailscale.Peer, words: Vec<str>) -> bool {
+    let place = match peer.location { .Some(place) => "${place.country} ${place.city} ${place.country_code} ${place.city_code}", .None => "" }
+    let text = plain("${peer.name} ${place} ${w.owner_name(peer)} ${std.text.join(peer.tags, " ")} ${std.text.join(peer.ips, " ")}")
+    for word in words { if !text.contains(word) { return false } }
+    true
+}

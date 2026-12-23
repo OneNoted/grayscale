@@ -1,0 +1,164 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub enum Way {
+    Straight
+    Automatic
+    Device { id: str }
+    Country { code: str }
+    City { country: str, city: str }
+}
+
+pub fn country_key(place: tailscale.Location) -> str { if place.country_code.is_empty() { place.country.clone() } else { place.country_code.clone() } }
+
+pub fn city_key(place: tailscale.Location) -> str { if place.city_code.is_empty() { place.city.clone() } else { place.city_code.clone() } }
+
+pub fn World.servers(w: World) -> [tailscale.Peer] { w.known.servers.view_of() }
+
+pub fn World.server(w: World, id: str) -> Option<view tailscale.Peer> {
+    let servers = w.servers()
+    for i in 0..servers.len() { if servers[i].id == id { return .Some(servers[i]) } }
+    .None
+}
+
+pub fn World.node(w: World, id: str) -> Option<view tailscale.Peer> {
+    if w.device(id) is .Some(_) { return w.device(id) }
+    w.server(id)
+}
+
+pub fn World.suggestion(w: World) -> Option<view tailscale.Peer> {
+    if w.device(w.suggested) is .Some(peer) { return if w.can_leave_through(peer) { w.device(w.suggested) } else { .None } }
+    w.server(w.suggested)
+}
+
+pub fn World.has_vpn(w: World) -> bool { !w.servers().is_empty() }
+
+pub fn World.offers_exit(w: World) -> bool { w.has_vpn() || w.devices().any({ peer => w.can_leave_through(peer) }) }
+
+pub fn World.picked(w: World) -> tailscale.ExitChoice {
+    let picked = w.exit_choice()
+    for ticket in w.running { if ticket.job is .UseExit { choice, .. } { picked = choice.clone() } }
+    picked
+}
+
+pub fn World.picked_node(w: World) -> Option<view tailscale.Peer> {
+    match w.picked() {
+        .Direct | .Address(_) => .None
+        .Automatic => w.exit_node()
+        .Device(id) => w.node(id)
+    }
+}
+
+pub fn outranks(a: tailscale.Peer, b: tailscale.Peer) -> bool {
+    if a.online != b.online { return a.online }
+    let (first, second) = (priority(a), priority(b))
+    if first != second { return first > second }
+    a.name.cmp(b.name) is .Less
+}
+
+priv fn priority(peer: tailscale.Peer) -> u64 { match peer.location { .Some(place) => place.priority, .None => 0 } }
+
+pub fn is_in(peer: tailscale.Peer, country: str, city: str) -> bool {
+    let .Some(place) = peer.location else { return false }
+    country_key(place) == country && (city.is_empty() || city_key(place) == city)
+}
+
+pub fn World.best_server(w: World, country: str, city: str) -> Option<view tailscale.Peer> {
+    let servers = w.servers()
+    let best: Option<u64> = .None
+    for i in 0..servers.len() {
+        if !is_in(servers[i], country, city) { continue }
+        if best is .Some(at) && !outranks(servers[i], servers[at]) { continue }
+        best = .Some(i)
+    }
+    match best { .Some(i) => .Some(servers[i]), .None => .None }
+}
+
+pub fn World.takes(w: World, way: Way) -> bool {
+    let picked = w.picked()
+    match way {
+        .Straight => picked is .Direct
+        .Automatic => picked is .Automatic
+        .Device(id) => picked is .Device(chosen) && chosen == id
+        .Country(code) => picked is .Device(chosen) && w.server(chosen) is .Some(server) && is_in(server, code, "")
+        .City { country, city } => picked is .Device(chosen) && w.server(chosen) is .Some(server) && is_in(server, country, city)
+    }
+}
+
+pub fn World.choice_for(w: World, way: Way) -> Option<tailscale.ExitChoice> {
+    match way {
+        .Straight => .Some(.Direct)
+        .Automatic => .Some(.Automatic)
+        .Device(id) => if w.device(id) is .Some(_) { .Some(.Device(id.clone())) } else { .None }
+        .Country(code) => match w.best_server(code, "") { .Some(server) => .Some(.Device(server.id.clone())), .None => .None }
+        .City { country, city } => match w.best_server(country, city) { .Some(server) => .Some(.Device(server.id.clone())), .None => .None }
+    }
+}
+
+pub fn World.way_of(w: World, choice: tailscale.ExitChoice) -> Way {
+    match choice {
+        .Direct => .Straight
+        .Automatic => .Automatic
+        .Address(ip) => .Device(ip.clone())
+        .Device(id) => if w.server(id) is .Some(server) && server.location is .Some(place) { .City { country: country_key(place), city: city_key(place) } } else { .Device(id.clone()) }
+    }
+}
+
+pub fn World.way_title(w: World, way: Way) -> str {
+    match way {
+        .Straight => "Straight to the internet"
+        .Automatic => "Automatic"
+        .Device(id) => match w.device(id) { .Some(peer) => peer.name.clone(), .None => id.clone() }
+        .Country(code) => match w.best_server(code, "") { .Some(server) => country_of(server), .None => code.clone() }
+        .City { country, city } => match w.best_server(country, city) { .Some(server) => place_words(server), .None => city.clone() }
+    }
+}
+
+pub fn country_of(peer: tailscale.Peer) -> str { match peer.location { .Some(place) => if place.country.is_empty() { place.city.clone() } else { place.country.clone() }, .None => peer.name.clone() } }
+
+pub fn city_of(peer: tailscale.Peer) -> str { match peer.location { .Some(place) => if place.city.is_empty() { place.country.clone() } else { place.city.clone() }, .None => peer.name.clone() } }
+
+pub fn place_words(peer: tailscale.Peer) -> str {
+    let .Some(place) = peer.location else { return "" }
+    if place.city.is_empty() || place.city == place.country { place.country.clone() } else if place.country.is_empty() { place.city.clone() } else { "${place.city}, ${place.country}" }
+}
+
+pub fn World.short_name_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { country_of(peer) } else { peer.name.clone() } }
+
+pub fn World.long_name_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { place_words(peer) } else { peer.name.clone() } }
+
+pub fn World.via(w: World) -> str {
+    let picked = w.picked()
+    if picked is .Direct { return "" }
+    match w.picked_node() {
+        .Some(node) => w.short_name_of(node)
+        .None => if picked is .Automatic { "the closest" } else { "a missing exit node" }
+    }
+}
+
+pub fn World.uses_vpn(w: World) -> bool { w.picked_node() is .Some(node) && w.server(node.id) is .Some(_) }
+
+pub struct Trouble { pub words: str, pub verb: str, pub way: Way }
+
+pub fn World.trouble(w: World) -> Option<Trouble> {
+    let stop = Trouble { words: "", verb: "Stop using it", way: .Straight }
+    let picked = w.picked()
+    if picked is .Direct || picked != w.exit_choice() { return .None }
+    let .Some(node) = w.exit_node() else {
+        return .Some(Trouble { words: if picked is .Automatic { "Tailscale is still looking for an exit node. This device can’t reach the internet yet." } else { "Your exit node is gone. This device can’t reach the internet." }, ..stop })
+    }
+    if node.online && node.offers_exit { return .None }
+    if w.server(node.id) is .None {
+        return .Some(Trouble { words: if node.online { "${node.name} is no longer an exit node. This device can’t reach the internet." } else { "${node.name} is offline. This device can’t reach the internet." }, ..stop })
+    }
+    let words = "${city_of(node)} is offline. This device can’t reach the internet."
+    let .Some(place) = node.location else { return .Some(Trouble { words, ..stop }) }
+    let (country, city) = (country_key(place), city_key(place))
+    if w.best_server(country, city) is .Some(near) && near.online {
+        return .Some(Trouble { words: "This server in ${city_of(node)} is offline. This device can’t reach the internet.", verb: "Use another one", way: .City { country, city } })
+    }
+    if w.best_server(country, "") is .Some(near) && near.online && near.location is .Some(other) {
+        return .Some(Trouble { words, verb: "Use ${city_of(near)}", way: .City { country, city: city_key(other) } })
+    }
+    .Some(Trouble { words, ..stop })
+}

@@ -1,36 +1,80 @@
 namespace grayscale.exits
 
-priv const MOST_PINGS: u64 = 24
+priv const LONGEST: u64 = 100
 
-pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<grayscale.Ask> {
+pub fn field() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("find").child("inside").child("line").child("field") }
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {
-        .Ask(ask) => return .Some(move ask)
-        .Search(query) => { s.query = move query; s.at = .None; s.arrange(w); let _ = s.list.scroll_to(0) }
-        .Toggle(place) => {
-            if s.open.find_index({ other => other == place }) is .Some(i) { let _ = s.open.try_remove(i) } else { s.open.push(move place) }
+        .Ask(ask) => return [move ask]
+        .Search(query) => {
+            s.query = if s.spent && query.len() > s.query.len() && query.starts_with(s.query) { query[s.query.len()..query.len()].clone() } else { query.clone() }
+            s.spent = false
+            s.searching = true
+            s.at = .None
             s.arrange(w)
+            let _ = s.list.scroll_to(0)
         }
-        .Step(by) => return s.step(by, w)
+        .Seek => { s.searching = true; return [.Focus(field())] }
+        .Close => {
+            s.query = ""
+            s.spent = false
+            s.searching = false
+            s.at = .None
+            s.arrange(w)
+            return [.Focus(field())]
+        }
+        .Use(way) => { s.spent = true; return [.Leave(move way), .Focus(field())] }
+        .Toggle(place) => { s.toggle(place, w); return [.Focus(field())] }
+        .Step(by) => s.step(by)
+        .Spread(open) => if s.at is .Some(at) && s.rows[at] is .Place(place) && !place.more.is_empty() && place.open != open {
+            let key = place.key.clone()
+            s.toggle(key, w)
+        }
+        .Press(row) => return s.press(row, w)
+        .PressCurrent => if s.at is .Some(at) { return s.press(at, w) }
         .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
-        .Measure => return s.measure(w)
+        .Measure => {
+            if is_measuring(s, w) { s.waiting = []; return [] }
+            let devices = w.devices()
+            for i in own_nodes(w) { if s.waiting.len() < LONGEST && measuring(devices[i]) is .Some(job) { s.waiting.push(job.clone()) } }
+            return s.next()
+        }
     }
-    .None
+    []
 }
 
-pub fn row_id(row: u64) -> ui.Id {
-    let list = grayscale.page_id().child("exits").child("page").child("columns").child("rows").child("list")
-    list.child("row").index(row).child("row").child("action").child("use")
+priv fn State.toggle(mut s: State, place: str, w: grayscale.World) {
+    if s.open.find_index({ other => other == place }) is .Some(i) { let _ = s.open.try_remove(i) } else { s.open.push(place.clone()) }
+    s.arrange(w)
 }
 
-priv fn State.step(mut s: State, by: i64, w: grayscale.World) -> Option<grayscale.Ask> {
+priv fn State.press(mut s: State, at: u64, w: grayscale.World) -> Vec<grayscale.Ask> {
+    if at >= s.rows.len() { return [] }
+    let ask: grayscale.Ask = match s.rows[at] {
+        .Straight => .Leave(.Straight)
+        .Automatic => .Leave(.Automatic)
+        .Suggested(device) => .UseExit(.Device(device.clone()))
+        .Device { id, .. } => if w.device(id) is .Some(peer) && peer.online { .Leave(.Device(id.clone())) } else { return [] }
+        .Place(place) => if place.online { .Leave(place.way.clone()) } else { return [] }
+        .Server(id) => .UseExit(.Device(id.clone()))
+        .NoVpn => .OpenPage(MULLVAD)
+        .NoNodes => .OpenPage(HOW)
+        .NearYou => if w.prefs() is .Some(prefs) { .Change(.AllowLan(!prefs.allow_lan)) } else { return [] }
+        .Offer => if w.prefs() is .Some(prefs) && can_offer(prefs) { .Change(.RunExitNode(!prefs.runs_exit_node)) } else { return [] }
+        .Trouble | .Heading { .. } | .Gap | .Nothing | .More(_) | .End => return []
+    }
+    s.spent = true
+    [move ask, .Focus(field())]
+}
+
+priv fn State.step(mut s: State, by: i64) {
     let last = s.rows.len().to_i64() - 1
-    let at = match s.at { .Some(at) => at.to_i64(), .None => if by > 0 { -1 } else { last + 1 } }
-    let to = at + by
+    let to = match s.at { .Some(at) => at.to_i64() + by, .None => if by > 0 { 0 } else { last } }
     while to >= 0 && to <= last && !s.rows[to.to_u64()].is_choice() { to += by }
-    if to < 0 || to > last { return .None }
+    if to < 0 || to > last { return }
     s.at = .Some(to.to_u64())
     s.show(to.to_u64())
-    .Some(.Focus(row_id(to.to_u64())))
 }
 
 priv fn State.show(mut s: State, row: u64) {
@@ -38,24 +82,43 @@ priv fn State.show(mut s: State, row: u64) {
     for i in 0..row { top += ui.engine.units(s.rows[i].height()) }
     let height = ui.engine.units(s.rows[row].height())
     let offset = s.list.offset()
-    if top < offset { let _ = s.list.scroll_to(top) }
+    if row < 3 { let _ = s.list.scroll_to(0) }
+    else if top < offset { let _ = s.list.scroll_to(top) }
     else if top + height > offset + s.list.view { let _ = s.list.scroll_to(top + height - s.list.view) }
 }
 
-priv fn State.measure(mut s: State, w: grayscale.World) -> Option<grayscale.Ask> {
-    if is_measuring(s, w) { return .None }
-    let jobs: Vec<Job> = []
-    for row in s.rows {
-        let at = match row { .Node { at, .. } => at, .Place { best, .. } => best, _ => continue }
-        if jobs.len() < MOST_PINGS && measuring(w.devices()[at]) is .Some(job) && !jobs.contains(job) { jobs.push(job.clone()) }
+pub fn State.visit(mut s: State, w: grayscale.World, habits: Vec<grayscale.Habit>) {
+    s.recent = if w.picked() is .Direct { [] } else { [w.way_in_use(habits)] }
+    for way in w.recent(habits) { s.recent.push(way.clone()) }
+    s.recent.retain { way => way is .Country(_) | .City { .. } }
+    s.measured = []
+    s.query = ""
+    s.spent = false
+    s.searching = false
+    s.at = .None
+}
+
+pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
+    s.arrange(w)
+    if !shown || !(w.journey() is .Connected) || is_measuring(s, w) { return [] }
+    let own = own_nodes(w)
+    if own.len() > FEW { return [] }
+    let devices = w.devices()
+    for i in own {
+        if s.measured.contains(devices[i].id) { continue }
+        let .Some(job) = measuring(devices[i]) else { continue }
+        s.measured.push(devices[i].id.clone())
+        s.waiting.push(move job)
     }
-    if jobs.is_empty() { return .None }
-    let first = jobs.try_remove(0)
-    s.waiting = move jobs
-    match move first { .Some(job) => .Some(.Exits(move job)), .None => .None }
+    s.next()
+}
+
+pub fn State.next(mut s: State) -> Vec<grayscale.Ask> {
+    if s.waiting.is_empty() { return [] }
+    match s.waiting.try_remove(0) { .Some(job) => [.Exits(move job)], .None => [] }
 }
 
 pub fn measuring(peer: tailscale.Peer) -> Option<Job> {
-    if !peer.online || peer.ips.is_empty() { return .None }
+    if !peer.online || peer.ips.is_empty() || peer.is_vpn_server() { return .None }
     .Some(.Measure { device: peer.id.clone(), address: peer.ips[0].clone() })
 }

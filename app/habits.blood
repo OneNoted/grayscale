@@ -1,0 +1,68 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Habit { pub account: str, pub way: Way }
+
+priv const KEPT: u64 = 6
+pub const RECENT: u64 = 3
+
+pub fn read_habits(words: str) -> Vec<Habit> {
+    let habits: Vec<Habit> = []
+    for line in words.lines() {
+        let parts = line.split("\t")
+        if parts.len() < 3 { continue }
+        let way: Way = match parts[1] {
+            "automatic" => .Automatic
+            "device" => .Device(parts[2].clone())
+            "country" => .Country(parts[2].clone())
+            "city" if parts.len() == 4 => .City { country: parts[2].clone(), city: parts[3].clone() }
+            _ => continue
+        }
+        habits.push(Habit { account: parts[0].clone(), way: move way })
+    }
+    move habits
+}
+
+pub fn write_habits(habits: Vec<Habit>) -> str {
+    let words = ""
+    for habit in habits {
+        let way = match habit.way {
+            .Straight => continue
+            .Automatic => "automatic\t"
+            .Device(id) => "device\t${id}"
+            .Country(code) => "country\t${code}"
+            .City { country, city } => "city\t${country}\t${city}"
+        }
+        words.push("${habit.account}\t${way}\n")
+    }
+    words
+}
+
+pub fn World.remember(w: World, mut habits: Vec<Habit>, way: Way) {
+    if way is .Straight { return }
+    let account = w.account()
+    let knows = w.known.backend is .Running
+    habits.retain { habit => habit.account != account || (habit.way != way && (!knows || w.choice_for(habit.way) is .Some(_))) }
+    habits.insert(0, Habit { account: account.clone(), way: way.clone() }) ?? ()
+    let seen: u64 = 0
+    habits.retain { habit =>
+        if habit.account == account { seen += 1 }
+        habit.account != account || seen <= KEPT
+    }
+}
+
+pub fn World.recent(w: World, habits: Vec<Habit>) -> Vec<Way> {
+    let account = w.account()
+    let ways: Vec<Way> = []
+    for habit in habits {
+        if ways.len() == RECENT { break }
+        if habit.account == account && !w.takes(habit.way) && w.choice_for(habit.way) is .Some(_) { ways.push(habit.way.clone()) }
+    }
+    move ways
+}
+
+pub fn World.way_in_use(w: World, habits: Vec<Habit>) -> Way {
+    let account = w.account()
+    for habit in habits { if habit.account == account && w.takes(habit.way) { return habit.way.clone() } }
+    w.way_of(w.picked())
+}

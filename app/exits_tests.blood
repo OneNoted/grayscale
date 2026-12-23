@@ -20,69 +20,203 @@ fn travelled(count: u64) -> grayscale.State {
 }
 
 fn lines(s: grayscale.State) -> Vec<str> {
-    [match row {
-        .Now => "now"
+    let all = [match row {
+        .Trouble => "trouble"
+        .Straight => "straight"
         .Automatic => "automatic"
-        .Heading(words) => "# ${words}"
-        .Node { title, .. } => title.clone()
-        .Place { title, detail, .. } => "${title}: ${detail}"
+        .Suggested(id) => "suggested ${id}"
+        .Heading { words, .. } => "# ${words}"
+        .Device { id, .. } => match s.world.device(id) { .Some(peer) => peer.name.clone(), .None => id.clone() }
+        .Place(place) => if place.fact.is_empty() { place.title.clone() } else { "${place.title}: ${place.fact}" }
+        .Server(id) => match s.world.server(id) { .Some(peer) => peer.name.clone(), .None => id.clone() }
+        .NoVpn => "no vpn"
+        .NoNodes => "no nodes"
         .Nothing => "nothing"
-        .Options => "options"
+        .More(count) => "$count more"
+        .NearYou => "near you"
+        .Offer => "offer"
+        .Gap | .End => ""
     } for row in s.exits.rows]
+    [line.clone() for line in all if !line.is_empty()]
+}
+
+fn servers() -> Vec<tailscale.Peer> {
+    let all: Vec<tailscale.Peer> = []
+    for one in [
+        ("Sweden", "SE", "Gothenburg", "GOT", "se-got-wg-001", 90u64, true), ("Sweden", "SE", "Gothenburg", "GOT", "se-got-wg-002", 95, true)
+        ("Sweden", "SE", "Malmö", "MMA", "se-mma-wg-001", 80, true), ("Sweden", "SE", "Stockholm", "STO", "se-sto-wg-001", 99, false)
+        ("Serbia", "RS", "Belgrade", "BEG", "rs-beg-wg-001", 50, true), ("USA", "US", "Seattle", "SEA", "us-sea-wg-001", 60, true)
+        ("USA", "US", "Los Angeles", "LAX", "us-lax-wg-001", 70, true), ("Finland", "FI", "Helsinki", "HEL", "fi-hel-wg-001", 70, true)
+    ] {
+        let place = tailscale.Location { country: one.0.clone(), country_code: one.1.clone(), city: one.2.clone(), city_code: one.3.clone(), priority: one.5 }
+        all.push(tailscale.Peer { offers_exit: true, dns_name: "${one.4}.mullvad.ts.net.", location: .Some(place), ..device(one.4, one.4, one.6) })
+    }
+    move all
+}
+
+pub fn vpn() -> grayscale.State {
+    let status = network(.Running)
+    status.version = "1.106.6"
+    status.has_mullvad = true
+    status.servers = servers()
+    let s = grayscale.State { screen: .Exits }
+    synced(mut s, move status)
+    s.jobs.clear()
+    s.world.running.clear()
+    move s
+}
+
+fn choose(mut s: grayscale.State, move way: grayscale.Way) { told(mut s, .Exits(.Use(move way))) }
+
+fn settled(mut s: grayscale.State, choice: tailscale.ExitChoice) {
+    let before = s.world.exit_choice()
+    finished(mut s, .UseExit { choice: choice.clone(), before }, .Changed(tailscale.Prefs { exit: choice.clone() }))
 }
 
 test "exit nodes are grouped by country, and by device when nobody knows where they are" {
     let s = travelled(0)
-    assert lines(s) == ["# Suggested", "automatic", "# In your tailnet", "amsterdam-exit", "# By location", "Japan", "Sweden: 2 cities, 3 exit nodes"]
-    told(mut s, .Exits(.Toggle("Sweden")))
-    assert lines(s)[6..].to_vec() == ["Sweden: 2 cities, 3 exit nodes", "Gothenburg", "Stockholm: 2 exit nodes"]
-    told(mut s, .Exits(.Toggle("Sweden/Stockholm")))
-    assert lines(s)[8..].to_vec() == ["Stockholm: 2 exit nodes", "se-sto-2", "se-sto-1"]
-    told(mut s, .Exits(.Toggle("Sweden")))
+    assert lines(s) == ["straight", "# In your tailnet", "amsterdam-exit", "# By country", "Japan: Tokyo", "Sweden: 2 cities", "no vpn"]
+    told(mut s, .Exits(.Toggle("false/Sweden")))
     assert lines(s).len() == 7
+    told(mut s, .Exits(.Toggle("false/SW")))
+    assert lines(s)[5..9].to_vec() == ["Sweden: 2 cities", "Gothenburg: se-got-1", "Stockholm", "no vpn"]
+    told(mut s, .Exits(.Toggle("false/SW/Stockholm")))
+    assert lines(s)[7..10].to_vec() == ["Stockholm", "se-sto-1", "se-sto-2"]
 }
 
 test "using a country picks its best online exit node" {
     let s = travelled(0)
-    let .Place { best, .. } = s.exits.rows[6] else { assert false; return }
-    assert s.world.devices()[best].name == "se-sto-2"
+    let picked = [place.best.clone() for row in s.exits.rows if row is .Place(place) && place.title == "Sweden"]
+    assert picked == ["t2"]
+    let v = vpn()
+    choose(mut v, .Country("SE"))
+    assert asked(v) == [grayscale.Job.UseExit { choice: .Device("se-got-wg-002"), before: .Direct }]
 }
 
-test "search opens the places it finds" {
-    let s = travelled(0)
-    told(mut s, .Exits(.Search("stock")))
-    assert lines(s) == ["# By location", "Sweden: Stockholm, 2 exit nodes", "Stockholm: 2 exit nodes", "se-sto-2", "se-sto-1"]
+test "a person’s own devices come before Mullvad, and no server name is shown" {
+    let s = vpn()
+    assert lines(s) == ["straight", "# In your tailnet", "amsterdam-exit", "# Mullvad VPN", "Finland: Helsinki", "Serbia: Belgrade", "Sweden: 3 cities", "USA: 2 cities"]
+    told(mut s, .Exits(.Toggle("true/SE")))
+    assert lines(s)[6..10].to_vec() == ["Sweden: 3 cities", "Gothenburg", "Malmö", "Stockholm"]
+    for line in lines(s) { assert !line.contains("-wg-") }
+}
+
+test "search finds countries and cities by the first letters, by code and without accents" {
+    let s = vpn()
+    for query in ["got", "goth", "GÖT", "gothenburg sweden"] {
+        told(mut s, .Exits(.Search(query.clone())))
+        assert lines(s) == ["# Mullvad VPN", "Gothenburg: Sweden"]
+    }
+    told(mut s, .Exits(.Search("malmo")))
+    assert lines(s) == ["# Mullvad VPN", "Malmö: Sweden"]
+    told(mut s, .Exits(.Search("sweden")))
+    assert lines(s) == ["# Mullvad VPN", "Sweden: 3 cities", "Gothenburg", "Malmö", "Stockholm"]
+    told(mut s, .Exits(.Search("se")))
+    assert lines(s)[0..2].to_vec() == ["# Mullvad VPN", "Sweden: 3 cities"]
+    assert lines(s).contains("Serbia: Belgrade") && lines(s).contains("Seattle: USA")
+    assert !lines(s).contains("Los Angeles: USA")
+    told(mut s, .Exits(.Search("us-lax-wg")))
+    assert lines(s) == ["# Mullvad VPN", "us-lax-wg-001"]
     told(mut s, .Exits(.Search("atlantis")))
     assert lines(s) == ["nothing"]
 }
 
-test "a narrow window keeps the current choice and the options in the list" {
-    let s = travelled(0)
-    told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 480.0, ..ui.WindowInfo {} }))
-    let shown = lines(s)
-    assert shown[0] == "now"
-    assert shown[shown.len() - 1] == "options"
+test "a few letters and Enter are enough" {
+    let s = vpn()
+    told(mut s, .Exits(.Search("got")))
+    told(mut s, .Exits(.PressCurrent))
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("se-got-wg-002"), before: .Direct }]
 }
 
-test "arrow keys walk past headings and scroll a long list" {
+test "the check moves at once, and goes back when Tailscale refuses" {
+    let s = vpn()
+    choose(mut s, .Country("FI"))
+    assert s.world.takes(.Country("FI"))
+    assert s.world.via() == "Finland"
+    finished(mut s, .UseExit { choice: .Device("fi-hel-wg-001"), before: .Direct }, .Failed("Tailscale isn’t answering."))
+    assert s.world.takes(.Straight)
+    assert s.toast is .Some(toast) && toast.ink is .Danger
+}
+
+test "choosing the country in use again changes nothing" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-mma-wg-001") })
+    s.jobs.clear()
+    choose(mut s, .Country("SE"))
+    assert asked(s).is_empty()
+    choose(mut s, .City { country: "SE", city: "GOT" })
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("se-got-wg-002"), before: .Device("se-mma-wg-001") }]
+}
+
+test "a suggestion comes first, and nothing is offered without one" {
+    let s = vpn()
+    assert !lines(s).contains("automatic")
+    told(mut s, .Arrived(.Suggested("fi-hel-wg-001")))
+    assert lines(s)[0..2].to_vec() == ["straight", "automatic"]
+    told(mut s, .Arrived(.Suggested("")))
+    assert !lines(s).contains("automatic")
+    prefer(mut s, tailscale.Prefs { exit: .Automatic })
+    assert lines(s).contains("automatic")
+}
+
+test "an older Tailscale offers its suggestion as an ordinary choice" {
+    let s = vpn()
+    s.world.known.version = "1.84.3"
+    told(mut s, .Arrived(.Suggested("fi-hel-wg-001")))
+    assert lines(s)[1] == "suggested fi-hel-wg-001"
+}
+
+test "when a server goes offline the way back is one step, and never taken by itself" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    s.jobs.clear()
+    assert s.world.trouble() is .None
+    for server in mut s.world.known.servers { if server.id == "se-got-wg-002" { server.online = false } }
+    assert s.world.trouble() is .Some(trouble) && trouble.way == .City { country: "SE", city: "GOT" }
+    for server in mut s.world.known.servers { if server.id == "se-got-wg-001" { server.online = false } }
+    assert s.world.trouble() is .Some(trouble) && trouble.way == .City { country: "SE", city: "MMA" } && trouble.verb == "Use Malmö"
+    for server in mut s.world.known.servers { if server.id == "se-mma-wg-001" { server.online = false } }
+    assert s.world.trouble() is .Some(trouble) && trouble.way == .Straight
+    assert asked(s).is_empty()
+}
+
+test "the last places used are remembered for each account, and gone ones are left out" {
+    let s = vpn()
+    for way in [grayscale.Way.Country("FI"), .Device("n4"), .Country("SE"), .Country("RS")] {
+        choose(mut s, way.clone())
+        let .Some(choice) = s.world.choice_for(way) else { assert false; return }
+        settled(mut s, choice)
+    }
+    assert s.world.takes(.Country("RS"))
+    assert s.world.recent(s.habits) == [grayscale.Way.Country("SE"), .Device("n4"), .Country("FI")]
+    assert grayscale.read_habits(grayscale.write_habits(s.habits)) == s.habits
+    s.world.known.servers.retain { server => !server.id.starts_with("fi-") }
+    assert s.world.recent(s.habits) == [grayscale.Way.Country("SE"), .Device("n4")]
+    s.world.who = .Some(grayscale.Who { account: "someone-else" })
+    assert s.world.recent(s.habits).is_empty()
+}
+
+test "arrow keys walk past headings, open a country and scroll a long list" {
     let s = travelled(600)
     told(mut s, .Exits(.Step(1)))
-    assert s.exits.at == .Some(1)
+    assert s.exits.rows[s.exits.at ?? 99] is .Straight
     told(mut s, .Exits(.Step(1)))
-    assert s.exits.at == .Some(3)
-    told(mut s, .Exits(.Search("germany")))
-    assert s.exits.at is .None
-    assert s.exits.rows.len() > 600
+    assert s.exits.rows[s.exits.at ?? 99] is .Device { .. }
+    told(mut s, .Exits(.Step(1)))
+    assert s.exits.rows[s.exits.at ?? 99] is .Place(place) && place.title == "Germany"
+    let before = s.exits.rows.len()
+    told(mut s, .Exits(.Spread(true)))
+    assert s.exits.rows.len() == before + 20
+    told(mut s, .Exits(.Spread(true)))
+    assert s.exits.rows.len() == before + 20
+    told(mut s, .Exits(.Spread(false)))
+    assert s.exits.rows.len() == before
+    told(mut s, .Exits(.Spread(true)))
     let shown = s.exits.list.shown()
-    assert shown.end - shown.first < 20
+    assert shown.end - shown.first < 24
+    told(mut s, .Exits(.Close))
     told(mut s, .Exits(.Step(-1)))
-    assert s.exits.list.shown().end == s.exits.rows.len()
-}
-
-test "a suggested exit node comes first" {
-    let s = travelled(0)
-    told(mut s, .Arrived(.Suggested("t4")))
-    assert lines(s)[0..3].to_vec() == ["# Suggested", "automatic", "jp-tyo-1"]
+    assert s.exits.list.shown().end >= s.exits.rows.len() - 1
 }
 
 test "automatic choice is offered from Tailscale 1.86" {
@@ -100,20 +234,33 @@ test "undo returns to automatic choice" {
     assert asked(s) == [grayscale.Job.UseExit { choice: .Device("t4"), before: .Automatic }]
 }
 
-test "pinging all asks one exit node at a time" {
-    let s = travelled(0)
-    told(mut s, .Exits(.Measure))
-    assert asked(s).len() == 1
-    let first = asked(s)[0].clone()
+test "delays appear by themselves for a short list, one at a time, and never for a VPN server" {
+    let s = vpn()
+    told(mut s, .Ask(.Go(.Exits)))
+    let first = [job.clone() for job in asked(s) if job is .Exits(.Measure { .. })]
+    assert first.len() == 1
+    assert first[0] is .Exits(.Measure { device, .. }) && device == "n4"
     s.jobs = []
-    finished(mut s, first, .Exits(.Measured { device: "n4", delay: .Took(12.0) }))
+    finished(mut s, first[0].clone(), .Exits(.Measured { device: "n4", delay: .Took(12.0) }))
     assert s.world.delays.get_view("n4") is .Some(delay) && delay == grayscale.Delay.Took(12.0)
-    assert asked(s).len() == 1
+    assert asked(s).is_empty()
+    for server in s.world.servers() { assert grayscale.exits.measuring(server) is .None }
+}
+
+test "a long list is measured only when asked, and can be stopped" {
+    let s = travelled(40)
+    told(mut s, .Ask(.Go(.Exits)))
+    assert !asked(s).any({ job => job is .Exits(.Measure { .. }) })
+    told(mut s, .Exits(.Measure))
+    assert [job.clone() for job in asked(s) if job is .Exits(.Measure { .. })].len() == 1
+    assert s.exits.waiting.len() > 30
+    told(mut s, .Exits(.Measure))
+    assert s.exits.waiting.is_empty()
 }
 
 test "the last row stays reachable below the lost contact banner" {
     let s = travelled(600)
-    told(mut s, .Exits(.Toggle("Germany")))
+    told(mut s, .Exits(.Toggle("false/GE")))
     let before = s.exits.list.view
     lost(mut s, .Offline)
     assert s.exits.list.view == before - ui.engine.units(grayscale.BANNER)
@@ -126,11 +273,11 @@ test "an exit node that is gone, offline or not chosen yet can still be stopped 
         let s = travelled(0)
         for peer in mut s.world.known.peers { peer.online = false }
         prefer(mut s, tailscale.Prefs { exit: exit.clone() })
-        assert commands(mut s).contains("Stop using exit node")
+        assert commands(mut s).contains("Go straight to the internet")
     }
     let s = travelled(0)
     prefer(mut s, tailscale.Prefs {})
-    assert !commands(mut s).contains("Stop using exit node")
+    assert !commands(mut s).contains("Go straight to the internet")
 }
 
 test "this device is never offered to itself as an exit node" {
@@ -141,7 +288,7 @@ test "this device is never offered to itself as an exit node" {
     let s = grayscale.State { screen: .Exits }
     synced(mut s, move status)
     told(mut s, .Arrived(.Suggested("n1")))
-    assert lines(s) == ["nothing"]
+    assert lines(s) == ["straight", "no nodes", "no vpn"]
     assert !commands(mut s).contains("Use workbench as exit node")
 }
 
@@ -152,7 +299,7 @@ test "every screen gets the same true answer about where internet traffic goes" 
     prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
     assert grayscale.exits.now(s.world).words == "Your internet traffic leaves from amsterdam-exit, a device in your tailnet."
     for peer in mut s.world.known.peers { peer.offers_exit = false }
-    assert grayscale.exits.now(s.world).words.starts_with("amsterdam-exit stopped being an exit node")
+    assert grayscale.exits.now(s.world).words.starts_with("amsterdam-exit is no longer an exit node")
     for peer in mut s.world.known.peers { peer.online = false }
     assert grayscale.exits.now(s.world).words.starts_with("amsterdam-exit is offline")
     for exit in [tailscale.ExitChoice.Device("nobody"), .Automatic] {
@@ -160,4 +307,43 @@ test "every screen gets the same true answer about where internet traffic goes" 
         let now = grayscale.exits.now(s.world)
         assert now.choice && now.ink is .Warning && now.words.contains("can’t reach the internet")
     }
+}
+
+fn first_hits(mut s: grayscale.State, query: str) -> Vec<str> {
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search(query.clone())))
+    let found = titles(s)
+    found[0..std.num.min(found.len(), 2)].to_vec()
+}
+
+test "the palette knows places, and the way back" {
+    let s = vpn()
+    assert first_hits(mut s, "sweden")[0] == "Use Sweden"
+    assert first_hits(mut s, "gothenburg")[0] == "Use Gothenburg, Sweden"
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    for query in ["stop", "off", "straight"] { assert first_hits(mut s, query).contains("Go straight to the internet") }
+    told(mut s, .Palette(.PickCurrent))
+}
+
+test "the places used last come before the long list, and stay put while choosing" {
+    let s = vpn()
+    choose(mut s, .City { country: "SE", city: "GOT" })
+    settled(mut s, .Device("se-got-wg-002"))
+    assert !lines(s).contains("# Last used")
+    told(mut s, .Ask(.Go(.Exits)))
+    let at = lines(s).view_of().find_index({ line => line == "# Last used" }) ?? 0
+    assert at > 0 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "# Mullvad VPN"
+    let before = lines(s)
+    choose(mut s, .Country("FI"))
+    settled(mut s, .Device("fi-hel-wg-001"))
+    assert lines(s) == before
+}
+
+test "Mullvad’s servers are in no list of devices" {
+    let s = vpn()
+    assert s.world.devices().len() == 5
+    assert s.world.online_count() == 3
+    told(mut s, .Ask(.Go(.Devices)))
+    assert names(s).len() == 5
+    assert !commands(mut s).any({ title => title.contains("-wg-") })
 }

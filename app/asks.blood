@@ -12,6 +12,8 @@ pub enum Ask {
     OpenPage { url: str }
     Ping { device: str, address: str }
     UseExit { choice: tailscale.ExitChoice }
+    Leave { way: Way }
+    Roll { dy: f32 }
     Paint { choice: Choice }
     BrowseExits
     FindDevice

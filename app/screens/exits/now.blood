@@ -1,0 +1,25 @@
+namespace grayscale.exits
+
+pub const MULLVAD: str = "https://login.tailscale.com/admin/settings/general/mullvad"
+pub const HOW: str = "https://tailscale.com/kb/1103/exit-nodes"
+
+pub struct Now { pub title: str, pub words: str, pub ink: grayscale.Ink, pub choice: bool }
+
+pub fn now(w: grayscale.World) -> Now {
+    let choice = w.exit_choice()
+    if choice is .Direct { return Now { title: "None in use", words: "Your internet traffic leaves straight from this device.", ink: .Muted, choice: false } }
+    if w.trouble() is .Some(trouble) {
+        let title = match w.exit_node() { .Some(node) => w.short_name_of(node), .None => if choice is .Automatic { "Choosing" } else { "Unknown exit node" } }
+        return Now { title, words: trouble.words.clone(), ink: .Warning, choice: true }
+    }
+    let .Some(node) = w.exit_node() else { return Now { title: "Choosing", words: "", ink: .Warning, choice: true } }
+    let place = grayscale.place_words(node)
+    let words = if place.is_empty() { "Your internet traffic leaves from ${node.name}, a device in your tailnet." } else { "Your internet traffic leaves from ${place}." }
+    Now { title: w.short_name_of(node), words: if choice is .Automatic { "${words} Tailscale chose it." } else { words }, ink: .Accent, choice: true }
+}
+
+pub fn can_offer(prefs: tailscale.Prefs) -> bool { prefs.runs_exit_node || prefs.exit is .Direct }
+
+pub fn is_approved(w: grayscale.World) -> bool { w.known.this is .Some(this) && this.offers_exit }
+
+pub fn admin_page(w: grayscale.World) -> str { match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN } }

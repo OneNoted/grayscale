@@ -47,7 +47,19 @@ pub fn remember_fold(settings: str, folded: bool) -> Answer needs { std.sys.Fs }
     if write_setting(settings, "sidebar", if folded { "folded" } else { "open" }) { .Done } else { .Failed("Grayscale couldn’t save the sidebar’s size in ${settings}.") }
 }
 
+pub fn remembered_exits(settings: str) -> Vec<Habit> needs { std.sys.Fs } {
+    let words = std.sys.Fs.read_text(std.path.join(settings, "exits")) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => { return [] }
+    }
+    read_habits(words)
+}
+
+pub fn remember_exits(settings: str, words: str) -> Answer needs { std.sys.Fs } {
+    if write_setting(settings, "exits", words) { .Done } else { .Failed("Grayscale couldn’t remember your last exit nodes in ${settings}.") }
+}
+
 priv fn write_setting(settings: str, name: str, words: str) -> bool needs { std.sys.Fs } {
+    if settings.is_empty() { return true }
     try {
         std.sys.Fs.make_dir_all(settings)?
         std.sys.Fs.write_atomic(std.path.join(settings, name), std.bytes.of_str(words))?

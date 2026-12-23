@@ -11,6 +11,7 @@ pub enum Job {
     ReadDesktop
     Remember { choice: Choice }
     RememberFold { folded: bool }
+    RememberExits { words: str }
     Change { edit: tailscale.Edit, undo: Option<tailscale.Edit> }
     Exits { job: exits.Job }
     Settings { job: settings.Job }
@@ -30,7 +31,7 @@ pub fn Job.is_tied(job: Job) -> bool {
         .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) => true
         .Files(inner) => inner is .ReadInbox | .Delete(_)
         .Network(inner) => inner is .ReadLock
-        .SignIn | .StartService | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .Settings(_) | .Accounts(_) => false
+        .SignIn | .StartService | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Settings(_) | .Accounts(_) => false
     }
 }
 
@@ -40,7 +41,7 @@ pub fn Job.is_change(job: Job) -> bool {
         .Files(inner) => inner is .Delete(_)
         .Serve(inner) => inner is .Change { .. }
         .Accounts(inner) => inner is .SignOut | .Remove(_)
-        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .Exits(_) | .Settings(_) | .Network(_) => false
+        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Settings(_) | .Network(_) => false
     }
 }
 
@@ -87,6 +88,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .ReadDesktop => read_desktop()
         .Remember(choice) => remember_choice(settings, choice)
         .RememberFold(folded) => remember_fold(settings, folded)
+        .RememberExits(words) => remember_exits(settings, words)
         .Change { edit, .. } => change(edit)
         .Exits(inner) => inner.perform()
         .Settings(inner) => inner.perform(settings)

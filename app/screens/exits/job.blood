@@ -44,19 +44,19 @@ pub fn chooses_by_itself(version: str) -> bool {
     major > 1 || (major == 1 && (std.num.parse_u64(parts[1]) ?? 0) >= 86)
 }
 
-pub fn settle(mut s: State, mut w: grayscale.World, answer: Answer) -> Option<grayscale.Ask> {
+pub fn settle(mut s: State, mut w: grayscale.World, answer: Answer) -> Vec<grayscale.Ask> {
     match answer {
         .Suggested(device) => w.suggested = device.clone()
         .Unable(prefs) => {
             w.saved = .Some(prefs.clone())
-            return .Some(.Say { words: "This version of Tailscale can’t choose an exit node by itself, so nothing changed. Choose one from the list.", ink: .Danger, offer: .None })
+            return [.Say { words: "This version of Tailscale can’t choose an exit node by itself, so nothing changed. Choose one from the list.", ink: .Danger, offer: .None }]
         }
         .Measured { device, delay } => {
             w.delays.insert(device.clone(), delay)
-            if !s.waiting.is_empty() && s.waiting.try_remove(0) is .Some(next) { return .Some(.Exits(move next)) }
+            return s.next()
         }
     }
-    .None
+    []
 }
 
 pub fn is_measuring(s: State, w: grayscale.World) -> bool {

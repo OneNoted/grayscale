@@ -73,3 +73,36 @@ pub fn Theme.find<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: str
         if !value.is_empty() { t.sign(mut v, "clear", .Close, "Clear search", move clear, .Below) }
     }
 }
+
+priv const SEEK: f32 = 260.0
+priv const SEEK_FOLDED: f32 = 26.0
+
+@inline
+pub fn Theme.seek<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, open: bool, move show: Msg, move clear: Msg, move enter: Msg, send: |move str| -> Msg) {
+    let grown = v.spring("${key}-grown", if open { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let id = v.scope_id().child(key).child("show").child("button")
+    let hidden = ui.Color.clear()
+    let over = v.is_hovered(id)
+    let input = v.style(ui.Style {
+        font: Type.Small.font(), color: .Some(if !open { hidden } else if value.is_empty() { t.c.muted } else { t.c.text }), caret_ink: .Some(if open { t.c.accent } else { hidden })
+        bg: .Some(hidden), hover_bg: .Some(hidden), pressed_bg: .Some(hidden), pad: ui.Insets.zero()
+    })
+    v.stack(key, ui.Box { w: .Fixed(SEEK_FOLDED + (SEEK - SEEK_FOLDED) * grown), h: .Fixed(32.0) }) { mut v =>
+        v.stack("inside", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            v.row("line", ui.Box { w: .Fixed(SEEK), h: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                t.icon(mut v, "icon", .Search, 18.0, if over { t.c.text } else { t.c.muted })
+                v.field("field", label, value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
+                v.on_key(.Enter, ui.Mods {}, move enter)
+                if open { t.sign(mut v, "clear", .Close, "Close search", move clear, .Below) }
+            }
+        }
+        if !open {
+            v.stack("show", ui.Box { h: .Fill }) { mut v =>
+                v.rect("button", ui.Box { w: .Fill, h: .Fill, style: v.style(t.bare(id)) })
+                v.on_click(move show)
+                v.describe(0, label)
+                takes_ring(mut v, t.rolls)
+            }
+        }
+    }
+}

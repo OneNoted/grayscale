@@ -69,3 +69,43 @@ test "an older Tailscale that can’t choose by itself keeps the exit node in us
         }
     }
 }
+
+test "a country, a city and a server that goes offline, against a tailnet with Mullvad" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host_as(.Mullvad) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = grayscale.State {}
+                caught_up(mut s, grayscale.look()?, 10)
+                told(mut s, .Ask(.Go(.Exits)))
+                carry_out(mut s)?
+                assert s.world.suggestion() is .Some(best) && best.name == "fi-hel-wg-001"
+                told(mut s, .Exits(.Search("sweden")))
+                told(mut s, .Exits(.PressCurrent))
+                carry_out(mut s)?
+                assert s.world.takes(.Country("SE")) && s.world.trouble() is .None
+                told(mut s, .Exits(.Search("got")))
+                told(mut s, .Exits(.PressCurrent))
+                carry_out(mut s)?
+                let got = grayscale.Way.City { country: "SE", city: "GOT" }
+                assert s.world.takes(got)
+                assert s.toast is .Some(toast) && toast.words == "Internet traffic now goes through Gothenburg, Sweden."
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "pretend/sleep?name=se-got" })?
+                caught_up(mut s, grayscale.look()?, 10)
+                let .Some(trouble) = s.world.trouble() else { assert false; return }
+                assert trouble.verb.starts_with("Use ") && asked(s).is_empty()
+                told(mut s, .Exits(.Use(trouble.way.clone())))
+                carry_out(mut s)?
+                assert s.world.trouble() is .None && s.world.takes(.Country("SE")) && !s.world.takes(got)
+                told(mut s, .Exits(.Use(.Straight)))
+                carry_out(mut s)?
+                assert tailscale.prefs()?.exit is .Direct
+            }
+        }
+    }
+}

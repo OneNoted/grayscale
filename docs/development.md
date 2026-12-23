@@ -66,11 +66,13 @@ A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_su
 
 Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for a worker. A screen with its own jobs keeps them in its folder as `Job`, `Answer` and `perform`, and the app wraps them in one variant each.
 
+`World.devices()` holds a person's own devices and `World.servers()` holds Mullvad's servers. `tailscale.decode_status` splits them once, so no list of devices has to leave the servers out. A `Way` is how someone chooses to reach the internet: straight, automatic, a device, a country or a city. `World.choice_for` turns it into the best server at that moment, and `World.picked()` includes a choice that is still on its way. Mullvad's servers only speak WireGuard, so Tailscale can't ping them and Grayscale shows no delay for them.
+
 `--screen` also opens what a screen can show, such as `files/pebble`, `files/send`, `files/folder`, `serve/add` or `devices/attic-nas`.
 
 [Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `tile.blood`, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu. `boxed.blood` and the pieces only old screens use go away when the last screen has moved.
 
-Drawing can’t see which control has the keyboard. A control tells the app with `takes_ring` or `holds`, and a row reads `Theme.held` to show its actions. `Theme.open` is the one menu that is open. A container must never answer a press itself, because that takes the press from the controls inside it.
+A screen with a virtual list sets `Theme.rolls`, so the wheel also scrolls when the pointer is on a row. Drawing can’t see which control has the keyboard. A control tells the app with `takes_ring` or `holds`, and a row reads `Theme.held` to show its actions. `Theme.open` is the one menu that is open. A container must never answer a press itself, because that takes the press from the controls inside it.
 
 `Palette.tinted` turns any palette grey, keeps its contrast and leaves warnings and errors in colour. Don’t write a colour into a screen or a piece.
 

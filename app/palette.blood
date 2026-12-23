@@ -7,6 +7,7 @@ pub struct Entry {
     pub icon: grayscale.Icon
     pub title: str
     pub hint: str
+    pub also: str = ""
     pub ask: grayscale.Ask
 }
 
@@ -55,7 +56,7 @@ priv fn State.rank(mut s: State) {
         s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)]
         return
     }
-    let lines = ["${entry.title} ${entry.hint}" for entry in s.entries]
+    let lines = ["${entry.title} ${entry.hint} ${entry.also}" for entry in s.entries]
     let matcher = fuzzy.Matcher.new(.Insensitive)
     s.hits = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
 }
@@ -73,7 +74,10 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     if !(w.journey().has_page()) { out.push(Entry { icon: .Exit, title: "Choose exit node", hint: "Exit nodes", ask: .BrowseExits }) }
     for account in w.others() { out.push(Entry { icon: .Person, title: "Switch to ${grayscale.accounts.title(account)}", hint: account.user.login.clone(), ask: .Accounts(grayscale.accounts.switching(account)) }) }
     let now = grayscale.exits.now(w)
-    if now.choice { out.push(Entry { icon: .Exit, title: "Stop using exit node", hint: now.title.clone(), ask: .UseExit(.Direct) }) }
+    if now.choice { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${now.title}", also: "turn off exit node VPN disable", ask: .Leave(.Straight) }) }
+    if w.suggestion() is .Some(best) && !(w.picked() is .Automatic) && grayscale.exits.chooses_by_itself(w.known.version) {
+        out.push(Entry { icon: .Exit, title: "Use the closest exit node", hint: w.long_name_of(best), also: "automatic VPN on", ask: .Leave(.Automatic) })
+    }
     if w.known.this is .Some(this) && !this.ips.is_empty() {
         out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
     }
@@ -96,8 +100,9 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     for peer in w.devices() {
         if !w.can_leave_through(peer) || !peer.online || w.uses(peer) { continue }
-        out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .UseExit(.Device(peer.id.clone())) })
+        out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .Leave(.Device(peer.id.clone())) })
     }
+    for way in grayscale.exits.vpn_ways(w) { if !w.takes(way) { out.push(Entry { icon: .Globe, title: "Use ${w.way_title(way)}", hint: "Mullvad VPN", ask: .Leave(way.clone()) }) } }
     move out
 }
 pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("panel").child("top").child("search").child("field") }

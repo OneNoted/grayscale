@@ -4,7 +4,7 @@ namespace grayscale
 pub enum Icon {
     Overview, Devices, Exit, Files, Serve, Network, Person, Settings
     Search, Close, Check, Copy, Add, More, Filter, Sort, Command, Panel
-    ChevronDown, ChevronRight, ChevronLeft, ArrowUp, ArrowDown, External
+    ChevronDown, ChevronUp, ChevronRight, ChevronLeft, ArrowUp, ArrowDown, External
     Info, Warning, Failed, Done, Lock, Clock, Key, Loading, Undo, Refresh, Send, Play
     Sun, Moon, Desktop
     Laptop, Phone, Tablet, Server, Television, Tag
@@ -12,7 +12,7 @@ pub enum Icon {
     Document, Trash, Globe
 }
 
-priv const PATHS: [(Icon, str); 56] = [
+priv const PATHS: [(Icon, str); 57] = [
     (.Overview, "m3 10 7.1-6a3 3 0 0 1 3.8 0l7.1 6v7a4 4 0 0 1-4 4h-2v-5a3 3 0 0 0-6 0v5H7a4 4 0 0 1-4-4Z")
     (.Devices, "M5 15V8a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3M2.5 18.5H10M16 11h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2ZM16.95 17.65h1.1v1.1h-1.1Z")
     (.Exit, "M14 4h3a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-3M3 12h12M10.5 7.5 15 12l-4.5 4.5")
@@ -32,6 +32,7 @@ priv const PATHS: [(Icon, str); 56] = [
     (.Command, "M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z")
     (.Panel, "M8 3h8a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5ZM9 3v18")
     (.ChevronDown, "m6.5 9 4.8 4.8a1 1 0 0 0 1.4 0L17.5 9")
+    (.ChevronUp, "m6.5 15 4.8-4.8a1 1 0 0 1 1.4 0L17.5 15")
     (.ChevronRight, "m9 6.5 4.8 4.8a1 1 0 0 1 0 1.4L9 17.5")
     (.ChevronLeft, "m15 6.5-4.8 4.8a1 1 0 0 0 0 1.4l4.8 4.8")
     (.ArrowUp, "M12 20V4m-6 6 6-6 6 6")

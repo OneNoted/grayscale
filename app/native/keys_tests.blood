@@ -23,7 +23,7 @@ fn crowd() -> grayscale.State {
 }
 
 fn opened(mut s: grayscale.State) -> ui.Scene<grayscale.Msg> {
-    let w = ui.Scene.open<grayscale.Msg>(1024, 1100.0, 720.0)
+    let w = ui.Scene.open<grayscale.Msg>(1024, 1100.0, s.world.window.h)
     let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
     move w
 }
@@ -223,8 +223,43 @@ test "Down and Enter use an exit node from the keyboard" {
     s.screen = .Exits
     let w = opened(mut s)
     press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Down, ui.Mods {})
+    focused(mut w, mut s, grayscale.exits.field())
     press(mut w, mut s, .Enter, ui.Mods {})
     assert asked(s) == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
+}
+
+test "typing on the exit node screen searches it, and Enter goes there" {
+    let s = vpn()
+    s.screen = .Overview
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: '3' }, ui.Mods { cmd: true })
+    assert s.screen is .Exits
+    wait(mut w, mut s)
+    assert w.focused() == grayscale.exits.field()
+    s.jobs.clear()
+    typed_text(mut w, mut s, "go")
+    typed_text(mut w, mut s, "t")
+    assert s.exits.query == "got"
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("se-got-wg-002"), before: .Direct }]
+    typed_text(mut w, mut s, "f")
+    typed_text(mut w, mut s, "i")
+    assert s.exits.query == "fi"
+    press(mut w, mut s, .Backspace, ui.Mods {})
+    assert s.exits.query == "f"
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.exits.query.is_empty() && !s.exits.is_seeking()
+}
+
+test "clicking an exit node uses it, and typing still searches afterwards" {
+    let s = vpn()
+    let w = opened(mut s)
+    click(mut w, mut s, 600.0, 206.0)
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
+    wait(mut w, mut s)
+    typed_text(mut w, mut s, "s")
+    assert s.exits.query == "s"
 }
 
 test "the control with the keyboard has a ring around it" {
@@ -240,13 +275,15 @@ test "the control with the keyboard has a ring around it" {
     }
 }
 
-test "the wheel scrolls exit nodes with the pointer on a button, and settings with it on a switch" {
-    let s = travelled(300)
-    told(mut s, .Exits(.Toggle("Germany")))
+test "the wheel scrolls exit nodes anywhere on the page, and settings with it on a switch" {
+    let s = vpn()
+    s.world.window.h = 480.0
+    told(mut s, .Exits(.Toggle("true/SE")))
     let w = opened(mut s)
-    for x in [400.0f32, 690.0] {
+    for x in [500.0f32, 700.0, 950.0] {
         let before = s.exits.list.offset()
-        feed(mut w, mut s, .Wheel { x, y: 400.0, dy: 200.0 })
+        feed(mut w, mut s, .Move { x, y: 300.0 })
+        feed(mut w, mut s, .Wheel { x, y: 300.0, dy: 40.0 })
         assert s.exits.list.offset() > before
     }
     let t = connected()

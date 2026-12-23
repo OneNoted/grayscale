@@ -2,7 +2,8 @@ namespace grayscale
 
 pub const ROW: f32 = 48.0
 priv const ICON: f32 = 20.0
-priv const GAP: f32 = 14.0
+pub const GAP: f32 = 14.0
+pub const INDENT: f32 = ICON + GAP
 priv const LEAST: f32 = 150.0
 
 @derive(Copy, Eq)
@@ -23,6 +24,7 @@ pub struct Row {
     pub progress: Option<Progress> = .None
     pub still: bool = false
     pub moves: bool = false
+    pub here: bool = false
     pub inset: f32 = 0.0
     pub width: f32 = 0.0
 }
@@ -34,7 +36,7 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
     let id = v.scope_id().child(key)
     let side = id.child("main").child("side")
     let live = !r.still && !(r.phase is .Off)
-    let over = live && (v.hover_within(id) || t.held == side)
+    let over = live && (v.hover_within(id) || t.held == side || r.here)
     let lit = v.spring("${key}-lit", if over { 1.0 } else { 0.0 }, POINT)
     let shown = r.acts is .Always || (over && r.acts is .Pointed)
     let style = v.style(ui.Style {
@@ -58,7 +60,7 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
         }
         if r.progress is .Some(progress) { t.thread(mut v, r.lead(), r.width_in(t) - r.lead(), progress) }
     }
-    if live { holds(mut v, side) }
+    if live { holds(mut v, side, t.rolls) }
 }
 
 priv fn Row.width_in(r: Row, t: Theme) -> f32 { if r.width > 0.0 { r.width } else { t.column } }

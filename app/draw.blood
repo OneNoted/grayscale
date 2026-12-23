@@ -4,7 +4,7 @@ pub fn page_id() -> ui.Id { ui.key("root").child("body").child("page") }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let colour = v.spring("colour", if s.world.journey().has_colour() { 1.0 } else { 0.0 }, ui.motion.DRIFT)
-    let t = s.theme.shown(colour, s.world.column())
+    let t = s.theme.shown(colour, s.world.column(), s.screen is .Exits)
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: canvas }) { mut v =>
         shortcuts(mut v)

@@ -2,32 +2,76 @@ namespace grayscale.exits
 
 pub const BUILT: bool = true
 
+pub struct Place {
+    pub key: str
+    pub country: str
+    pub city: str = ""
+    pub way: grayscale.Way
+    pub title: str
+    pub fact: str = ""
+    pub best: str
+    pub online: bool
+    pub vpn: bool
+    pub more: str = ""
+    pub open: bool = false
+    pub inner: bool = false
+}
+
 pub enum Row {
-    Now
+    Trouble
+    Straight
     Automatic
-    Heading { words: str }
-    Node { at: u64, title: str, detail: str, code: str, depth: u64 }
-    Place { key: str, title: str, detail: str, code: str, depth: u64, best: u64, nodes: Vec<u64>, open: bool }
+    Suggested { device: str }
+    Heading { words: str, measures: bool, tight: bool }
+    Gap
+    Device { id: str, inner: bool }
+    Place { place: Place }
+    Server { id: str }
+    NoVpn
+    NoNodes
     Nothing
-    Options
+    More { count: u64 }
+    NearYou
+    Offer
+    End
 }
 
 pub struct State {
     pub query: str = ""
+    pub searching: bool = false
+    pub spent: bool = false
     pub open: Vec<str> = []
     pub rows: Vec<Row> = []
     pub at: Option<u64> = .None
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
     pub waiting: Vec<Job> = []
+    pub measured: Vec<str> = []
+    pub recent: Vec<grayscale.Way> = []
 }
 
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Search { query: str }
+    Seek
+    Close
+    Use { way: grayscale.Way }
     Toggle { place: str }
     Step { by: i64 }
+    Spread { open: bool }
+    Press { row: u64 }
+    PressCurrent
     Scroll { dy: f32 }
     Measure
 }
 
-pub fn Row.is_choice(row: Row) -> bool { row is .Automatic | .Node { .. } | .Place { .. } }
+pub fn Row.is_choice(row: Row) -> bool { !(row is .Trouble | .Heading { .. } | .Gap | .Nothing | .More(_) | .End) }
+
+pub fn Row.height(row: Row) -> f32 {
+    match row {
+        .Heading { tight, .. } => if tight { 28.0 } else { 56.0 }
+        .Gap => 28.0
+        .Nothing => 160.0
+        .End => 40.0
+        _ => grayscale.ROW
+    }
+}
