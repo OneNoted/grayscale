@@ -1,0 +1,13 @@
+namespace tailscale
+
+priv fn escaped(part: str) -> str {
+    let out: str = ""
+    std.enc.push_percent(mut out, part, .Component)
+    move out
+}
+
+priv fn unescaped(part: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_lossy(mut out, part)
+    move out
+}
