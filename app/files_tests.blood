@@ -19,7 +19,7 @@ pub fn sharing() -> grayscale.State {
 }
 
 pub fn answered(mut s: grayscale.State, move answer: grayscale.files.Answer) {
-    told(mut s, .Arrived(.Finished { job: .Files(.ReadInbox), answer: .Files(move answer) }))
+    finished(mut s, .Files(.ReadInbox), .Files(move answer))
 }
 
 fn news(mut s: grayscale.State, move news: grayscale.files.News) { told(mut s, .Arrived(.Files(move news))) }
@@ -72,7 +72,7 @@ test "chosen files are kept while moving between folders" {
     let s = choosing(.None)
     pick(mut s, .Press(1))
     pick(mut s, .Press(0))
-    assert s.jobs.contains(.Files(.List("/home/mira/Photos")))
+    assert asked(s).contains(.Files(.List("/home/mira/Photos")))
     answered(mut s, .Listed { folder: "/home/mira", entries: [entry("late.txt", .File, 1)] })
     assert rows(s).is_empty()
     pick(mut s, .Up)
@@ -103,7 +103,7 @@ test "sending asks for a device and starts every file" {
     assert s.files.transfers.len() == 2
     assert s.files.transfers[0].peer == "lantern"
     assert s.files.commands.len() == 2
-    assert !s.jobs.any { job => job is .Connect(_) }
+    assert !asked(s).any { job => job is .Connect(_) }
 }
 
 test "going back from the devices keeps the files" {
@@ -220,9 +220,9 @@ test "deleting a waiting file asks first" {
     let s = sharing()
     s.jobs = []
     told(mut s, .Files(.AskDelete("a.txt")))
-    assert !s.jobs.contains(.Files(.Delete("a.txt")))
+    assert !asked(s).contains(.Files(.Delete("a.txt")))
     told(mut s, .Files(.Delete("a.txt")))
-    assert s.jobs.contains(.Files(.Delete("a.txt")))
+    assert asked(s).contains(.Files(.Delete("a.txt")))
 }
 
 test "another folder is remembered, and an open chooser survives news" {
@@ -233,7 +233,7 @@ test "another folder is remembered, and an open chooser survives news" {
     pick(mut s, .Visit("/home/mira/Boat"))
     told(mut s, .Files(.UseFolder))
     assert s.files.places.saves == "/home/mira/Boat"
-    assert s.jobs.contains(.Files(.Remember("/home/mira/Boat")))
+    assert asked(s).contains(.Files(.Remember("/home/mira/Boat")))
 }
 
 test "the desktop’s own folder names are understood" {
@@ -241,4 +241,47 @@ test "the desktop’s own folder names are understood" {
     assert grayscale.files.user_folder(words, "DOWNLOAD", "/home/mira") == .Some("/home/mira/Hämtningar")
     assert grayscale.files.user_folder(words, "MUSIC", "/home/mira") == .Some("/data/music")
     assert grayscale.files.user_folder(words, "VIDEOS", "/home/mira") is .None
+}
+
+test "trying a save again uses the folder chosen now, and never saves one file twice at once" {
+    let s = sharing()
+    answered(mut s, .Waiting([waiting("a.txt")]))
+    told(mut s, .Files(.Save("a.txt")))
+    news(mut s, .Ended { id: 1, ending: .Refused("The folder is full.") })
+    s.files.places.saves = "/home/mira/Boat"
+    told(mut s, .Files(.Save("a.txt")))
+    told(mut s, .Files(.Retry(1)))
+    assert [x.load.id for x in s.files.transfers if !x.is_over()] == [2]
+    news(mut s, .Ended { id: 2, ending: .Refused("The folder is full.") })
+    s.files.places.saves = "/home/mira/Photos"
+    told(mut s, .Files(.Retry(2)))
+    assert s.files.transfers[0].load.errand == grayscale.files.Errand.Save("/home/mira/Photos")
+    assert s.files.transfers[0].size == 2_400_000
+}
+
+test "a list read before a file was deleted never brings it back" {
+    let s = sharing()
+    s.screen = .Files
+    answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt")]))
+    synced(mut s, mine())
+    let early = ticket_of(s, .Files(.ReadInbox))
+    told(mut s, .Files(.Delete("a.txt")))
+    finished(mut s, .Files(.Delete("a.txt")), .Files(.Deleted))
+    let late = ticket_of(s, .Files(.ReadInbox))
+    assert early != late
+    returned(mut s, late, .Files(.Waiting([waiting("b.txt")])))
+    returned(mut s, early, .Files(.Waiting([waiting("a.txt"), waiting("b.txt")])))
+    assert [file.name.clone() for file in s.files.waiting()] == ["b.txt"]
+    assert s.toast is .None
+}
+
+test "a file that arrives while the list is being read is not missed" {
+    let s = sharing()
+    s.screen = .Files
+    synced(mut s, mine())
+    let early = ticket_of(s, .Files(.ReadInbox))
+    news(mut s, .Arrived)
+    returned(mut s, ticket_of(s, .Files(.ReadInbox)), .Files(.Waiting([waiting("late.txt")])))
+    returned(mut s, early, .Files(.Waiting([])))
+    assert s.files.count() == "1"
 }

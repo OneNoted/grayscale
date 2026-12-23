@@ -1,11 +1,11 @@
 namespace grayscale.tests
 
 fn carry_out(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } fails { tailscale.ApiError } {
-    for job in std.mem.replace(mut s.jobs, []) {
-        let answer = job.perform("")
-        told(mut s, .Arrived(.Finished { job: job.clone(), answer: move answer }))
+    for ticket in std.mem.replace(mut s.jobs, []) {
+        let answer = ticket.perform("")
+        told(mut s, .Arrived(.Finished { ticket: ticket.id, answer: move answer, at: 5 }))
     }
-    synced(mut s, tailscale.status()?)
+    caught_up(mut s, grayscale.look()?, 10)
 }
 
 test "the switch, exit nodes and ping reach the daemon" {
@@ -23,7 +23,7 @@ test "the switch, exit nodes and ping reach the daemon" {
             assert ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(socket.clone()) } {
                 let s = grayscale.State {}
-                synced(mut s, tailscale.status()?)
+                caught_up(mut s, grayscale.look()?, 10)
                 assert s.world.journey() is .Connected
                 let exit = ""
                 for peer in s.world.devices() { if peer.offers_exit && peer.online { exit = peer.id.clone() } }

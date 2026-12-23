@@ -1,12 +1,10 @@
 namespace grayscale
 
 pub enum Event {
-    Synced { status: tailscale.Status, now: std.time.Timestamp, tick: u64 }
+    Synced { look: Look, now: std.time.Timestamp, asked: u64, tick: u64 }
     Lost { error: tailscale.ApiError, now: std.time.Timestamp }
     Warned { warnings: Vec<tailscale.Warning> }
-    Finished { job: Job, answer: Answer }
-    Prefs { prefs: tailscale.Prefs }
-    Accounts { accounts: Accounts }
+    Finished { ticket: u64, answer: Answer, at: u64 }
     Suggested { device: str }
     Files { news: files.News }
 }
@@ -15,7 +13,6 @@ priv shareable extern service Wake {
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
 }
 
-pub const ASSISTANTS: u64 = 3
 priv const WAKE: u64 = 64
 priv const GROUP_MS: i64 = 60
 priv const RETRY_NS: u64 = 250_000_000
@@ -38,24 +35,19 @@ pub fn Mailbox.close(move m: Mailbox) {
     std.sync.Shared.release_atomic(move window)
 }
 
-priv fn refresh(mailbox: Mailbox, mut seen: str) needs { tailscale.Daemon, std.sys.Clock, Wake } {
-    let who = ""
-    let event = try {
-        let status = tailscale.status()?
-        who = identity(status)
-        Event.Synced { status: move status, now: std.sys.Clock.wall(), tick: std.sys.Clock.now() }
-    } catch { error => Event.Lost { error: move error, now: std.sys.Clock.wall() } }
-    mailbox.post(move event)
-    if !who.is_empty() && who != seen { catch_up(mailbox) }
-    seen = move who
+priv fn refresh(mailbox: Mailbox) needs { tailscale.Daemon, std.sys.Clock, Wake } {
+    let asked = std.sys.Clock.now()
+    mailbox.post(try {
+        let look = look()?
+        Event.Synced { look: move look, now: std.sys.Clock.wall(), asked, tick: std.sys.Clock.now() }
+    } catch { error => Event.Lost { error: move error, now: std.sys.Clock.wall() } })
 }
 
-pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64)
+pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64, stop: std.sync.WaitFlag)
     needs { tailscale.Daemon, std.sys.Clock, Wake }
 {
-    let seen = ""
-    loop {
-        refresh(mailbox, mut seen)
+    while !stop.is_set() {
+        refresh(mailbox)
         match nudges.recv_timeout(every_ms * 1_000_000) {
             .Ok(_) => std.sys.Clock.sleep(std.time.millis(GROUP_MS))
             .Err(.Closed) => return
@@ -64,24 +56,16 @@ pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64)
     }
 }
 
-pub fn work(mailbox: Mailbox, jobs: std.sync.Channel<Job>, nudges: std.sync.Channel<bool>, settings: str)
-    needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, Wake }
+pub fn work(mailbox: Mailbox, tickets: std.sync.Channel<Ticket>, nudges: std.sync.Channel<bool>, quit: std.sync.WaitFlag, settings: str)
+    needs { tailscale.Daemon, std.sys.Clock, std.sys.Process, std.sys.Fs, Wake }
 {
     loop {
-        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
-        let answer = job.perform(settings)
-        mailbox.post(.Finished { job: move job, answer: move answer })
-        let _ = nudges.try_send(true)
-    }
-}
-
-pub fn assist(mailbox: Mailbox, jobs: std.sync.Channel<Job>, settings: str)
-    needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, Wake }
-{
-    loop {
-        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
-        let answer = job.perform(settings)
-        mailbox.post(.Finished { job: move job, answer: move answer })
+        let ticket = tickets.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        if quit.is_set() { return }
+        let answer = ticket.perform(settings)
+        let quiet = ticket.job is .Files(_) | .Serve(_) | .Network(_) && !(answer is .Elsewhere)
+        mailbox.post(.Finished { ticket: ticket.id, answer: move answer, at: std.sys.Clock.now() })
+        if !quiet { let _ = nudges.try_send(true) }
     }
 }
 
@@ -93,9 +77,8 @@ pub fn listen(mailbox: Mailbox, nudges: std.sync.Channel<bool>, stop: std.sync.W
             heard = true
             match move notice {
                 .HealthChanged(warnings) => mailbox.post(.Warned(move warnings))
-                .PrefsChanged(prefs) => { mailbox.post(.Prefs(move prefs)); let _ = nudges.try_send(true) }
                 .ExitNodeSuggested(id) => mailbox.post(.Suggested(move id))
-                .StateChanged(_) | .NetworkChanged | .SignInAt(_) | .SignedIn => { let _ = nudges.try_send(true) }
+                .PrefsChanged(_) | .StateChanged(_) | .NetworkChanged | .SignInAt(_) | .SignedIn => { let _ = nudges.try_send(true) }
                 .FilesWaiting => mailbox.post(.Files(.Arrived))
                 .Receiving(files) => mailbox.post(.Files(.Arriving(move files)))
                 _ => {}

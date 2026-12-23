@@ -1,0 +1,82 @@
+namespace grayscale
+
+@derive(Copy)
+enum Duty { Poll, Listen, Work, Assist, Carry }
+
+const CREW: [Duty; 9] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry]
+priv const GRACE_NS: u64 = 250_000_000
+
+pub struct Lines {
+    inbox: std.sync.Channel<Event>
+    jobs: std.sync.Channel<Ticket>
+    aside: std.sync.Channel<Ticket>
+    orders: std.sync.Channel<Order>
+    nudges: std.sync.Channel<bool>
+    window: std.sync.Shared<std.sync.Atomic<u64>>
+    stop: std.sync.WaitFlag
+    quit: std.sync.WaitFlag
+    idle: std.sync.WaitFlag
+    busy: std.sync.Atomic<u64>
+}
+
+pub fn Lines.open() -> Lines {
+    Lines {
+        inbox: std.sync.Channel.unbounded<Event>()
+        jobs: std.sync.Channel.unbounded<Ticket>()
+        aside: std.sync.Channel.unbounded<Ticket>()
+        orders: std.sync.Channel.unbounded<Order>()
+        nudges: std.sync.Channel.new<bool>(1)
+        window: std.sync.Shared.new_atomic<u64>(0)
+        stop: std.sync.WaitFlag.new()
+        quit: std.sync.WaitFlag.new()
+        idle: std.sync.WaitFlag.new()
+        busy: std.sync.Atomic.new<u64>(CREW.len())
+    }
+}
+
+pub fn Lines.close(move l: Lines) {
+    let Lines { inbox, jobs, aside, orders, nudges, window, stop, quit, idle, .. } = move l
+    orders.close_drain { move order => Order.release(move order) }
+    inbox.release()
+    jobs.release()
+    aside.release()
+    nudges.release()
+    window.release_atomic()
+    stop.close()
+    quit.close()
+    idle.close()
+}
+
+pub fn Lines.send(l: Lines, move ticket: Ticket) {
+    let _ = if ticket.job.is_aside() { l.aside.try_send(move ticket) } else { l.jobs.try_send(move ticket) }
+}
+
+fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
+    needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
+{
+    let mailbox = Mailbox { events: l.inbox.sink(), window: l.window.share() }
+    match duty {
+        .Poll | .Listen => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.stop) } {
+            if duty is .Poll { poll(mailbox, l.nudges, options.every_ms, l.stop) } else { listen(mailbox, l.nudges, l.stop) }
+        }
+        .Work | .Assist | .Carry => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.quit) } {
+            match duty {
+                .Work => work(mailbox, l.jobs, l.nudges, l.quit, settings)
+                .Assist => work(mailbox, l.aside, l.nudges, l.quit, settings)
+                .Carry | .Poll | .Listen => carry(mailbox, l.orders)
+            }
+        }
+    }
+    mailbox.close()
+    if l.busy.fetch_sub(1, .AcqRel) == 1 { l.idle.notify_all() }
+}
+
+pub fn Lines.dismiss(l: Lines, code: u8) needs { std.sys.Process } {
+    l.jobs.close()
+    l.aside.close()
+    l.orders.close()
+    l.nudges.close()
+    l.stop.notify_all()
+    if !l.idle.wait_timeout(GRACE_NS) { l.quit.notify_all() }
+    if !l.idle.wait_timeout(GRACE_NS) { std.sys.Process.exit(code) }
+}

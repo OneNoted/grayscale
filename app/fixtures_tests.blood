@@ -25,7 +25,23 @@ pub fn told(mut s: grayscale.State, move msg: grayscale.Msg) {
 }
 
 pub fn synced(mut s: grayscale.State, move status: tailscale.Status) {
-    told(mut s, .Arrived(.Synced { status: move status, now: std.time.Timestamp { ns: 1_798_000_000_000_000_000 }, tick: 1 }))
+    let who = grayscale.Who.of("", status)
+    caught_up(mut s, grayscale.Look { who, status: move status }, 10)
+}
+
+pub fn overtaken(mut s: grayscale.State, move status: tailscale.Status) {
+    let who = grayscale.Who.of("", status)
+    caught_up(mut s, grayscale.Look { who, status: move status }, 1)
+}
+
+pub fn caught_up(mut s: grayscale.State, move look: grayscale.Look, asked: u64) {
+    told(mut s, .Arrived(.Synced { look: move look, now: std.time.Timestamp { ns: 1_798_000_000_000_000_000 }, asked, tick: 1 }))
+}
+
+pub fn same(s: grayscale.State) -> grayscale.Look {
+    let status = s.world.known.clone()
+    status.peers.retain { peer => !s.world.is_this(peer) }
+    grayscale.Look { who: s.world.who.clone() ?? grayscale.Who {}, status }
 }
 
 pub fn lost(mut s: grayscale.State, move error: tailscale.ApiError) {
@@ -40,3 +56,30 @@ pub fn connected() -> grayscale.State {
 }
 
 pub fn names(s: grayscale.State) -> Vec<str> { [s.world.devices()[i].name.clone() for i in s.devices.rows] }
+
+pub fn asked(s: grayscale.State) -> Vec<grayscale.Job> { [ticket.job.clone() for ticket in s.jobs] }
+
+pub fn ticket_of(s: grayscale.State, job: grayscale.Job) -> u64 {
+    for ticket in s.world.running { if ticket.job == job { return ticket.id } }
+    0
+}
+
+pub fn returned(mut s: grayscale.State, ticket: u64, move answer: grayscale.Answer) { told(mut s, .Arrived(.Finished { ticket, answer: move answer, at: 5 })) }
+
+pub fn finished(mut s: grayscale.State, job: grayscale.Job, move answer: grayscale.Answer) {
+    if !s.world.is_running(job) { s.world.running.push(grayscale.Ticket { id: 1_000, account: "", job: job.clone() }) }
+    returned(mut s, ticket_of(s, job), move answer)
+}
+
+pub fn prefer(mut s: grayscale.State, move prefs: tailscale.Prefs) {
+    let look = same(s)
+    look.prefs = .Some(move prefs)
+    caught_up(mut s, move look, 10)
+}
+
+pub fn belong(mut s: grayscale.State, move accounts: grayscale.Accounts) {
+    let look = same(s)
+    if accounts is .Known { current, .. } { look.who.account = current.clone() }
+    look.accounts = move accounts
+    caught_up(mut s, move look, 10)
+}

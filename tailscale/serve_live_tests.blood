@@ -29,7 +29,7 @@ test "serve entries are added, listed and removed" {
                 let saved = tailscale.serve_config()?
                 assert [entry.url() for entry in saved.entries] == ["https://$HOST/", "https://$HOST:8443/photos", "tcp://:5432"]
                 assert [entry.funnel for entry in saved.entries] == [false, true, false]
-                saved.remove(web(8443, "/photos", true))
+                let _ = saved.remove(web(8443, "/photos", true))
                 saved.save()?
                 let left = tailscale.serve_config()?
                 assert [entry.url() for entry in left.entries] == ["https://$HOST/", "tcp://:5432"]
@@ -78,7 +78,7 @@ test "fields this app does not know survive an edit" {
                 assert config.entries.len() == 2
                 assert config.entries[1].owner == tailscale.ServeOwner.Service("svc:db")
                 config.add(web(8443, "/", false))
-                config.remove(web(8443, "/", false))
+                let _ = config.remove(web(8443, "/", false))
                 config.save()?
                 let kept = tailscale.Daemon.call(tailscale.Request { path: "serve-config" })?
                 assert std.bytes.to_str(kept.body)? == odd
@@ -131,6 +131,47 @@ test "making a port public keeps settings this client doesn’t know" {
                 saved.publish(saved.entries[0].clone(), false)
                 saved.save()?
                 assert !tailscale.serve_config()?.entries[0].funnel
+            }
+        }
+    }
+}
+
+fn wire(port: u64) -> tailscale.Served {
+    tailscale.Served { listener: .Tcp { port, tls_host: .None }, target: .Forward("127.0.0.1:$port") }
+}
+
+test "a removed entry comes back only where nothing took its place, and never opens its port to the internet" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let config = tailscale.serve_config()?
+                config.add(web(8443, "/docs", true))
+                config.add(wire(5432))
+                let docs = config.remove(web(8443, "/docs", true))
+                let database = config.remove(wire(5432))
+                assert config.entries.len() == 1
+
+                config.add(web(8443, "/docs/", false))
+                config.add(web(5432, "/", false))
+                assert !config.restore(docs)
+                assert !config.restore(database)
+                let _ = config.remove(web(8443, "/docs/", false))
+                let _ = config.remove(web(5432, "/", false))
+                config.add(wire(8443))
+                assert !config.restore(docs)
+                let _ = config.remove(wire(8443))
+
+                assert config.restore(docs)
+                assert config.restore(database)
+                assert [entry.funnel for entry in config.entries] == [false, false, false]
+                config.save()?
+                assert tailscale.serve_config()?.entries == config.entries
             }
         }
     }

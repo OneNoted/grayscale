@@ -87,7 +87,7 @@ priv fn draw_routes(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: gra
                 t.button(mut v, "open", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN })))
             }
         }
-        let phase = if w.is_changing(.Subnets([])) { grayscale.Phase.Busy } else { grayscale.Phase.Ready }
+        let phase = if w.is_changing(.DropSubnet("")) { grayscale.Phase.Busy } else { grayscale.Phase.Ready }
         t.entry(mut v, "add", grayscale.Entry { label: "Add a network", value: s.route.clone(), placeholder: "192.168.1.0/24", error: s.route_error.clone(), verb: "Add", phase }, .AddRoute) { move text => .Route(move text) }
     }
 }

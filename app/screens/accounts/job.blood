@@ -22,11 +22,11 @@ pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon } {
     } catch { error => grayscale.refusal(error) }
 }
 
-pub fn begin(mut w: grayscale.World, job: Job) { if job is .Switch { title, .. } { w.start_switching(title) } }
+pub fn begin(mut w: grayscale.World, job: Job) { if job is .Switch { title, .. } { w.moving = .Switching { to: title.clone(), landed: .None } } }
 
-pub fn settle(mut w: grayscale.World, answer: Answer) -> Option<grayscale.Ask> {
+pub fn settle(mut w: grayscale.World, answer: Answer, at: u64) -> Option<grayscale.Ask> {
     match answer {
-        .Switched => w.land()
+        .Switched => if w.moving is .Switching { to, .. } { w.moving = .Switching { to: to.clone(), landed: .Some(at) } }
         .Added => return .Some(.SignIn)
         .Removed(id) => w.accounts = match w.accounts {
             .Known { all, current } => .Known { all: [account.clone() for account in all if account.id != id], current: current.clone() }

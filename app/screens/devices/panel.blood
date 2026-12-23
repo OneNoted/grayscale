@@ -39,8 +39,8 @@ priv fn draw_actions(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Them
             }
         }
         v.row("more", ui.Box { gap: 8.0 }) { mut v =>
-            if peer.exit_node { t.button(mut v, "exit", "Stop using exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
-            else if peer.offers_exit && peer.online && other { t.button(mut v, "exit", "Use as exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(.Device(peer.id.clone())))) }
+            if w.uses(peer) { t.button(mut v, "exit", "Stop using exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
+            else if w.can_leave_through(peer) && peer.online { t.button(mut v, "exit", "Use as exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(.Device(peer.id.clone())))) }
             t.button(mut v, "admin", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(admin_page(peer))))
         }
         if w.ping is .Some(pong) && pong.device == peer.id {
@@ -60,7 +60,7 @@ priv fn draw_addresses(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Th
         v.col("list", ui.Box { w: .Fill }) { mut v =>
             if !peer.dns_name.is_empty() { t.copyable(mut v, "dns", grayscale.without_dot(peer.dns_name), w.copied) { what => .Ask(.Copy(what.clone())) } }
             for i in 0..peer.ips.len() { t.copyable(mut v, "ip-${i}", peer.ips[i], w.copied) { what => .Ask(.Copy(what.clone())) } }
-            if peer.runs_ssh { t.copyable(mut v, "ssh", "ssh ${grayscale.shell_word(peer.name)}", w.copied) { what => .Ask(.Copy(what.clone())) } }
+            if peer.runs_ssh { t.copyable(mut v, "ssh", grayscale.ssh_command(peer.name), w.copied) { what => .Ask(.Copy(what.clone())) } }
         }
     }
 }

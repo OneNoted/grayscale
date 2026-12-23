@@ -1,0 +1,40 @@
+namespace grayscale.tests
+
+fn words_in(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "" }
+
+test "a program started for the person outlives the time Grayscale waits for it, in a session of its own" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let note = folder.join("note")?
+        let asked = std.sys.Clock.now()
+        let going = grayscale.set_going("sh", ["-c", "cut -d' ' -f1,6 /proc/$$$$/stat > \"$$0\"; sleep 1; echo done >> \"$$0\"", note.clone()], 200_000_000)
+        assert going is .Still
+        assert std.sys.Clock.now() - asked < 800_000_000
+        for _ in 0..300 { if !words_in(note).contains("done") { std.sys.Clock.sleep(std.time.millis(10)) } }
+        let lines = words_in(note).lines()
+        assert lines.len() == 2 && lines[1] == "done"
+        let ids = lines[0].split(" ")
+        assert ids[0] == ids[1]
+    }
+}
+
+test "a program that ends at once says how it went" {
+    provide { std.sys.Host } {
+        assert grayscale.set_going("true", [], 2_000_000_000) is .Done
+        assert grayscale.set_going("false", [], 2_000_000_000) is .Failed
+        assert grayscale.set_going("no-such-program-here", [], 2_000_000_000) is .Absent
+    }
+}
+
+layer NoPrograms: std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { fail std.sys.io(.Denied, cmd.program) }
+    ..
+}
+
+test "an address that is not a web page is never opened" {
+    provide { std.sys.Host, NoPrograms } {
+        let .Failed(why) = grayscale.open_page("file:///srv/notes.txt") else { assert false; return }
+        assert why == "Grayscale only opens web pages, so it didn’t open “file:///srv/notes.txt”."
+    }
+}

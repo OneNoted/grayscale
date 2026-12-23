@@ -37,3 +37,13 @@ test "a folder name can’t change the command a person pastes" {
     assert grayscale.shell_word("it's") == "'it'\\''s'"
     assert grayscale.shell_word("--bg") == "'--bg'"
 }
+
+test "a device whose name starts with a dash is still a name to ssh" {
+    assert grayscale.ssh_command("attic-nas") == "ssh -- attic-nas"
+    assert grayscale.ssh_command("-v") == "ssh -- '-v'"
+}
+
+test "only web pages count as web pages" {
+    for good in ["https://login.example.com/a/1", "http://100.64.0.1:5252", "HTTPS://example.com"] { assert grayscale.is_web(good) }
+    for bad in ["file:///srv/notes.txt", "javascript:alert(1)", "--help", "example.com", "ssh://nas", "", " https://example.com"] { assert !grayscale.is_web(bad) }
+}

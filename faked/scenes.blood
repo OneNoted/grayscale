@@ -1,7 +1,7 @@
 namespace faked
 
 @derive(Copy, Eq, Show)
-pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy }
+pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old }
 
 pub fn Scene.from_name(name: str) -> Option<Scene> {
     match name {
@@ -11,6 +11,9 @@ pub fn Scene.from_name(name: str) -> Option<Scene> {
         "needs-approval" => .Some(.NeedsApproval)
         "stopped" => .Some(.Stopped)
         "unhealthy" => .Some(.Unhealthy)
+        "guest" => .Some(.Guest)
+        "stalled" => .Some(.Stalled)
+        "old" => .Some(.Old)
         _ => .None
     }
 }
@@ -20,6 +23,9 @@ priv fn new_world(scene: Scene, born: std.time.Timestamp) -> World {
     world.waiting = [Waiting { name: "ferry-tickets.pdf", size: 184_320 }, Waiting { name: "sourdough notes.txt", size: 2_048 }]
     match scene {
         .Home => ()
+        .Guest => world.operator = false
+        .Stalled => world.stalled = true
+        .Old => world.version = "1.84.3"
         .Large => world.accounts[0].peers = crowd(400)
         .SignedOut => {
             world.accounts = []

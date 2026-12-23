@@ -30,6 +30,9 @@ pub struct Served {
     pub funnel: bool = false
 }
 
+@derive(Eq, Show)
+pub struct Removed { pub entry: Served, pub handler: str, pub port: str }
+
 pub struct ServeConfig {
     pub entries: Vec<Served>
     priv etag: str
@@ -63,7 +66,7 @@ pub fn ServeConfig.add(mut config: ServeConfig, entry: Served) {
     match entry.listener {
         .Web { host, port, mount, https } => {
             let at = "$host:$port"
-            let twin = if mount.ends_with("/") { mount[0..mount.len() - 1].clone() } else { "$mount/" }
+            let twin = if mount.ends_with("/") { bare(mount) } else { "$mount/" }
             config.put(base, ["TCP", std.text.show(port)], .Some(truth(if https { "HTTPS" } else { "HTTP" })))
             config.put(base, ["Web", at.clone(), "Handlers", twin], .None)
             config.put(base, ["Web", at.clone(), "Handlers", mount.clone()], .Some(web_handler(entry.target)))
@@ -89,27 +92,58 @@ pub fn ServeConfig.publish(mut config: ServeConfig, entry: Served, public: bool)
     config.entries = read_entries(config.raw)
 }
 
-pub fn ServeConfig.remove(mut config: ServeConfig, entry: Served) {
+pub fn ServeConfig.remove(mut config: ServeConfig, entry: Served) -> Removed {
     let base = owner_path(entry.owner)
-    let port_name: str = ""
-    let host_port: str = ""
-    match entry.listener {
-        .Web { host, port, mount, .. } => {
-            port_name = std.text.show(port)
-            host_port = "$host:$port"
-            config.put(base, ["Web", host_port.clone(), "Handlers", mount.clone()], .None)
-        }
-        .Tcp { port, tls_host } => {
-            port_name = std.text.show(port)
-            if tls_host is .Some(host) { host_port = "$host:$port" }
-            config.put(base, ["TCP", port_name.clone()], .None)
-        }
-    }
+    let port: Vec<str> = ["TCP", std.text.show(entry.listener.port())]
+    let removed = Removed { entry: entry.clone(), handler: config.json_at(base, entry.listener.place()), port: config.json_at(base, port) }
+    config.put(base, entry.listener.place(), .None)
     config.entries = read_entries(config.raw)
-    let port_in_use = config.entries.any { other => other.owner == entry.owner && other.listener.port() == entry.listener.port() }
-    if !port_in_use { config.put(base, ["TCP", port_name], .None) }
-    let host_in_use = config.entries.any { other => other.owner == entry.owner && other.listener.host_port() == host_port }
-    if !host_in_use { config.put(base, ["AllowFunnel", host_port], .None) }
+    if !config.uses_port(entry) { config.put(base, port, .None) }
+    if !config.uses_host(entry) { config.put(base, ["AllowFunnel", entry.listener.host_port()], .None) }
+    removed
+}
+
+pub fn ServeConfig.restore(mut config: ServeConfig, removed: Removed) -> bool {
+    let entry = removed.entry
+    if config.entries.any({ other => other.owner == entry.owner && other.listener.is_in_the_way(entry.listener) }) { return false }
+    let handler = std.json.Value.parse(removed.handler) catch { std.json.Bad { .. } => return false }
+    let port = std.json.Value.parse(removed.port) catch { std.json.Bad { .. } => return false }
+    let base = owner_path(entry.owner)
+    if !config.uses_port(entry) { config.put(base, ["TCP", std.text.show(entry.listener.port())], .Some(move port)) }
+    if !config.uses_host(entry) { config.put(base, ["AllowFunnel", entry.listener.host_port()], .None) }
+    config.put(base, entry.listener.place(), .Some(move handler))
+    config.entries = read_entries(config.raw)
+    true
+}
+
+priv fn ServeConfig.uses_port(config: ServeConfig, entry: Served) -> bool {
+    config.entries.any { other => other.owner == entry.owner && other.listener.port() == entry.listener.port() }
+}
+
+priv fn ServeConfig.uses_host(config: ServeConfig, entry: Served) -> bool {
+    config.entries.any { other => other.owner == entry.owner && other.listener.host_port() == entry.listener.host_port() }
+}
+
+priv fn ServeConfig.json_at(config: ServeConfig, base: Vec<str>, path: Vec<str>) -> str {
+    let value = config.raw.clone()
+    for part in joined(base, path) { value = value.get(part) ?? std.json.Value.Null }
+    value.encode()
+}
+
+priv fn Listener.is_in_the_way(listener: Listener, wanted: Listener) -> bool {
+    if listener.port() != wanted.port() { return false }
+    let .Web { host, mount, https, .. } = listener else { return true }
+    let .Web { host: wanted_host, mount: wanted_mount, https: wanted_https, .. } = wanted else { return true }
+    https != wanted_https || (host == wanted_host && bare(mount) == bare(wanted_mount))
+}
+
+pub fn bare(mount: str) -> str { if mount.ends_with("/") { mount[0..mount.len() - 1].clone() } else { mount.clone() } }
+
+priv fn Listener.place(listener: Listener) -> Vec<str> {
+    match listener {
+        .Web { mount, .. } => ["Web", listener.host_port(), "Handlers", mount.clone()]
+        .Tcp { port, .. } => ["TCP", std.text.show(port)]
+    }
 }
 
 pub fn Listener.port(listener: Listener) -> u64 {
@@ -124,9 +158,13 @@ priv fn Listener.host_port(listener: Listener) -> str {
 }
 
 priv fn ServeConfig.put(mut config: ServeConfig, base: Vec<str>, path: Vec<str>, move leaf: Option<std.json.Value>) {
+    config.raw = with_leaf(config.raw, joined(base, path), move leaf) ?? std.json.Value.Null
+}
+
+priv fn joined(base: Vec<str>, path: Vec<str>) -> Vec<str> {
     let full = base.clone()
     for part in path { full.push(part.clone()) }
-    config.raw = with_leaf(config.raw, full, move leaf) ?? std.json.Value.Null
+    full
 }
 
 priv fn owner_path(owner: ServeOwner) -> Vec<str> {

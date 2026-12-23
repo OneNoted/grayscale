@@ -9,20 +9,23 @@ pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.V
             let port = entry.listener.port()
             let shared = [other.clone() for other in s.entries() if other.owner == entry.owner && other.listener.port() == port]
             t.dialog(mut v, "publish", 480.0, .None, .Close) { mut v =>
-                draw_warning("Make port $port public?", [url(other, w) for other in shared], s.changing, .Close, .Publish(entry.clone()), w, t, mut v)
+                draw_warning("Make port $port public?", "Make public", [url(other, w) for other in shared], s.changing, .Close, .Publish(entry.clone()), w, t, mut v)
             }
+        }
+        .Restore(removed) => t.dialog(mut v, "restore", 480.0, .None, .Close) { mut v =>
+            draw_warning("Port ${removed.entry.listener.port()} is public now", "Share again", [url(removed.entry, w)], s.changing, .Close, .RestorePublic(removed.clone()), w, t, mut v)
         }
         .Add(form) => t.dialog(mut v, "add", 520.0, .None, .Close) { mut v =>
             if form.stage is .Confirming || (form.stage is .Saving && form.is_public(s.entries())) {
                 let shared = [url(other, w) for other in form.neighbours(s.entries()) if !other.funnel]
                 shared.insert(0, form.address(w)) ?? ()
-                draw_warning("Share with anyone on the internet?", shared, form.stage is .Saving, .Reconsider, .Confirm, w, t, mut v)
+                draw_warning("Share with anyone on the internet?", "Make public", shared, form.stage is .Saving, .Reconsider, .Confirm, w, t, mut v)
             } else { draw_form(form, s.entries(), w, t, mut v) }
         }
     }
 }
 
-priv fn draw_warning(title: str, addresses: Vec<str>, busy: bool, move back: Msg, move go: Msg, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_warning(title: str, verb: str, addresses: Vec<str>, busy: bool, move back: Msg, move go: Msg, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(24.0) }) { mut v =>
         t.line(mut v, "title", title, .Title, .Text)
         t.prose(mut v, "words", "Anyone who has ${if addresses.len() == 1 { "this address" } else { "one of these addresses" }} can open it without signing in:", .Body, .Secondary)
@@ -36,7 +39,7 @@ priv fn draw_warning(title: str, addresses: Vec<str>, busy: bool, move back: Msg
         }
         v.row("actions", ui.Box { gap: 8.0, justify: .End, pad: ui.Insets { top: 12.0 } }) { mut v =>
             t.button(mut v, "back", if back is .Reconsider { "Back" } else { "Cancel" }, grayscale.Button {}, move back)
-            t.button(mut v, "go", "Make public", grayscale.Button { tone: .Primary, icon: .Some(.Globe), phase: if busy { .Busy } else { .Ready } }, move go)
+            t.button(mut v, "go", verb, grayscale.Button { tone: .Primary, icon: .Some(.Globe), phase: if busy { .Busy } else { .Ready } }, move go)
         }
     }
 }

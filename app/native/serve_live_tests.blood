@@ -33,7 +33,7 @@ test "an entry is added, made public, removed and brought back" {
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let s = grayscale.State { screen: .Serve }
-                synced(mut s, tailscale.status()?)
+                caught_up(mut s, grayscale.look()?, 10)
                 carry_on(mut s, den.folder)
                 assert s.serve.entries().len() == 1
 
@@ -58,11 +58,11 @@ test "an entry is added, made public, removed and brought back" {
                 told(mut s, .Serve(.Remove(public.clone())))
                 carry_on(mut s, den.folder)
                 assert s.serve.entries().len() == 1
-                let .Some(toast) = s.toast else { assert false; return }
-                let .Some(offer) = toast.offer else { assert false; return }
-                told(mut s, .Ask(offer.ask.clone()))
+                undo(mut s)
                 carry_on(mut s, den.folder)
-                assert s.serve.entries()[1] == public
+                assert s.serve.entries()[1] == tailscale.Served { funnel: false, ..public }
+                undo(mut s)
+                assert s.serve.dialog is .Publish(_)
             }
         }
     }
@@ -79,7 +79,7 @@ test "someone else’s change wins and the form keeps what was typed" {
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let s = grayscale.State { screen: .Serve }
-                synced(mut s, tailscale.status()?)
+                caught_up(mut s, grayscale.look()?, 10)
                 carry_on(mut s, den.folder)
                 let theirs = tailscale.Served { listener: .Web { host: "aurora.harbour-finch.example.com", port: 443, mount: "/theirs", https: true }, target: .Text("hello") }
                 typed(mut s, .App, "5173", "/mine", "443")
@@ -99,6 +99,177 @@ test "someone else’s change wins and the form keeps what was typed" {
                 carry_on(mut s, den.folder)
                 assert s.serve.dialog is .None
                 assert s.serve.entries().any { entry => entry.url().ends_with("/mine") }
+            }
+        }
+    }
+}
+
+layer Locked: tailscale.Daemon needs { tailscale.Daemon } {
+    fn call(request: tailscale.Request) -> tailscale.Response fails { tailscale.ApiError } {
+        if request.method is .Post { fail tailscale.ApiError.Refused { status: 401, message: "must be root" } }
+        tailscale.Daemon.call(request)?
+    }
+    ..
+}
+
+layer Fading(saved: view std.sync.WaitFlag): tailscale.Daemon needs { tailscale.Daemon } {
+    fn call(request: tailscale.Request) -> tailscale.Response fails { tailscale.ApiError } {
+        if saved.is_set() { fail .TimedOut }
+        let response = tailscale.Daemon.call(request)?
+        if request.method is .Post { saved.notify_all() }
+        response
+    }
+    ..
+}
+
+fn raw_shares() -> str needs { tailscale.Daemon } { std.bytes.to_str((tailscale.Daemon.call(tailscale.Request { path: "serve-config" }) ?? tailscale.Response { status: 0 }).body) ?? "" }
+
+fn share_raw(config: str) needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "serve-config", body: std.bytes.of_str(config) })?
+}
+
+fn undo(mut s: grayscale.State) {
+    let ask: Option<grayscale.Ask> = if s.toast is .Some(toast) && toast.offer is .Some(offer) { .Some(offer.ask.clone()) } else { .None }
+    if move ask is .Some(offered) { told(mut s, .Ask(move offered)) }
+}
+
+fn reading(den: Den) -> grayscale.State needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { tailscale.ApiError } {
+    let s = grayscale.State { screen: .Serve }
+    caught_up(mut s, grayscale.look()?, 10)
+    carry_on(mut s, den.folder)
+    move s
+}
+
+test "Undo of a removed share puts back every setting, also the ones this app doesn’t know" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let odd = "{\"TCP\":{\"443\":{\"HTTPS\":true},\"5432\":{\"TCPForward\":\"127.0.0.1:5432\",\"ProxyProtocol\":2}},\"Web\":{\"aurora.harbour-finch.example.com:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:1\",\"AcceptAppCaps\":[\"example.com/cap/x\"]}}}}}"
+                share_raw(odd)?
+                let s = reading(den)?
+                for entry in s.serve.entries() {
+                    told(mut s, .Serve(.Remove(entry.clone())))
+                    carry_on(mut s, den.folder)
+                    assert s.serve.entries().len() == 1
+                    undo(mut s)
+                    carry_on(mut s, den.folder)
+                    assert s.serve.entries().len() == 2
+                }
+                assert raw_shares().contains("\"AcceptAppCaps\":[\"example.com/cap/x\"]")
+                assert raw_shares().contains("\"ProxyProtocol\":2")
+            }
+        }
+    }
+}
+
+test "Undo never makes a port public that was made private meanwhile" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = reading(den)?
+                typed(mut s, .App, "5173", "/mine", "443")
+                told(mut s, .Serve(.Submit))
+                carry_on(mut s, den.folder)
+                told(mut s, .Serve(.Publish(s.serve.entries()[0].clone())))
+                carry_on(mut s, den.folder)
+                told(mut s, .Serve(.Remove(s.serve.entries()[1].clone())))
+                carry_on(mut s, den.folder)
+                let toast = std.mem.take(mut s.toast)
+                told(mut s, .Serve(.Unpublish(s.serve.entries()[0].clone())))
+                carry_on(mut s, den.folder)
+                s.toast = move toast
+                undo(mut s)
+                carry_on(mut s, den.folder)
+                assert s.serve.entries().len() == 2
+                assert !raw_shares().contains("AllowFunnel")
+            }
+        }
+    }
+}
+
+test "Undo never makes a port private that was made public meanwhile, and asks before it shares there again" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = reading(den)?
+                typed(mut s, .App, "5173", "/mine", "443")
+                told(mut s, .Serve(.Submit))
+                carry_on(mut s, den.folder)
+                told(mut s, .Serve(.Remove(s.serve.entries()[1].clone())))
+                carry_on(mut s, den.folder)
+                let toast = std.mem.take(mut s.toast)
+                told(mut s, .Serve(.Publish(s.serve.entries()[0].clone())))
+                carry_on(mut s, den.folder)
+                s.toast = move toast
+                undo(mut s)
+                carry_on(mut s, den.folder)
+                assert s.serve.entries().len() == 1
+                assert s.serve.entries()[0].funnel
+                assert !(s.serve.dialog is .None)
+            }
+        }
+    }
+}
+
+test "a share that was saved is reported as saved, even when Tailscale stops answering after it" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = reading(den)?
+                let saved = std.sync.WaitFlag.new()
+                defer saved.close()
+                told(mut s, .Serve(.Publish(s.serve.entries()[0].clone())))
+                provide { Fading(saved) } { carry_on(mut s, den.folder) }
+                assert s.serve.entries()[0].funnel
+                assert s.toast is .Some(toast) && toast.words == "Anyone on the internet can now open port 443."
+            }
+        }
+    }
+}
+
+test "the command for sharing a folder is as public as the person chose" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                for public in [false, true] {
+                    let s = reading(den)?
+                    typed(mut s, .Folder, den.folder, "/files", "8443")
+                    told(mut s, .Serve(.Enter(.Public(public))))
+                    told(mut s, .Serve(if public { .Confirm } else { .Submit }))
+                    provide { Locked } { carry_on(mut s, den.folder) }
+                    let .Administrator(command) = form(s).trouble else { assert false; return }
+                    assert command.starts_with(if public { "sudo tailscale funnel --bg --https=8443 " } else { "sudo tailscale serve --bg --https=8443 " })
+                }
             }
         }
     }

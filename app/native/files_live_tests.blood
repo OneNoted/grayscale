@@ -9,7 +9,7 @@ fn blank(folder: str, name: str, size: u64) -> str needs { std.sys.Fs } fails { 
 fn at_home(den: Den) -> grayscale.State needs { tailscale.Daemon } fails { tailscale.ApiError } {
     let s = grayscale.State {}
     s.files.places = grayscale.files.Places { home: den.folder.clone(), saves: den.path("saved") }
-    synced(mut s, tailscale.status()?)
+    caught_up(mut s, grayscale.look()?, 10)
     move s
 }
 

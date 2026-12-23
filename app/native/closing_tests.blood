@@ -1,0 +1,62 @@
+namespace grayscale
+
+priv fn left_in(folder: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.list(folder) ?? []).len() }
+
+test "closing takes a moment while Tailscale is stalled, and a half-saved file is cleaned up" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = tests.Den.at(folder.path())
+        let options = Options { socket: den.socket.clone() }
+        let lines = Lines.open()
+        let halts = Halts.new()
+        scope {
+            let server = fork { den.host_as(.Stalled) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, "") }) }
+            for job in [Job.Connect(false), .Connect(true), .Change { edit: .Ssh(true), undo: .None }, .Files(.ReadInbox), .Serve(.Read), .Files(.Delete("a")), .Serve(.Read), .Network(.ReadLock)] {
+                lines.send(Ticket { id: 1, account: "a1b2", job: job.clone() })
+            }
+            halts.obey(lines.orders, .Start(files.Load { id: 1, name: "ferry-tickets.pdf", errand: .Save(den.path("saved")) }))
+            for _ in 0..400 { if left_in(den.path("saved")) == 0 { std.sys.Clock.sleep(std.time.millis(5)) } }
+            assert left_in(den.path("saved")) == 1
+            let asked = std.sys.Clock.now()
+            let _ = lines.nudges.try_send(true)
+            halts.stop_all()
+            lines.dismiss(9)
+            crew.drain_with { move hand => std.tasks.Task.join_ok(move hand) }
+            assert std.sys.Clock.now() - asked < 700_000_000
+            assert left_in(den.path("saved")) == 0
+        }
+        lines.close()
+        halts.close()
+    }
+}
+
+test "what was asked just before closing still happens" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = tests.Den.at(folder.path())
+        let options = Options { socket: den.socket.clone() }
+        let lines = Lines.open()
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, "") }) }
+            lines.send(Ticket { id: 1, account: "", job: .Change { edit: .Ssh(true), undo: .None } })
+            lines.send(Ticket { id: 2, account: "a1b2", job: .Connect(false) })
+            lines.dismiss(9)
+            crew.drain_with { move hand => std.tasks.Task.join_ok(move hand) }
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let prefs = tailscale.prefs() ?? tailscale.Prefs { running: true }
+                assert prefs.ssh && !prefs.running
+            }
+        }
+        lines.close()
+    }
+}

@@ -42,13 +42,11 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
         .Route(text) => { s.route = move text; s.route_error = "" }
         .AddRoute => match Route.read(s.route, prefs.subnets) {
             .Fine(route) => {
-                let routes = prefs.subnets.clone()
-                routes.push(route.clone())
-                return .Some(.Change(.Subnets(move routes)))
+                return .Some(.Change(.ShareSubnet(route.clone())))
             }
             .Wrong(why) => { s.route_error = why.clone(); return .Some(.Focus(field_of("routes", "add"))) }
         }
-        .DropRoute(route) => return .Some(.Change(.Subnets([other.clone() for other in prefs.subnets if other != route])))
+        .DropRoute(route) => return .Some(.Change(.DropSubnet(move route)))
     }
     .None
 }
@@ -57,7 +55,7 @@ pub fn State.saved(mut s: State, edit: tailscale.Edit) {
     match edit {
         .HostName(_) => s.name = .None
         .Operator(_) => s.operator = .None
-        .Subnets(routes) => if Route.read(s.route, []) is .Fine(route) && routes.contains(route) { s.route = ""; s.route_error = "" }
+        .ShareSubnet(shared) => if Route.read(s.route, []) is .Fine(route) && shared == route { s.route = ""; s.route_error = "" }
         _ => {}
     }
 }

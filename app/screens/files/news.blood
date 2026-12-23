@@ -3,13 +3,18 @@ namespace grayscale.files
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     s.arrange(w)
     if !(w.journey() is .Connected) { return [] }
-    if s.tailnet != w.known.tailnet {
-        s.tailnet = w.known.tailnet.clone()
-        s.inbox = .Unread
-        s.arriving = []
-    }
     if shown || s.inbox is .Unread { [.Run(.Files(.ReadInbox))] } else { [] }
 }
+
+pub fn State.forget(mut s: State) {
+    let old = std.mem.replace(mut s, State {})
+    s.places = old.places.clone()
+    s.last = old.last
+    s.commands = old.commands.clone()
+    for x in old.transfers { if !x.is_over() { s.commands.push(.Stop(x.load.id)) } }
+}
+
+priv fn read_again() -> grayscale.Ask { .Refresh(.Files(.ReadInbox)) }
 
 pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.Ask> {
     match move news {
@@ -20,7 +25,7 @@ pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.A
             x.stage = .Moving(pace)
         }
         .Ended { id, ending } => return s.finish(id, move ending, shown)
-        .Arrived => { s.arriving.retain { file => !file.done }; return [.Run(.Files(.ReadInbox))] }
+        .Arrived => { s.arriving.retain { file => !file.done }; return [read_again()] }
         .Arriving(files) => s.arriving = move files
     }
     []
@@ -28,6 +33,7 @@ pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.A
 
 pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move answer {
+        .Deleted => return [read_again()]
         .Waiting(files) => {
             let fresh: Vec<tailscale.WaitingFile> = []
             if s.inbox is .Ready(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
@@ -69,7 +75,7 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) ->
         .Sent => if shown { [] } else { [.Say { words: "Sent “$name” to ${peer}.", ink: .Success, offer: .None }] }
         .Saved(path) => {
             s.batch += 1
-            if s.transfers.any({ x => x.is_save() && !x.is_over() }) { return [.Run(.Files(.ReadInbox))] }
+            if s.transfers.any({ x => x.is_save() && !x.is_over() }) { return [read_again()] }
             let count = std.mem.replace(mut s.batch, 0)
             let offer = if count == 1 {
                 grayscale.Offer { label: "Open", icon: .External, ask: .Files(.Open(move path)) }
@@ -77,7 +83,7 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) ->
                 grayscale.Offer { label: "Open folder", icon: .Files, ask: .Files(.Open(s.places.saves.clone())) }
             }
             let words = if count == 1 { "Saved “$name” to ${peer}." } else { "Saved $count files to ${peer}." }
-            [.Run(.Files(.ReadInbox)), .Say { words, ink: .Success, offer: .Some(move offer) }]
+            [read_again(), .Say { words, ink: .Success, offer: .Some(move offer) }]
         }
         .Stopped => { s.batch = 0; [] }
         .Refused(why) => if shown { [] } else { [.Say { words: move why, ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }

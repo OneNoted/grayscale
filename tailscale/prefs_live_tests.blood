@@ -88,16 +88,17 @@ test "running as an exit node keeps the advertised subnets" {
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let subnets: Vec<str> = ["10.1.0.0/16", "10.2.0.0/16"]
-                assert tailscale.edit(.Subnets(subnets.clone()))?.subnets == subnets
+                let _ = tailscale.edit(.ShareSubnet(subnets[0].clone()))?
+                assert tailscale.edit(.ShareSubnet(subnets[1].clone()))?.subnets == subnets
                 let offering = tailscale.edit(.RunExitNode(true))?
                 assert offering.runs_exit_node
                 assert offering.subnets == subnets
-                let moved = tailscale.edit(.Subnets(["10.3.0.0/16"]))?
+                let moved = tailscale.edit(.DropSubnet("10.1.0.0/16"))?
                 assert moved.runs_exit_node
-                assert moved.subnets == ["10.3.0.0/16"]
+                assert moved.subnets == ["10.2.0.0/16"]
                 let done = tailscale.edit(.RunExitNode(false))?
                 assert !done.runs_exit_node
-                assert done.subnets == ["10.3.0.0/16"]
+                assert done.subnets == ["10.2.0.0/16"]
             }
         }
     }

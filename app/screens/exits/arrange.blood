@@ -47,8 +47,8 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
 
 priv fn suggest(w: grayscale.World, mut rows: Vec<Row>) {
     let devices = w.devices()
-    let best = devices.find_index { peer => peer.id == w.suggested && peer.offers_exit }
-    let automatic = chooses_by_itself(w.known.version) && devices.to_vec().any { peer => peer.offers_exit }
+    let best = devices.find_index { peer => peer.id == w.suggested && w.can_leave_through(peer) }
+    let automatic = chooses_by_itself(w.known.version) && w.offers_exit()
     if best is .None && !automatic { return }
     rows.push(.Heading("Suggested"))
     if automatic { rows.push(.Automatic) }
@@ -58,7 +58,7 @@ priv fn suggest(w: grayscale.World, mut rows: Vec<Row>) {
 pub fn found(w: grayscale.World, query: str) -> Vec<u64> {
     let devices = w.devices()
     let words = std.text.lower(query).split(" ")
-    let nodes = [i for i in 0..devices.len() if devices[i].offers_exit && !w.is_this(devices[i]) && matches(w, devices[i], words)]
+    let nodes = [i for i in 0..devices.len() if w.can_leave_through(devices[i]) && matches(w, devices[i], words)]
     nodes.sort_by { (a: u64, b: u64) -> Ordering => compare(devices[a], devices[b]) }
     move nodes
 }

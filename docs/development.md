@@ -34,7 +34,11 @@ Unset `DISPLAY` too. NVIDIA's Vulkan driver opens an X connection when it loads,
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
 - `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. The ones in `app/native` need real sockets and the real text engine, so `test:window` runs them natively.
 
-The interface never waits for the daemon. One worker runs the jobs that change the connection, in order. Three assistants run everything else, such as reading a folder or checking the network, so the switch never waits for them. Three carriers move files, and each transfer has its own stop flag. Each worker posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
+The interface never waits for the daemon. One worker runs the jobs that change the connection, in order. Three assistants run everything else, such as reading a folder, opening a page or checking the network, so the switch never waits for them. Three carriers move files, and each transfer has its own stop flag. Each worker posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
+
+Every job leaves with a `Ticket`, and `World.running` holds the tickets that still count. An answer without one is dropped. `State.forget` throws away everything that belongs to an account, tickets included, when `Who` says another account took its place. A worker also checks the account right before it changes anything. News and answers carry the time they were asked for, so news from before a change can’t undo it on screen.
+
+Closing gives the workers a quarter of a second to finish, then stops their calls. A program started for the person, such as a browser, goes through `set_going`. It runs in its own session and is never killed.
 
 The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
 
@@ -47,7 +51,7 @@ dist/faked --socket /tmp/grayscale.sock --scene home
 curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/status
 ```
 
-The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped` and `unhealthy`. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command.
+The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped`, `unhealthy`, `guest` for someone who isn’t the operator, `stalled` for a daemon that never answers, and `old` for one that can’t choose an exit node by itself. `POST pretend/operator` and `POST pretend/stall` change that while it runs. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command.
 
 A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_support_tests.blood`.
 

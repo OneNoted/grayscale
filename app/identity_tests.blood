@@ -1,0 +1,142 @@
+namespace grayscale.tests
+
+fn elsewhere_too() -> tailscale.Status {
+    let status = network(.Running)
+    status.this = .Some(device("k1", "workbench", true))
+    status.peers = [tailscale.Peer { offers_exit: true, ..device("k4", "oslo-exit", true) }]
+    move status
+}
+
+fn busy_at_home() -> grayscale.State {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { running: true, host_name: "workbench" })
+    answered(mut s, .Waiting([waiting("tides.csv")]))
+    told(mut s, .Arrived(.Warned([tailscale.Warning { code: "relay", text: "The relay is gone." }])))
+    told(mut s, .Settings(.Name("north-star")))
+    told(mut s, .Settings(.Route("10.9.0.0/16")))
+    told(mut s, .Ask(.Serve(.Add)))
+    told(mut s, .Exits(.Search("ams")))
+    s.exits.waiting = [grayscale.exits.Job.Measure { device: "n4", address: "100.64.0.2" }]
+    told(mut s, .Ask(.UseExit(.Device("n4"))))
+    finished(mut s, .UseExit { choice: .Device("n4"), before: .Direct }, .Changed(tailscale.Prefs { running: true, exit: .Device("n4") }))
+    assert s.toast is .Some(toast) && toast.undo is .Some(_)
+    s.jobs.clear()
+    move s
+}
+
+fn is_blank(s: grayscale.State) -> bool {
+    s.toast is .None && s.world.warnings.is_empty() && s.world.turn is .Settled && s.exits.waiting.is_empty() && s.exits.query.is_empty()
+        && s.settings.name is .None && s.settings.route.is_empty() && s.serve.dialog is .None && s.files.dialog is .None && s.files.count().is_empty()
+        && !(s.world.saved is .Some(prefs) && prefs.exit == tailscale.ExitChoice.Device("n4"))
+}
+
+test "another account in the same tailnet starts blank, with no Undo from the last one" {
+    let s = busy_at_home()
+    synced(mut s, elsewhere_too())
+    assert is_blank(s)
+}
+
+test "signing out in a terminal forgets the account, its Undo and its files" {
+    let s = busy_at_home()
+    assert s.files.count() == "1"
+    synced(mut s, tailscale.Status { backend: .NeedsLogin })
+    assert is_blank(s)
+}
+
+test "a question about one account closes when another takes its place" {
+    let s = connected()
+    told(mut s, .Ask(grayscale.accounts.ask_to_sign_out(s.world)))
+    synced(mut s, elsewhere_too())
+    assert s.overlay is .None
+    told(mut s, .Ask(.OpenPalette))
+    synced(mut s, network(.Running))
+    assert s.overlay is .None
+}
+
+test "an answer for the last account never reaches the next one" {
+    let s = connected()
+    told(mut s, .Ask(.UseExit(.Device("n4"))))
+    let ticket = s.jobs[0].id
+    told(mut s, .Ask(.Go(.Serve)))
+    synced(mut s, elsewhere_too())
+    returned(mut s, ticket, .Changed(tailscale.Prefs { exit: .Device("n4") }))
+    assert s.toast is .None
+    assert s.world.exit_choice() is .Direct
+}
+
+test "the switch settles on the first news from after the change, whatever it is" {
+    for backend in [tailscale.Backend.NeedsLogin, .NeedsApproval, .Starting, .Stopped, .Running] {
+        let s = grayscale.State {}
+        synced(mut s, network(.Stopped))
+        told(mut s, .Ask(.Connect(true)))
+        finished(mut s, .Connect(true), .Changed(tailscale.Prefs { running: true }))
+        synced(mut s, network(backend))
+        assert s.world.turn is .Settled
+    }
+}
+
+test "disconnecting while connecting waits for news from after the change" {
+    let s = grayscale.State {}
+    synced(mut s, network(.Starting))
+    told(mut s, .Ask(.Connect(false)))
+    synced(mut s, network(.Starting))
+    assert !s.world.is_on()
+    finished(mut s, .Connect(false), .Changed(tailscale.Prefs {}))
+    synced(mut s, network(.Stopped))
+    assert s.world.turn is .Settled
+    assert s.world.journey() is .Stopped
+}
+
+test "moving to an account that is off frees the switch" {
+    let s = connected()
+    told(mut s, .Ask(.Connect(true)))
+    let there = elsewhere_too()
+    there.backend = .Stopped
+    synced(mut s, move there)
+    assert s.world.turn is .Settled
+    assert s.world.can_turn()
+}
+
+test "learning which account this is keeps what the person was typing" {
+    let s = connected()
+    told(mut s, .Ask(.Serve(.Add)))
+    told(mut s, .Settings(.Route("10.9.0.0/16")))
+    told(mut s, .Ask(.ShowOperator))
+    belong(mut s, .Barred)
+    assert s.overlay is .Operator
+    belong(mut s, .Known { all: [account("a", "example.com")], current: "a" })
+    assert s.overlay is .None
+    assert s.serve.dialog is .Add(_)
+    synced(mut s, network(.Running))
+    assert s.serve.dialog is .Add(_)
+}
+
+test "a change asked for one account carries its name, and a refusal for the wrong one says so" {
+    let s = member()
+    told(mut s, .Ask(.UseExit(.Device("n4"))))
+    assert s.jobs[0].account == "a"
+    returned(mut s, s.jobs[0].id, .Elsewhere)
+    assert s.toast is .Some(toast) && toast.words == "This device switched accounts, so nothing changed."
+    assert s.world.exit_choice() is .Direct
+}
+
+test "news asked for before a change never undoes it on screen" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { ssh: false })
+    told(mut s, .Ask(.Change(.Ssh(true))))
+    finished(mut s, asked(s)[0].clone(), .Changed(tailscale.Prefs { ssh: true }))
+    let old = same(s)
+    old.prefs = .Some(tailscale.Prefs { ssh: false })
+    caught_up(mut s, move old, 1)
+    assert s.world.saved is .Some(prefs) && prefs.ssh
+}
+
+test "signing in elsewhere later never opens the browser by itself" {
+    let s = grayscale.State {}
+    synced(mut s, tailscale.Status { backend: .NeedsLogin })
+    told(mut s, .Ask(.SignIn))
+    synced(mut s, network(.Running))
+    s.jobs.clear()
+    synced(mut s, tailscale.Status { backend: .NeedsLogin, auth_url: "https://login.example.com/a/1" })
+    assert !asked(s).any { job => job is .OpenPage(_) }
+}

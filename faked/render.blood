@@ -36,7 +36,7 @@ priv fn status_json(w: World) -> str {
     let backend = backend_of(w)
     let j = std.json.Writer.with_capacity(16_384)
     j.object { mut j =>
-        pair(mut j, "Version", VERSION)
+        pair(mut j, "Version", w.version)
         pair_bool(mut j, "TUN", true)
         pair(mut j, "BackendState", backend_name(backend))
         pair_bool(mut j, "HaveNodeKey", w.current is .Some(_))

@@ -23,7 +23,7 @@ test "a network check names the regions, and says what went wrong when it can’
                 provide { Broken } { assert grayscale.network.check() == .Unchecked("The check stopped before it finished. no route to host") }
                 let s = grayscale.State {}
                 s.network.program = den.path("no-such-program")
-                synced(mut s, tailscale.status()?)
+                caught_up(mut s, grayscale.look()?, 10)
                 told(mut s, .Ask(.Network(.Check)))
                 carry_on(mut s, den.folder)
                 assert s.network.check is .Failed(why) && why.contains("isn’t installed here")

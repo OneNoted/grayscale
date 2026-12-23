@@ -72,9 +72,8 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     if w.journey() is .SignedOut { out.push(Entry { icon: .Key, title: "Sign in", hint: "Tailscale", ask: .SignIn }) }
     if !(w.journey().has_page()) { out.push(Entry { icon: .Exit, title: "Choose exit node", hint: "Exit nodes", ask: .BrowseExits }) }
     for account in w.others() { out.push(Entry { icon: .Person, title: "Switch to ${grayscale.accounts.title(account)}", hint: account.user.login.clone(), ask: .Accounts(grayscale.accounts.switching(account)) }) }
-    if w.exit_node() is .Some(node) {
-        out.push(Entry { icon: .Exit, title: "Stop using exit node", hint: node.name.clone(), ask: .UseExit(.Direct) })
-    }
+    let now = grayscale.exits.now(w)
+    if now.choice { out.push(Entry { icon: .Exit, title: "Stop using exit node", hint: now.title.clone(), ask: .UseExit(.Direct) }) }
     if w.known.this is .Some(this) && !this.ips.is_empty() {
         out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
     }
@@ -95,7 +94,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         out.push(Entry { icon: .Send, title: "Send files to ${peer.name}", hint: "Files", ask: .Files(.Send(.Some(id.clone()))) })
     }
     for peer in w.devices() {
-        if !peer.offers_exit || !peer.online || peer.exit_node { continue }
+        if !w.can_leave_through(peer) || !peer.online || w.uses(peer) { continue }
         out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .UseExit(.Device(peer.id.clone())) })
     }
     move out

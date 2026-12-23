@@ -16,7 +16,7 @@ pub fn draw(_s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Ms
 
 priv fn grayscale.World.busy_or(w: grayscale.World, move job: Job) -> grayscale.Phase {
     if w.is_running(.Accounts(move job)) { return .Busy }
-    if w.moving is .Switching { .. } || w.running.any({ job => job is .Accounts(_) }) { .Off } else { .Ready }
+    if w.moving is .Switching { .. } || w.running.any({ ticket => ticket.job is .Accounts(_) }) { .Off } else { .Ready }
 }
 
 priv fn draw_current(w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {

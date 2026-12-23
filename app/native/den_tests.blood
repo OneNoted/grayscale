@@ -7,7 +7,11 @@ pub fn Den.at(folder: str) -> Den {
 }
 
 pub fn Den.host(den: Den) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
-    faked.run(den.socket, .Home, 20, den.ready, den.stop) ?? ()
+    den.host_as(.Home)
+}
+
+pub fn Den.host_as(den: Den, scene: faked.Scene) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
+    faked.run(den.socket, scene, 20, den.ready, den.stop) ?? ()
 }
 
 pub fn Den.path(den: Den, name: str) -> str { std.path.join(den.folder, name) }
@@ -22,10 +26,10 @@ pub fn carry_on(mut s: grayscale.State, settings: str) needs { tailscale.Daemon,
         for bytes in steps { told(mut s, .Arrived(.Files(.Moved { id: load.id, bytes, tick: std.sys.Clock.now() }))) }
         told(mut s, .Arrived(.Files(.Ended { id: load.id, ending: move ending })))
     }
-    while !s.jobs.is_empty() {
-        for job in std.mem.replace(mut s.jobs, []) {
-            let answer = job.perform(settings)
-            told(mut s, .Arrived(.Finished { job: job.clone(), answer: move answer }))
+    while !asked(s).is_empty() {
+        for ticket in std.mem.replace(mut s.jobs, []) {
+            let answer = ticket.perform(settings)
+            told(mut s, .Arrived(.Finished { ticket: ticket.id, answer: move answer, at: 5 }))
         }
     }
 }

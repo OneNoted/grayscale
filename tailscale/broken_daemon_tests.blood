@@ -97,3 +97,26 @@ test "a download that ends early is removed" {
         }
     }
 }
+
+test "a question to a stalled daemon can be given up at any moment" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let quit = std.sync.WaitFlag.new()
+        defer quit.close()
+        scope {
+            let server = fork { den.host(.Stalled) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let asked = std.sys.Clock.now()
+            let impatient = fork { let _ = quit.wait_timeout(300_000_000); quit.notify_all() }
+            provide { tailscale.Daemon.Unix(den.socket.clone()), tailscale.Daemon.Until(den.socket.clone(), quit) } {
+                let outcome = try tailscale.status()
+                assert outcome is .Err(.TimedOut)
+            }
+            assert std.sys.Clock.now() - asked < 900_000_000
+            std.tasks.Task.join_ok(move impatient)
+        }
+    }
+}
