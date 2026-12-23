@@ -226,3 +226,23 @@ pub fn Palette.accented(p: Palette, scheme: Scheme, rgb: u32) -> Palette {
     next.warning = settled(warnings(scheme), p.warning, YELLOWS, next.accent, [p.danger, p.text], grounds, pole)
     move next
 }
+
+priv const TINTS: [u32; 8] = [0xB69CF5, 0xB9CC78, 0x7CCFE0, 0xF29BC8, 0x86DBBC, 0x89B4FA, 0xF2A65A, 0xD7A98C]
+priv const SPREAD: u64 = 596
+
+@derive(Copy, Eq)
+pub struct Tint { pub ink: ui.Color, pub ground: ui.Color }
+
+pub fn tint_of(name: str) -> u64 {
+    let sum = SPREAD
+    for i in 0..name.len() { sum = ((sum ^ name.byte(i).to_u64()) * 16_777_619) % 4_294_967_296 }
+    (sum ^ (sum / 65_536)) % TINTS.len()
+}
+
+pub fn Palette.tint(p: Palette, at: u64, colour: f32) -> Tint {
+    let dark = brightness(p.canvas) < 0.18
+    let own = hex(TINTS[at % TINTS.len()])
+    let ground = ui.Color.mix_srgb(p.canvas, own, if dark { 0.14 } else { 0.2 })
+    let ink = reaching(own, [ground], READS, hex(if dark { 0xFFFFFF } else { 0x000000 }))
+    Tint { ink: faded(ink, colour), ground: faded(ground, colour) }
+}

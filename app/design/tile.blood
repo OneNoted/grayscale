@@ -25,3 +25,30 @@ pub fn Theme.tile<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon
     }
     holds(mut v, id)
 }
+
+pub const BADGE: f32 = 44.0
+
+pub fn letter_of(name: str) -> str {
+    let at: u64 = 0
+    while at < name.len() {
+        let step = std.text.decode_char(name, at).len
+        let c = name.byte(at)
+        if c >= 128 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { return std.text.upper(name[at..at + step]) }
+        at += step
+    }
+    ""
+}
+
+pub fn Theme.letter<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str) {
+    let tint = t.c.tint(tint_of(name), t.colour)
+    let style = v.style(ui.Style { bg: .Some(tint.ground), radius: 12.0, corners: .Squircle })
+    v.row(key, ui.Box { w: .Fixed(BADGE), h: .Fixed(BADGE), align: .Center, justify: .Center, style }) { mut v =>
+        v.text_box("letter", letter_of(name), .Hug, .Fixed(Type.Title.line()), v.style(ui.Style { font: Type.Title.font(), color: .Some(tint.ink) }))
+        v.decorative()
+    }
+}
+
+pub fn Theme.emblem<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon) {
+    let style = v.style(ui.Style { bg: .Some(t.c.layer), radius: 12.0, corners: .Squircle })
+    v.row(key, ui.Box { w: .Fixed(BADGE), h: .Fixed(BADGE), align: .Center, justify: .Center, style }) { mut v => t.icon(mut v, "icon", icon, 20.0, t.c.secondary) }
+}
