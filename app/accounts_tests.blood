@@ -22,7 +22,7 @@ test "switching hides the old devices until the new ones arrive" {
     synced(mut s, network(.Running))
     assert s.world.journey() is .Switching(_)
     finished(mut s, .Accounts(switch.clone()), .Accounts(.Switched))
-    synced(mut s, network(.Running))
+    overtaken(mut s, network(.Running))
     assert s.world.journey() is .Switching(_)
     synced(mut s, elsewhere())
     assert s.world.journey() is .Connected

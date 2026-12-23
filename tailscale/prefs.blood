@@ -42,7 +42,8 @@ pub enum Edit {
     Ssh { on: bool }
     WebClient { on: bool }
     HostName { name: str }
-    Subnets { routes: Vec<str> }
+    ShareSubnet { route: str }
+    DropSubnet { route: str }
     RunExitNode { on: bool }
     AutoUpdate { mode: AutoUpdate }
     Operator { user: str }
@@ -67,8 +68,17 @@ pub fn edit(change: Edit) -> Prefs needs { Daemon } fails { ApiError } {
         .HostName(name) => word(mut body, "Hostname", name)
         .Operator(user) => word(mut body, "OperatorUser", user)
         .AutoUpdate(mode) => auto_update(mut body, mode)
-        .Subnets(routes) => advertise(mut body, routes, prefs()?.runs_exit_node)
-        .RunExitNode(on) => advertise(mut body, prefs()?.subnets, on)
+        .ShareSubnet(route) => {
+            let routes = [other.clone() for other in advertised()? if other != route]
+            routes.push(route.clone())
+            advertise(mut body, routes)
+        }
+        .DropSubnet(route) => advertise(mut body, [other.clone() for other in advertised()? if other != route])
+        .RunExitNode(on) => {
+            let routes = [route.clone() for route in advertised()? if !is_exit_route(route)]
+            if on { for route in EXIT_ROUTES { routes.push(route.clone()) } }
+            advertise(mut body, routes)
+        }
     }
     body.end_object()
     decode_prefs(Daemon.call(Request { method: .Patch, path: "prefs", body: body.finish_bytes().into_vec() })?.body)?
@@ -89,9 +99,10 @@ priv fn word(mut body: std.json.Writer, name: str, value: str) {
 }
 
 priv fn exit(mut body: std.json.Writer, choice: ExitChoice) {
+    if choice is .Automatic { word(mut body, "AutoExitNode", "any"); return }
     word(mut body, "ExitNodeID", if choice is .Device(id) { id.clone() } else { "" })
     word(mut body, "ExitNodeIP", if choice is .Address(ip) { ip.clone() } else { "" })
-    word(mut body, "AutoExitNode", if choice is .Automatic { "any" } else { "" })
+    word(mut body, "AutoExitNode", "")
 }
 
 priv fn auto_update(mut body: std.json.Writer, mode: AutoUpdate) {
@@ -111,15 +122,16 @@ priv fn auto_update(mut body: std.json.Writer, mode: AutoUpdate) {
     }
 }
 
-priv fn advertise(mut body: std.json.Writer, subnets: Vec<str>, runs_exit_node: bool) {
+priv const EXIT_ROUTES: [str; 2] = ["0.0.0.0/0", "::/0"]
+
+priv fn advertised() -> Vec<str> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "prefs" })?.body
+    try { strings(std.json.Cursor.new(body), "AdvertiseRoutes")? } catch { std.json.Bad { .. } => fail .Garbled("prefs") }
+}
+
+priv fn advertise(mut body: std.json.Writer, routes: Vec<str>) {
     body.key("AdvertiseRoutes")
-    body.array { mut b =>
-        for route in subnets { if !is_exit_route(route) { b.str(route) } }
-        if runs_exit_node {
-            b.str("0.0.0.0/0")
-            b.str("::/0")
-        }
-    }
+    body.array { mut b => for route in routes { b.str(route) } }
     body.key("AdvertiseRoutesSet")
     body.bool(true)
 }
@@ -151,7 +163,7 @@ priv fn read_prefs(c: std.json.Cursor) -> Prefs fails { std.json.Bad } {
         web_client: c.bool_or("RunWebClient", false)?
         host_name: c.str_or("Hostname", "")?
         subnets: [route.clone() for route in routes if !is_exit_route(route)]
-        runs_exit_node: routes.contains("0.0.0.0/0") && routes.contains("::/0")
+        runs_exit_node: routes.contains(EXIT_ROUTES[0]) && routes.contains(EXIT_ROUTES[1])
         tags: strings(c, "AdvertiseTags")?
         auto_update: update
         operator: c.str_or("OperatorUser", "")?

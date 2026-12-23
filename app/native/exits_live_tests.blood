@@ -15,8 +15,7 @@ test "automatic choice, a hand-picked exit node and undo reach the daemon" {
             assert ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(socket.clone()) } {
                 let s = grayscale.State {}
-                synced(mut s, tailscale.status()?)
-                prefer(mut s, tailscale.prefs()?)
+                caught_up(mut s, grayscale.look()?, 10)
                 told(mut s, .Ask(.BrowseExits))
                 assert s.screen is .Exits
                 carry_out(mut s)?
@@ -41,6 +40,31 @@ test "automatic choice, a hand-picked exit node and undo reach the daemon" {
                 told(mut s, .Exits(.Measure))
                 for _ in 0..8 { carry_out(mut s)? }
                 assert s.world.delays.len() == 5
+            }
+        }
+    }
+}
+
+test "an older Tailscale that can’t choose by itself keeps the exit node in use" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host_as(.Old) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = grayscale.State {}
+                caught_up(mut s, grayscale.look()?, 10)
+                told(mut s, .Ask(.UseExit(.Device("n000020CNTRL"))))
+                carry_out(mut s)?
+                told(mut s, .Ask(.UseExit(.Automatic)))
+                carry_out(mut s)?
+                assert tailscale.prefs()?.exit == tailscale.ExitChoice.Device("n000020CNTRL")
+                assert s.world.saved == .Some(tailscale.prefs()?)
+                assert s.world.exit_node() is .Some(node) && node.name == "harbour-tyo"
+                assert s.toast is .Some(toast) && toast.ink is .Danger && toast.words.contains("nothing changed")
             }
         }
     }

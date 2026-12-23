@@ -38,6 +38,9 @@ test "the switch turns at once and stays while stale news arrives" {
     assert !s.world.is_on()
     synced(mut s, network(.Running))
     assert !s.world.is_on()
+    finished(mut s, .Connect(false), .Changed(tailscale.Prefs {}))
+    overtaken(mut s, network(.Running))
+    assert !s.world.is_on()
     synced(mut s, network(.Stopped))
     assert s.world.turn is .Settled
     assert s.world.journey() is .Stopped

@@ -11,6 +11,7 @@ pub enum Job {
 
 @derive(Eq, Show)
 pub enum Answer {
+    Deleted
     Waiting { files: Vec<tailscale.WaitingFile> }
     Unread { why: str }
     Listed { folder: str, entries: Vec<Entry> }
@@ -28,7 +29,7 @@ pub fn Job.perform(job: Job, settings: str) -> grayscale.Answer needs { tailscal
         .ReadInbox => .Files(read_inbox())
         .Delete(name) => try {
             tailscale.delete_waiting(name)?
-            grayscale.Answer.Files(read_inbox())
+            grayscale.Answer.Files(.Deleted)
         } catch { error => grayscale.refusal(error) }
         .List(folder) => .Files(list_folder(folder))
         .Open(path) => if grayscale.opens(path) { .Done } else { .Failed("Nothing on this device could open “${file_name(path)}”.") }

@@ -32,7 +32,7 @@ test "a change made in a terminal shows up by itself" {
             let poller = fork {
                 provide { tailscale.Daemon.Unix(socket.clone()) } {
                     let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                    poll(mailbox, nudges, 20)
+                    poll(mailbox, nudges, 20, quit)
                     mailbox.close()
                 }
             }
@@ -50,6 +50,49 @@ test "a change made in a terminal shows up by itself" {
             hear(inbox, mut s) { s => s.world.saved is .Some(prefs) && prefs.ssh }
             assert s.world.prefs() is .Some(prefs) && prefs.ssh
             assert s.world.others().len() == 1
+        }
+    }
+}
+
+test "becoming the operator and removing an account in a terminal show up by themselves" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = tests.Den.at(folder.path())
+        let inbox = std.sync.Channel.unbounded<Event>()
+        defer inbox.release()
+        let nudges = std.sync.Channel.new<bool>(1)
+        defer nudges.release()
+        let window = std.sync.Shared.new_atomic<u64>(0)
+        defer window.release_atomic()
+        let quit = std.sync.WaitFlag.new()
+        defer quit.close()
+        scope {
+            let server = fork { den.host_as(.Guest) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let poller = fork {
+                provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                    let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                    poll(mailbox, nudges, 20, quit)
+                    mailbox.close()
+                }
+            }
+            defer { nudges.close(); quit.notify_all(); std.tasks.Task.join_ok(move poller) }
+            let s = State { overlay: .Operator }
+            hear(inbox, mut s) { s => s.world.accounts is .Barred }
+            assert s.world.accounts is .Barred
+            assert s.overlay is .Operator
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "pretend/operator" })?
+                hear(inbox, mut s) { s => s.world.others().len() == 1 }
+                assert s.world.others().len() == 1
+                assert s.overlay is .None
+                tailscale.remove_account("c3d4")?
+                hear(inbox, mut s) { s => s.world.others().is_empty() }
+                assert s.world.others().is_empty()
+                assert s.world.journey() is .Connected
+            }
         }
     }
 }

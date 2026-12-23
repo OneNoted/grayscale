@@ -10,6 +10,7 @@ pub enum Job {
 pub enum Answer {
     Suggested { device: str }
     Measured { device: str, delay: grayscale.Delay }
+    Unable { prefs: tailscale.Prefs }
 }
 
 priv const PATIENCE_MS: u64 = 1_500
@@ -31,7 +32,7 @@ pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon } {
 pub fn leave_through(choice: tailscale.ExitChoice) -> grayscale.Answer needs { tailscale.Daemon } {
     let answer = grayscale.change(.Exit(choice.clone()))
     if choice is .Automatic && answer is .Changed(prefs) && !(prefs.exit is .Automatic) {
-        return .Failed("This version of Tailscale can’t choose an exit node by itself. Choose one from the list.")
+        return .Exits(.Unable(prefs.clone()))
     }
     move answer
 }
@@ -46,6 +47,10 @@ pub fn chooses_by_itself(version: str) -> bool {
 pub fn settle(mut s: State, mut w: grayscale.World, answer: Answer) -> Option<grayscale.Ask> {
     match answer {
         .Suggested(device) => w.suggested = device.clone()
+        .Unable(prefs) => {
+            w.saved = .Some(prefs.clone())
+            return .Some(.Say { words: "This version of Tailscale can’t choose an exit node by itself, so nothing changed. Choose one from the list.", ink: .Danger, offer: .None })
+        }
         .Measured { device, delay } => {
             w.delays.insert(device.clone(), delay)
             if !s.waiting.is_empty() && s.waiting.try_remove(0) is .Some(next) { return .Some(.Exits(move next)) }
@@ -55,5 +60,5 @@ pub fn settle(mut s: State, mut w: grayscale.World, answer: Answer) -> Option<gr
 }
 
 pub fn is_measuring(s: State, w: grayscale.World) -> bool {
-    !s.waiting.is_empty() || w.running.any { job => job is .Exits(inner) && inner is .Measure { .. } }
+    !s.waiting.is_empty() || w.running.any { ticket => ticket.job is .Exits(inner) && inner is .Measure { .. } }
 }

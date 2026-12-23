@@ -52,7 +52,7 @@ priv fn draw_link(s: State, screen: Screen, mut v: ui.View<Msg>) {
     takes_ring(mut v)
 }
 
-priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning(_) || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
+priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning { .. } || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
 
 priv fn draw_connection(s: State, mut v: ui.View<Msg>) {
     let t = s.theme

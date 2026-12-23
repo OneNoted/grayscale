@@ -30,11 +30,12 @@ pub struct State {
     pub settings: settings.State = settings.State {}
     pub overlay: Overlay = .None
     pub toast: Option<Toast> = .None
-    pub jobs: Vec<Job> = []
+    pub jobs: Vec<Ticket> = []
     pub clipboard: Option<str> = .None
     opening: str = ""
     signing_in: bool = false
     toasts: u64 = 0
+    issued: u64 = 0
 }
 
 pub enum Msg {
@@ -62,7 +63,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     s.world.traffic.spacing_ns = options.every_ms * 750_000
     s.network.program = options.netcheck.clone()
     s.wear()
-    if options.choice is .None { s.jobs.push(.ReadDesktop) }
+    if options.choice is .None { s.start_job(.ReadDesktop) }
     move s
 }
 
@@ -87,7 +88,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.files.arrange(s.world)
-            if info.focused && s.choice is .Desktop { s.jobs.push(.ReadDesktop) }
+            if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
         .OpenFirst => s.open_first(mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
@@ -98,15 +99,31 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
     if !s.opening.is_empty() { cmds.after(std.time.millis(150), .OpenFirst) }
     match move event {
-        .Synced { status, now, tick } => {
-            s.world.arrive(move status, now, tick)
+        .Synced { look, now, asked, tick } => {
+            s.world.now = now
+            s.world.known_at = now
+            s.world.link = .Live
+            if s.world.is_between_accounts(asked) { return }
+            let someone_else = s.world.is_someone_else(look.who)
+            if someone_else {
+                s.forget()
+                s.world.link = .Live
+                s.signing_in = s.signing_in && look.who.signed_out
+            }
+            let was_barred = s.world.accounts is .Barred
+            s.world.arrive(move look, asked, tick)
+            if was_barred && s.world.accounts is .Known { .. } && s.overlay is .Operator { s.overlay = .None }
+            if someone_else {
+                let screen = s.screen
+                s.visit(screen, mut cmds)
+            }
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
             s.look(mut cmds)
             if s.signing_in && s.world.journey() is .Browser(url) {
                 s.signing_in = false
-                s.jobs.push(.OpenPage(url))
+                s.start_job(.OpenPage(url))
             }
         }
         .Lost { error, now } => {
@@ -115,16 +132,34 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.exits.arrange(s.world)
         }
         .Warned(warnings) => s.world.warnings = move warnings
-        .Prefs(prefs) => { s.world.saved = .Some(move prefs); s.exits.arrange(s.world) }
-        .Accounts(known) => s.world.accounts = move known
         .Suggested(device) => { s.world.suggested = move device; s.exits.arrange(s.world) }
-        .Finished { job, answer } => {
-            s.world.running.retain { other => other != job }
-            s.settle(job, answer, mut cmds)
+        .Finished { ticket, answer, at } => {
+            let .Some(job) = s.world.finish(ticket) else { return }
+            if job.is_change() || job is .Accounts(_) { s.world.changed_at = at }
+            s.settle(job, answer, at, mut cmds)
             s.exits.arrange(s.world)
         }
         .Files(news) => s.grant_all(s.files.hear(move news, s.screen is .Files), mut cmds)
     }
+}
+
+priv fn State.forget(mut s: State) {
+    let old = std.mem.replace(mut s.world, World {})
+    s.world = World {
+        now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
+        traffic: Traffic { spacing_ns: old.traffic.spacing_ns }
+        running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
+    }
+    s.jobs.retain { ticket => !ticket.job.is_tied() }
+    s.overview = overview.State {}
+    s.devices = devices.State { order: s.devices.order }
+    s.exits = exits.State {}
+    s.files.forget()
+    s.serve = serve.State {}
+    s.network.lock = .Unread
+    s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked) }
+    s.toast = .None
+    if s.overlay is .Palette(_) | .Confirm(_) { s.overlay = .None }
 }
 
 priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -154,10 +189,10 @@ priv fn linked(screen: Screen, part: str) -> Option<Ask> {
     }
 }
 
-priv fn State.settle(mut s: State, job: Job, answer: Answer, mut cmds: ui.Cmds<Msg>) {
+priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: ui.Cmds<Msg>) {
     if answer is .Changed(prefs) { s.world.saved = .Some(prefs.clone()) }
+    if job is .Connect(on) { s.world.turn = if answer is .Changed(_) { .Turning { on, landed: .Some(at) } } else { .Settled } }
     if answer is .Done | .Changed(_) { s.finish(job, mut cmds); return }
-    if job is .Connect(_) { s.world.turn = .Settled }
     if job is .Accounts(_) && !(answer is .Accounts(_)) { s.world.moving = .Settled }
     if job is .SignIn { s.signing_in = false }
     match answer {
@@ -171,13 +206,17 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, mut cmds: ui.Cmds<M
             s.wear()
         }
         .Forbidden => s.overlay = .Operator
+        .Elsewhere => {
+            s.forget()
+            s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
+        }
         .Failed(why) => if job is .Ping { .. } {
             s.world.ping = .Some(Pong { device: pinged(job), words: why.clone(), reached: false })
         } else { s.say(why, .Danger, .None, mut cmds) }
         .Done | .Changed(_) => {}
         .Exits(inner) => if exits.settle(mut s.exits, mut s.world, inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => settings.settle(mut s.settings, inner)
-        .Accounts(inner) => if accounts.settle(mut s.world, inner) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Accounts(inner) => if accounts.settle(mut s.world, inner, at) is .Some(ask) { s.grant(ask, mut cmds) }
         .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world), mut cmds)
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
         .Network(inner) => s.network.settle(inner.clone(), s.world.now)
@@ -191,9 +230,15 @@ priv fn State.device_name(s: State, id: str) -> str {
 }
 
 priv fn State.start_job(mut s: State, move job: Job) {
-    if s.world.is_running(job) { return }
-    s.world.running.push(job.clone())
-    s.jobs.push(move job)
+    if job is .Serve(.Change { .. }) { s.world.disregard(.Serve(.Read)) }
+    if !s.world.is_running(job) { s.issue(move job) }
+}
+
+priv fn State.issue(mut s: State, move job: Job) {
+    s.issued += 1
+    let ticket = Ticket { id: s.issued, account: s.world.account(), job: move job }
+    s.world.running.push(ticket.clone())
+    s.jobs.push(move ticket)
 }
 
 pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
@@ -201,7 +246,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Go(screen) => s.visit(screen, mut cmds)
         .Reveal(device) => { s.screen = .Devices; s.devices.reveal(device, s.world) }
         .Connect(on) => if s.world.can_turn() {
-            s.world.turn = .Turning(on)
+            s.world.turn = .Turning { on, landed: .None }
             s.start_job(.Connect(on))
         }
         .SignIn => {
@@ -216,14 +261,14 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.clipboard = .Some(text.clone())
             cmds.after(std.time.millis(1600), .Uncopy(move text))
         }
-        .OpenPage(url) => s.jobs.push(.OpenPage(move url))
+        .OpenPage(url) => s.start_job(.OpenPage(move url))
         .Ping { device, address } => { s.world.ping = .None; s.start_job(.Ping { device: move device, address: move address }) }
         .UseExit(choice) => {
             let before = s.world.exit_choice()
             s.toast = .None
             s.start_job(.UseExit { choice: move choice, before })
         }
-        .Paint(choice) => { s.choice = choice; s.wear(); s.jobs.push(.Remember(choice)); if choice is .Desktop { s.jobs.push(.ReadDesktop) } }
+        .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
         .FindDevice => { s.screen = .Devices; cmds.focus(devices.field()) }
         .OpenPalette => {
@@ -237,13 +282,14 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.overlay = .None
         }
         .Focus(id) => cmds.focus(id)
-        .Change(edit) => if s.world.prefs() is .Some(prefs) && !s.world.is_changing(edit) { s.start_job(.Change { before: undoing(prefs, edit), edit: move edit }) }
+        .Change(edit) => if s.world.prefs() is .Some(prefs) && !s.world.is_changing(edit) { s.start_job(.Change { undo: undoing(prefs, edit), edit: move edit }) }
         .Confirm(question) => { s.overlay = .Confirm(move question); focus_when_shown(cancel_id(), mut cmds) }
         .Exits(job) => s.start_job(.Exits(move job))
         .Settings(job) => { settings.begin(mut s.settings, job); s.start_job(.Settings(move job)) }
         .Accounts(job) => { accounts.begin(mut s.world, job); s.start_job(.Accounts(move job)) }
         .Move(motion) => { s.motion = motion; s.wear(); s.start_job(.Settings(.Remember(motion))) }
         .Run(job) => s.start_job(move job)
+        .Refresh(job) => { s.world.disregard(job); s.issue(move job) }
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
         .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
@@ -311,8 +357,9 @@ priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
         }
         s.say(words, .Success, .Some(.UseExit(before.clone())), mut cmds)
     }
-    if job is .Change { edit, before } {
+    if job is .Change { edit, undo } {
         s.settings.saved(edit)
-        if change_words(edit, before) is .Some(words) { s.say(words, .Success, .Some(.Change(before.clone())), mut cmds) }
+        let back: Option<Ask> = match undo { .Some(edit) => .Some(.Change(edit.clone())), .None => .None }
+        if change_words(edit) is .Some(words) { s.say(words, .Success, move back, mut cmds) }
     }
 }

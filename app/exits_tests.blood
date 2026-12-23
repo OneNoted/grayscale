@@ -118,3 +118,46 @@ test "the last row stays reachable below the lost contact banner" {
     lost(mut s, .Offline)
     assert s.exits.list.view == before - ui.engine.units(grayscale.BANNER)
 }
+
+fn commands(mut s: grayscale.State) -> Vec<str> { told(mut s, .Ask(.OpenPalette)); titles(s) }
+
+test "an exit node that is gone, offline or not chosen yet can still be stopped from the palette" {
+    for exit in [tailscale.ExitChoice.Device("nobody"), .Automatic, .Device("n4")] {
+        let s = travelled(0)
+        for peer in mut s.world.known.peers { peer.online = false }
+        prefer(mut s, tailscale.Prefs { exit: exit.clone() })
+        assert commands(mut s).contains("Stop using exit node")
+    }
+    let s = travelled(0)
+    prefer(mut s, tailscale.Prefs {})
+    assert !commands(mut s).contains("Stop using exit node")
+}
+
+test "this device is never offered to itself as an exit node" {
+    let status = network(.Running)
+    status.version = "1.106.6"
+    status.peers = []
+    status.this = .Some(tailscale.Peer { offers_exit: true, ..device("n1", "workbench", true) })
+    let s = grayscale.State { screen: .Exits }
+    synced(mut s, move status)
+    told(mut s, .Arrived(.Suggested("n1")))
+    assert lines(s) == ["nothing"]
+    assert !commands(mut s).contains("Use workbench as exit node")
+}
+
+test "every screen gets the same true answer about where internet traffic goes" {
+    let s = travelled(0)
+    prefer(mut s, tailscale.Prefs {})
+    assert !grayscale.exits.now(s.world).choice
+    prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
+    assert grayscale.exits.now(s.world).words == "Your internet traffic leaves from amsterdam-exit, a device in your tailnet."
+    for peer in mut s.world.known.peers { peer.offers_exit = false }
+    assert grayscale.exits.now(s.world).words.starts_with("amsterdam-exit stopped being an exit node")
+    for peer in mut s.world.known.peers { peer.online = false }
+    assert grayscale.exits.now(s.world).words.starts_with("amsterdam-exit is offline")
+    for exit in [tailscale.ExitChoice.Device("nobody"), .Automatic] {
+        prefer(mut s, tailscale.Prefs { exit: exit.clone() })
+        let now = grayscale.exits.now(s.world)
+        assert now.choice && now.ink is .Warning && now.words.contains("can’t reach the internet")
+    }
+}

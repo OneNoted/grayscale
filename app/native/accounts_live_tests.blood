@@ -15,8 +15,7 @@ test "accounts switch, sign out and come back through the sign-in journey" {
             assert ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(socket.clone()) } {
                 let s = grayscale.State {}
-                synced(mut s, tailscale.status()?)
-                belong(mut s, grayscale.read_accounts())
+                caught_up(mut s, grayscale.look()?, 10)
                 assert s.world.others().len() == 1
 
                 told(mut s, .Ask(.Accounts(grayscale.accounts.switching(s.world.others()[0]))))
@@ -25,7 +24,6 @@ test "accounts switch, sign out and come back through the sign-in journey" {
                 assert s.world.journey() is .Connected
                 assert s.world.tailnet_name() == "Paper Kite Studio"
 
-                belong(mut s, grayscale.read_accounts())
                 told(mut s, .Ask(.Accounts(.Remove(s.world.others()[0].id.clone()))))
                 carry_out(mut s)?
                 assert s.world.others().is_empty()
@@ -45,6 +43,36 @@ test "accounts switch, sign out and come back through the sign-in journey" {
                 carry_out(mut s)?
                 assert asked(s).contains(grayscale.Job.SignIn)
                 assert s.screen is .Overview
+            }
+        }
+    }
+}
+
+test "a change meant for one account is not made when a terminal has switched to another" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                for ask in [grayscale.Ask.UseExit(.Device("n000020CNTRL")), .Connect(false), .Change(.HostName("north-star")), .Accounts(.SignOut), .Files(.Delete("ferry-tickets.pdf"))] {
+                    tailscale.switch_account("a1b2")?
+                    let s = grayscale.State {}
+                    caught_up(mut s, grayscale.look()?, 10)
+                    s.jobs.clear()
+                    s.world.running.clear()
+                    tailscale.switch_account("c3d4")?
+                    let before = tailscale.prefs()?
+                    told(mut s, .Ask(ask.clone()))
+                    carry_out(mut s)?
+                    assert tailscale.prefs()? == before
+                    assert tailscale.accounts()?.len() == 2
+                    assert tailscale.waiting_files()?.len() == 2
+                    assert s.toast is .Some(toast) && toast.words == "This device switched accounts, so nothing changed."
+                }
             }
         }
     }

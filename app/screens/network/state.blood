@@ -13,7 +13,6 @@ pub struct State {
     pub checked: std.time.Timestamp = std.time.Timestamp { ns: 0 }
     pub lock: LockState = .Unread
     pub all: bool = false
-    tailnet: str = ""
 }
 
 @derive(Eq)
@@ -33,16 +32,12 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
 
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     if !shown || !(w.journey() is .Connected) { return [] }
-    if s.tailnet != w.known.tailnet {
-        s.tailnet = w.known.tailnet.clone()
-        s.lock = .Unread
-    }
     let asks: Vec<grayscale.Ask> = []
     if s.check is .Never {
         s.check = .Running
         asks.push(.Run(.Network(.Check(s.program.clone()))))
     }
-    if s.lock is .Unread { asks.push(.Run(.Network(.ReadLock))) }
+    if !(s.lock is .Known(_)) { asks.push(.Run(.Network(.ReadLock))) }
     move asks
 }
 

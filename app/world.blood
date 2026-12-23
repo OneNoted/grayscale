@@ -9,7 +9,7 @@ pub enum Link {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Turn { Settled, Turning { on: bool } }
+pub enum Turn { Settled, Turning { on: bool, landed: Option<u64> } }
 
 @derive(Eq, Show)
 pub enum Journey {
@@ -32,6 +32,7 @@ pub struct Viewport { pub w: f32, pub h: f32 }
 
 pub struct World {
     pub link: Link = .Looking
+    pub who: Option<Who> = .None
     pub known: tailscale.Status = tailscale.Status {}
     pub warnings: Vec<tailscale.Warning> = []
     pub turn: Turn = .Settled
@@ -39,7 +40,8 @@ pub struct World {
     pub now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
     pub known_at: std.time.Timestamp = std.time.Timestamp { ns: 0 }
     pub copied: str = ""
-    pub running: Vec<Job> = []
+    pub running: Vec<Ticket> = []
+    pub changed_at: u64 = 0
     pub ping: Option<Pong> = .None
     pub saved: Option<tailscale.Prefs> = .None
     pub accounts: Accounts = .Unread
@@ -70,9 +72,9 @@ pub fn World.journey(w: World) -> Journey {
         .Live => match w.known.backend {
             .NeedsLogin => if w.known.auth_url.is_empty() { .SignedOut } else { .Browser(w.known.auth_url.clone()) }
             .NeedsApproval => .Approval
-            .Running => if w.turn is .Turning(on) && !on { .Stopped } else { .Connected }
-            .Starting => if w.turn is .Turning(on) && !on { .Stopped } else { .Starting }
-            .Stopped | .NoState => if w.turn is .Turning(on) && on { .Starting } else { .Stopped }
+            .Running => if w.turn is .Turning { on, .. } && !on { .Stopped } else { .Connected }
+            .Starting => if w.turn is .Turning { on, .. } && !on { .Stopped } else { .Starting }
+            .Stopped | .NoState => if w.turn is .Turning { on, .. } && on { .Starting } else { .Stopped }
         }
     }
 }
@@ -81,7 +83,14 @@ pub fn World.is_on(w: World) -> bool { w.journey() is .Connected | .Starting | .
 
 pub fn World.can_turn(w: World) -> bool { w.journey() is .Connected | .Starting | .Stopped }
 
-pub fn World.is_running(w: World, job: Job) -> bool { w.running.contains(job) }
+pub fn World.is_running(w: World, job: Job) -> bool { w.running.any { ticket => ticket.job == job } }
+
+pub fn World.finish(mut w: World, ticket: u64) -> Option<Job> {
+    let .Some(at) = w.running.find_index { other => other.id == ticket } else { return .None }
+    match w.running.try_remove(at) { .Some(done) => .Some(done.job.clone()), .None => .None }
+}
+
+pub fn World.disregard(mut w: World, job: Job) { w.running.retain { ticket => ticket.job != job } }
 
 pub fn World.devices(w: World) -> [tailscale.Peer] { w.known.peers.view_of() }
 
@@ -131,15 +140,16 @@ pub fn World.online_count(w: World) -> u64 {
     count
 }
 
-pub fn World.arrive(mut w: World, move status: tailscale.Status, now: std.time.Timestamp, tick: u64) {
-    w.now = now
-    w.known_at = now
-    w.link = .Live
-    if w.is_stale(status) { return }
+pub fn World.arrive(mut w: World, move look: Look, asked: u64, tick: u64) {
+    let Look { who, status, prefs, accounts } = move look
+    w.meet(move who)
     w.traffic.note(status, tick)
     if status.this is .Some(this) && !this.id.is_empty() { status.peers.insert(0, this.clone()) ?? () }
-    if w.turn is .Turning(on) && on == (status.backend is .Running) { w.turn = .Settled }
+    if w.turn is .Turning { landed, .. } && is_after(asked, landed) { w.turn = .Settled }
     w.known = move status
+    if asked < w.changed_at { return }
+    if prefs is .Some(_) { w.saved = move prefs }
+    if !(accounts is .Unread) { w.accounts = move accounts }
 }
 
 pub fn World.lose(mut w: World, move error: tailscale.ApiError, now: std.time.Timestamp) {
@@ -181,5 +191,5 @@ pub fn World.me(w: World) -> Option<view tailscale.User> {
 }
 
 pub fn World.exit_phase(w: World) -> Phase {
-    if w.running.any({ job => job is .UseExit { .. } }) { .Busy } else { .Ready }
+    if w.running.any({ ticket => ticket.job is .UseExit { .. } }) { .Busy } else { .Ready }
 }

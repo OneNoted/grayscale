@@ -15,11 +15,10 @@ test "every setting saves, and a refusal goes back with the daemon’s reason" {
             assert ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(socket.clone()) } {
                 let s = grayscale.State {}
-                synced(mut s, tailscale.status()?)
-                prefer(mut s, tailscale.prefs()?)
+                caught_up(mut s, grayscale.look()?, 10)
                 let edits: Vec<tailscale.Edit> = [
                     .AcceptRoutes(false), .MagicDns(false), .ShieldsUp(true), .ShieldsUp(false), .Ssh(true), .WebClient(true), .AllowLan(true)
-                    .HostName("north-star"), .Subnets(["10.9.0.0/16"]), .AutoUpdate(.Install), .Operator("maya"), .RunExitNode(true)
+                    .HostName("north-star"), .ShareSubnet("10.9.0.0/16"), .AutoUpdate(.Install), .Operator("maya"), .RunExitNode(true)
                 ]
                 for edit in edits {
                     let expected = grayscale.applied(tailscale.prefs()?, edit)
@@ -43,6 +42,32 @@ test "every setting saves, and a refusal goes back with the daemon’s reason" {
                 assert s.world.prefs() is .Some(prefs) && !prefs.shields_up
                 let .Some(refusal) = s.toast else { assert false; return }
                 assert refusal.words == "Tailscale refused: Cannot enable shields-up when Funnel is enabled."
+            }
+        }
+    }
+}
+
+test "sharing a network keeps the routes this app doesn’t manage" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let odd = "{\"AdvertiseRoutes\":[\"0.0.0.0/0\",\"10.1.0.0/16\"],\"AdvertiseRoutesSet\":true}"
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Patch, path: "prefs", body: std.bytes.of_str(odd) })?
+                let s = grayscale.State {}
+                caught_up(mut s, grayscale.look()?, 10)
+                told(mut s, .Settings(.Route("10.9.0.0/16")))
+                told(mut s, .Settings(.AddRoute))
+                carry_out(mut s)?
+                told(mut s, .Settings(.DropRoute("10.1.0.0/16")))
+                carry_out(mut s)?
+                let saved = std.bytes.to_str(tailscale.Daemon.call(tailscale.Request { path: "prefs" })?.body)?
+                assert saved.contains("\"AdvertiseRoutes\":[\"0.0.0.0/0\",\"10.9.0.0/16\"]")
             }
         }
     }

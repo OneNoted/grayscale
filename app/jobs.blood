@@ -10,7 +10,7 @@ pub enum Job {
     OpenPage { url: str }
     ReadDesktop
     Remember { choice: Choice }
-    Change { edit: tailscale.Edit, before: tailscale.Edit }
+    Change { edit: tailscale.Edit, undo: Option<tailscale.Edit> }
     Exits { job: exits.Job }
     Settings { job: settings.Job }
     Accounts { job: accounts.Job }
@@ -19,13 +19,36 @@ pub enum Job {
     Network { job: network.Job }
 }
 
-pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) }
+@derive(Eq, Show)
+pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
+
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .OpenPage(_) | .StartService | .ReadDesktop }
+
+pub fn Job.is_tied(job: Job) -> bool {
+    match job {
+        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) => true
+        .Files(inner) => inner is .ReadInbox | .Delete(_)
+        .Network(inner) => inner is .ReadLock
+        .SignIn | .StartService | .OpenPage(_) | .ReadDesktop | .Remember(_) | .Settings(_) | .Accounts(_) => false
+    }
+}
+
+pub fn Job.is_change(job: Job) -> bool {
+    match job {
+        .Connect(_) | .UseExit { .. } | .Change { .. } => true
+        .Files(inner) => inner is .Delete(_)
+        .Serve(inner) => inner is .Change { .. }
+        .Accounts(inner) => inner is .SignOut | .Remove(_)
+        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .ReadDesktop | .Remember(_) | .Exits(_) | .Settings(_) | .Network(_) => false
+    }
+}
 
 @derive(Eq, Show)
 pub enum Answer {
     Done
     Pong { ms: f64, words: str }
     Desktop { scheme: Scheme, calm: bool }
+    Elsewhere
     Forbidden
     Failed { why: str }
     Changed { prefs: tailscale.Prefs }
@@ -35,6 +58,21 @@ pub enum Answer {
     Files { answer: files.Answer }
     Serve { answer: serve.Answer }
     Network { answer: network.Answer }
+}
+
+pub fn Ticket.perform(t: Ticket, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+    if t.job.is_change() && !t.account.is_empty() {
+        let found = try tailscale.current_account()
+        match move found {
+            .Ok(found) => if !(found is .Some(account) && account.id == t.account) { return .Elsewhere }
+            .Err(error) => return t.job.refused(error)
+        }
+    }
+    t.job.perform(settings)
+}
+
+priv fn Job.refused(job: Job, error: tailscale.ApiError) -> Answer {
+    if job is .Serve(.Change { change, .. }) { .Serve(.Refused { change: change.clone(), refusal: .Said(serve.reason(error)) }) } else { refusal(error) }
 }
 
 pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {

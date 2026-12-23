@@ -88,7 +88,7 @@ priv fn draw_delay(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme,
 
 priv fn draw_button(choice: tailscale.ExitChoice, ready: bool, used: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let wanted = if used { tailscale.ExitChoice.Direct } else { choice.clone() }
-    let busy = w.running.any { job => job is .UseExit { choice: other, .. } && other == wanted }
+    let busy = w.running.any { ticket => ticket.job is .UseExit { choice: other, .. } && other == wanted }
     let phase = if busy { grayscale.Phase.Busy } else if ready || used { grayscale.Phase.Ready } else { grayscale.Phase.Off }
     v.col("action", ui.Box { w: .Fixed(if busy { 72.0 } else { 52.0 }) }) { mut v =>
         t.button(mut v, "use", if used { "Stop" } else { "Use" }, grayscale.Button { compact: true, wide: true, listed: true, phase }, .Ask(.UseExit(move wanted)))

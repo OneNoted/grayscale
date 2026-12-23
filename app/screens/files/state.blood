@@ -30,7 +30,6 @@ pub struct State {
     pub transfers: Vec<Transfer> = []
     pub dialog: Dialog = .None
     pub commands: Vec<Command> = []
-    tailnet: str = ""
     last: u64 = 0
     batch: u64 = 0
 }

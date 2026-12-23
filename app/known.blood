@@ -7,56 +7,61 @@ pub enum Accounts {
 }
 
 @derive(Eq, Show)
+pub struct Who { pub account: str = "", pub device: str = "", pub signed_out: bool = false }
+
+pub struct Look { pub who: Who, pub status: tailscale.Status, pub prefs: Option<tailscale.Prefs> = .None, pub accounts: Accounts = .Unread }
+
+@derive(Eq, Show)
 pub enum Moving {
     Settled
-    Switching { from: str, to: str, landed: bool, waited: bool }
+    Switching { to: str, landed: Option<u64> }
 }
 
-pub fn read_accounts() -> Accounts needs { tailscale.Daemon } {
-    let found = try {
-        let current = match tailscale.current_account()? { .Some(account) => account.id.clone(), .None => "" }
-        Accounts.Known { all: tailscale.accounts()?, current }
+pub fn Who.of(account: str, status: tailscale.Status) -> Who {
+    let device = match status.this { .Some(peer) => peer.id.clone(), .None => "" }
+    Who { account: account.clone(), device, signed_out: status.backend is .NeedsLogin }
+}
+
+pub fn Who.is_other(a: Who, b: Who) -> bool { a.signed_out != b.signed_out || differ(a.account, b.account) || differ(a.device, b.device) }
+
+priv fn differ(a: str, b: str) -> bool { !a.is_empty() && !b.is_empty() && a != b }
+
+pub fn look() -> Look needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    let found = try tailscale.current_account()
+    if found is .Err(error) && error is .Offline | .TimedOut { fail error.clone() }
+    let account = if found is .Ok(.Some(account)) { account.id.clone() } else { "" }
+    let status = tailscale.status()?
+    let prefs: Option<tailscale.Prefs> = try tailscale.prefs()
+    Look { who: Who.of(account, status), status: move status, prefs, accounts: read_accounts(account) }
+}
+
+priv fn read_accounts(current: str) -> Accounts needs { tailscale.Daemon } {
+    let found = try tailscale.accounts()
+    match move found {
+        .Ok(all) => .Known { all, current: current.clone() }
+        .Err(error) => if error is .Forbidden(_) { .Barred } else { .Unread }
     }
-    match move found { .Ok(known) => move known, .Err(error) => if error is .Forbidden(_) { .Barred } else { .Unread } }
 }
 
-fn identity(status: tailscale.Status) -> str {
-    let this = match status.this { .Some(peer) => peer.id.clone(), .None => "" }
-    "${this}/${status.backend is .NeedsLogin}"
-}
+pub fn World.is_someone_else(w: World, who: Who) -> bool { w.who is .Some(known) && known.is_other(who) }
 
-fn catch_up(mailbox: Mailbox) needs { tailscale.Daemon, Wake } {
-    if (try tailscale.prefs()) is .Ok(prefs) { mailbox.post(.Prefs(prefs.clone())) }
-    mailbox.post(.Accounts(read_accounts()))
-}
-
-pub fn World.this_id(w: World) -> str { match w.known.this { .Some(this) => this.id.clone(), .None => "" } }
-
-pub fn World.start_switching(mut w: World, to: str) {
-    w.moving = .Switching { from: w.this_id(), to: to.clone(), landed: false, waited: false }
-}
-
-pub fn World.land(mut w: World) {
-    if w.moving is .Switching { from, to, .. } { w.moving = .Switching { from: from.clone(), to: to.clone(), landed: true, waited: false } }
-}
-
-fn World.is_stale(mut w: World, status: tailscale.Status) -> bool {
-    let .Switching { from, to, landed, waited } = w.moving.clone() else { return false }
-    let this = match status.this { .Some(peer) => peer.id.clone(), .None => "" }
-    if this == from && !(landed && waited) {
-        w.moving = .Switching { from, to, landed, waited: landed }
-        return true
+pub fn World.meet(mut w: World, move who: Who) {
+    if w.who is .Some(known) {
+        if who.account.is_empty() { who.account = known.account.clone() }
+        if who.device.is_empty() { who.device = known.device.clone() }
     }
-    if this != from { w.forget() }
+    w.who = .Some(move who)
+}
+
+pub fn World.account(w: World) -> str { match w.who { .Some(who) => who.account.clone(), .None => "" } }
+
+pub fn is_after(asked: u64, landed: Option<u64>) -> bool { landed is .Some(at) && asked >= at }
+
+pub fn World.is_between_accounts(mut w: World, asked: u64) -> bool {
+    let .Switching { landed, .. } = w.moving else { return false }
+    if !is_after(asked, landed) { return true }
     w.moving = .Settled
     false
-}
-
-priv fn World.forget(mut w: World) {
-    w.traffic = Traffic {}
-    w.ping = .None
-    w.delays = Map.new()
-    w.suggested = ""
 }
 
 pub fn World.others(w: World) -> Vec<tailscale.Account> {

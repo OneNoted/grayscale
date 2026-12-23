@@ -242,3 +242,46 @@ test "the desktop’s own folder names are understood" {
     assert grayscale.files.user_folder(words, "MUSIC", "/home/mira") == .Some("/data/music")
     assert grayscale.files.user_folder(words, "VIDEOS", "/home/mira") is .None
 }
+
+test "trying a save again uses the folder chosen now, and never saves one file twice at once" {
+    let s = sharing()
+    answered(mut s, .Waiting([waiting("a.txt")]))
+    told(mut s, .Files(.Save("a.txt")))
+    news(mut s, .Ended { id: 1, ending: .Refused("The folder is full.") })
+    s.files.places.saves = "/home/mira/Boat"
+    told(mut s, .Files(.Save("a.txt")))
+    told(mut s, .Files(.Retry(1)))
+    assert [x.load.id for x in s.files.transfers if !x.is_over()] == [2]
+    news(mut s, .Ended { id: 2, ending: .Refused("The folder is full.") })
+    s.files.places.saves = "/home/mira/Photos"
+    told(mut s, .Files(.Retry(2)))
+    assert s.files.transfers[0].load.errand == grayscale.files.Errand.Save("/home/mira/Photos")
+    assert s.files.transfers[0].size == 2_400_000
+}
+
+test "a list read before a file was deleted never brings it back" {
+    let s = sharing()
+    s.screen = .Files
+    answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt")]))
+    synced(mut s, mine())
+    let early = ticket_of(s, .Files(.ReadInbox))
+    told(mut s, .Files(.Delete("a.txt")))
+    finished(mut s, .Files(.Delete("a.txt")), .Files(.Deleted))
+    let late = ticket_of(s, .Files(.ReadInbox))
+    assert early != late
+    returned(mut s, late, .Files(.Waiting([waiting("b.txt")])))
+    returned(mut s, early, .Files(.Waiting([waiting("a.txt"), waiting("b.txt")])))
+    assert [file.name.clone() for file in s.files.waiting()] == ["b.txt"]
+    assert s.toast is .None
+}
+
+test "a file that arrives while the list is being read is not missed" {
+    let s = sharing()
+    s.screen = .Files
+    synced(mut s, mine())
+    let early = ticket_of(s, .Files(.ReadInbox))
+    news(mut s, .Arrived)
+    returned(mut s, ticket_of(s, .Files(.ReadInbox)), .Files(.Waiting([waiting("late.txt")])))
+    returned(mut s, early, .Files(.Waiting([])))
+    assert s.files.count() == "1"
+}
