@@ -13,7 +13,7 @@ priv fn homelab(mut w: World) {
 }
 
 priv fn homelab_account(mut account: Account) {
-    account.suffix = "finch.ts.net"
+    account.suffix = "finch.example.com"
     account.share_with_peers = true
     set(mut account.prefs, "RunSSH", .Bool(true))
     account.serve = homelab_serve()
@@ -107,7 +107,7 @@ priv fn homelab_serve() -> std.json.Value {
         if port == 8443 { handlers.push("/api", proxy(8080)) }
         let site = std.json.object()
         site.push("Handlers", handlers.finish())
-        web.push("aurora.finch.ts.net:$port", site.finish())
+        web.push("aurora.finch.example.com:$port", site.finish())
     }
     let config = std.json.object()
     config.push("TCP", tcp.finish())

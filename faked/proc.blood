@@ -60,14 +60,11 @@ pub fn write_scene_proc(root: str, scene: Scene) needs { std.sys.Fs, std.sys.Clo
     }
     for port in [22u64, 631, 22_000] { row(mut tcp, "00000000", port, "0A", 0, port) }
     std.sys.write_text("$root/net/tcp", tcp)?
-    let udp = table_head()
-    row(mut udp, "00000000", 5353, "07", 0, 5353)
-    std.sys.write_text("$root/net/udp", udp)?
+    std.sys.write_text("$root/net/udp", table_head())?
     program(root, 1, "systemd", "/", UPTIME, [])?
     program(root, 540, "tailscaled", "/", 2 * 86_400, [])?
     program(root, 560, "sshd", "/", UPTIME - 5, [22])?
     program(root, 620, "cupsd", "/", UPTIME - 6, [631])?
-    program(root, 670, "avahi", "/", UPTIME - 7, [5353])?
     program(root, 710, "syncthing", "/", 21 * 86_400, [8384, 22_000])?
     program(root, 840, "grafana", "/home/maya/homelab/metrics", 6 * 86_400, [3000])?
     program(root, 1210, "node", "/home/maya/code/field-notes", 7_200, [4321])?
