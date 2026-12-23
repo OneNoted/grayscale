@@ -27,7 +27,7 @@ priv fn shortcuts(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'b' }, ctrl, .Ask(.Fold))
     v.key(.Char { ch: 'e' }, ctrl, .Ask(s.open_ways()))
     either_way(mut v, '/', ctrl, .Ask(.ShowShortcuts))
-    v.key(.Char { ch: 'q' }, ctrl, .Ask(.Quit))
+    v.key(.Char { ch: 'w' }, ui.Mods { shift: true, ..ctrl }, .Ask(.Quit))
     let screens = screens()
     for i in 0..screens.len() { either_way(mut v, '1' + i.to_u32(), ctrl, .Ask(.Go(screens[i]))) }
 }
@@ -104,7 +104,7 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
 
 priv const ANYWHERE: [(str, str); 8] = [
     ("Search or run a command", "Ctrl K"), ("Find a device, place or file", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
-    ("Fold or open the sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Q")
+    ("Fold or open the sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Shift W")
 ]
 
 priv const LISTS: [(str, str); 4] = [("Move through it", "Arrows"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Show hidden files to send", "Ctrl H")]

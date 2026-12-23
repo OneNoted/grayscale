@@ -536,3 +536,19 @@ test "a picture is enlarged with + or =, with and without Shift" {
         assert viewer.zoom > 1.4
     }
 }
+
+test "Ctrl Shift W quits for good, also from the palette, and Ctrl W alone does nothing" {
+    let s = connected()
+    s.world.wishes.stay = true
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: 'w' }, ui.Mods { cmd: true })
+    assert !s.leaving
+    press(mut w, mut s, .Char { ch: 'w' }, ui.Mods { cmd: true, shift: true })
+    assert s.leaving
+    s.leaving = false
+    press(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    wait(mut w, mut s)
+    typed_text(mut w, mut s, "quit")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.leaving
+}

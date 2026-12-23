@@ -168,7 +168,7 @@ priv fn draw_app(w: grayscale.World, choice: grayscale.Choice, motion: Motion, t
         t.choice(mut v, "theme", "Theme", "", 216.0, [grayscale.Item { words: look.1.clone(), chosen: look.0 == choice, ask: .Paint(look.0) } for look in LOOKS])
         t.choice(mut v, "motion", "Motion", "", 216.0, [grayscale.Item { words: move_.1.clone(), chosen: move_.0 == motion, ask: .Move(move_.0) } for move_ in MOVES])
         let stays = w.wishes.stay
-        t.switch(mut v, "stay", "Keep running when the window is closed", if stays { "Open Grayscale again to bring the window back. Ctrl Q quits it." } else { "Without its window it still tells you what happens." }, stays, .Ask(.Wish(.Stay(!stays))))
+        t.switch(mut v, "stay", "Keep running when the window is closed", if stays { "Open Grayscale again to bring the window back. Ctrl Shift W quits it." } else { "Without its window it still tells you what happens." }, stays, .Ask(.Wish(.Stay(!stays))))
         t.switch(mut v, "login", "Start when I log in", if stays { "The window stays closed until you open it." } else { "" }, w.at_login, .Ask(.Run(.StartAtLogin(!w.at_login))))
         t.setting(mut v, "version", grayscale.Setting { name: "Version" }, .None) { mut v => t.word(mut v, "value", grayscale.VERSION, .Fact, .Secondary) }
     }

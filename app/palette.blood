@@ -94,6 +94,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     if !w.is_narrow() { out.push(Entry { icon: .Panel, title: if w.is_folded() { "Open the sidebar" } else { "Fold the sidebar" }, hint: "Ctrl B", ask: .Fold }) }
     out.push(Entry { icon: .External, title: "Open the admin console", hint: "In your browser", ask: .OpenPage(grayscale.ADMIN) })
     out.push(Entry { icon: .Command, title: "Keyboard shortcuts", hint: "Ctrl /", ask: .ShowShortcuts })
+    out.push(Entry { icon: .Close, title: "Quit Grayscale", hint: "Ctrl Shift W", also: "exit stop close", ask: .Quit })
     for peer in w.devices() {
         out.push(Entry { icon: grayscale.system_icon(peer), title: peer.name.clone(), hint: if peer.online { "Online" } else { "Offline" }, ask: .Reveal(peer.id.clone()) })
     }
