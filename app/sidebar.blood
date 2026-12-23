@@ -26,7 +26,7 @@ priv fn draw_sidebar(s: State, t: Theme, mut v: ui.View<Msg>) {
                 if screen is .Accounts { continue }
                 t.link(mut v, b, screen.title(), screen.icon(), s.screen == screen, .Go(screen)) { mut v =>
                     if screen is .Files && s.screen != screen { t.count(mut v, b, s.files.waiting().len(), t.c.accent) }
-                    if screen is .Overview && s.world.journey() is .Connected { t.count(mut v, b, s.world.watch.findings.len(), t.c.warning) }
+                    if screen is .Overview && s.world.journey() is .Connected { t.count(mut v, b, s.world.watch.pressing(), t.c.warning) }
                 }
             }
             v.spacer("push", .Fill, .Fill)

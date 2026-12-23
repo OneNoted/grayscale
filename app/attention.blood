@@ -34,6 +34,8 @@ pub enum Fact {
     ExitThroughSomeone { device: str, name: str, owner: Option<str> }
     KeyExpires { at: std.time.Timestamp }
     OthersLockedOut { names: Vec<str> }
+    DeadShares { names: Vec<str> }
+    SignedOut { names: Vec<str> }
 }
 
 @derive(Eq, Show)
@@ -45,11 +47,15 @@ pub enum Remedy {
     ShowUpdate
     ShowDevices { ids: Vec<str> }
     ShowExposure
+    ShowShares
+    ShowSignedOut
     ChooseExit
 }
 
 @derive(Eq, Show)
 pub struct Finding { pub id: str, pub fact: Fact, pub remedy: Remedy }
+
+pub fn Finding.is_quiet(finding: Finding) -> bool { finding.fact is .DeadShares(_) | .SignedOut(_) }
 
 @derive(Eq, Show)
 pub struct Sight {
@@ -60,6 +66,7 @@ pub struct Sight {
     pub entries: Option<Vec<tailscale.Served>> = .None
     pub tunnels: Vec<exposure.Tunnel> = []
     pub risky: Vec<RiskyFolder> = []
+    pub dead: Option<Vec<str>> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -105,6 +112,9 @@ priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
         if sight.entries is .Some(entries) { m.notice_public(entries, sight, mut found) }
         notice_exit(sight.status, mut found)
         if sight.lock is .Some(lock) { notice_lock(lock, sight.status, mut found) }
+        if sight.dead is .Some(names) { notice_many(DEAD, .DeadShares(names.clone()), names.len(), .ShowShares, mut found) }
+        let gone = [peer.name.clone() for peer in sight.status.peers if peer.expired]
+        notice_many(SIGNED_OUT, .SignedOut(gone.clone()), gone.len(), .ShowSignedOut, mut found)
     }
     if sight.status.this is .Some(this) { notice_key(this, sight.now, mut found) }
     if sight.update is .Some(.Available { version, urgent }) && urgent {
@@ -112,9 +122,28 @@ priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
     }
     for tunnel in sight.tunnels { found.push(Finding { id: "tunnel ${tunnel.kind.name()} ${tunnel.through}", fact: .Tunnel(tunnel.clone()), remedy: .ShowExposure }) }
     m.keep_accepted(found, sight)
-    found.retain { finding => !m.fine.any({ accepted => accepted.id == finding.id }) }
+    found.retain { finding => !m.fine.any({ accepted => covers(accepted.id, finding.id) }) }
     found.sort_by { a, b => a.fact.rank().cmp(b.fact.rank()) }
     move found
+}
+
+priv const DEAD: str = "dead shares "
+priv const SIGNED_OUT: str = "signed out "
+
+priv fn notice_many(kind: str, fact: Fact, count: u64, remedy: Remedy, mut found: Vec<Finding>) {
+    if count > 0 { found.push(Finding { id: "$kind$count", fact: fact.clone(), remedy: remedy.clone() }) }
+}
+
+priv fn counted(id: str) -> Option<(str, u64)> {
+    for kind in [DEAD, SIGNED_OUT] { if id.starts_with(kind) { return .Some((kind.clone(), std.num.parse_u64(id[kind.len()..id.len()]) ?? 0)) } }
+    .None
+}
+
+priv fn is_same_matter(a: str, b: str) -> bool { a == b || (counted(a) is .Some((first, _)) && counted(b) is .Some((second, _)) && first == second) }
+
+priv fn covers(accepted: str, id: str) -> bool {
+    if accepted == id { return true }
+    counted(accepted) is .Some((first, most)) && counted(id) is .Some((second, now)) && first == second && now <= most
 }
 
 priv fn Finding.apart(finding: Finding) -> Vec<Finding> {
@@ -127,7 +156,7 @@ priv fn Finding.apart(finding: Finding) -> Vec<Finding> {
 
 fn Memory.not_told(mut m: Memory, found: Vec<Finding>, sight: Sight) -> Vec<Finding> {
     let all: Vec<Finding> = []
-    for finding in found { for one in finding.apart() { all.push(one.clone()) } }
+    for finding in found { if finding.is_quiet() { continue }; for one in finding.apart() { all.push(one.clone()) } }
     for i in 0..m.told.len() {
         if all.any({ finding => finding.id == m.told[i].id }) { m.told[i].gone = 0 }
         else if m.told[i].gone == 0 && sight.can_tell(m.told[i].id) { m.told[i].gone = sight.now.ns }
@@ -141,7 +170,7 @@ fn Memory.not_told(mut m: Memory, found: Vec<Finding>, sight: Sight) -> Vec<Find
 priv fn Memory.keep_accepted(mut m: Memory, found: Vec<Finding>, sight: Sight) {
     for i in 0..m.fine.len() {
         let passed = sight.now.ns - m.fine[i].seen
-        if passed < 0 || (passed >= SEEN_AGAIN_NS && found.any({ finding => finding.id == m.fine[i].id })) { m.fine[i].seen = sight.now.ns }
+        if passed < 0 || (passed >= SEEN_AGAIN_NS && found.any({ finding => is_same_matter(finding.id, m.fine[i].id) })) { m.fine[i].seen = sight.now.ns }
     }
     m.fine.retain { accepted => sight.now.ns - accepted.seen < GONE_NS || !sight.can_tell(accepted.id) }
 }
@@ -149,6 +178,7 @@ priv fn Memory.keep_accepted(mut m: Memory, found: Vec<Finding>, sight: Sight) {
 priv fn Sight.can_tell(sight: Sight, id: str) -> bool {
     if !(sight.status.backend is .Running) { return false }
     if id.starts_with("locked") || id.starts_with("others") { return sight.lock is .Some(_) }
+    if id.starts_with(DEAD) { return sight.dead is .Some(_) }
     sight.entries is .Some(_)
 }
 
@@ -160,7 +190,7 @@ priv fn call_fine(mut m: Memory, finding: Finding, now: std.time.Timestamp) {
         }
         return
     }
-    m.fine.retain { accepted => accepted.id != finding.id }
+    m.fine.retain { accepted => !is_same_matter(accepted.id, finding.id) }
     m.fine.push(Accepted { id: finding.id.clone(), seen: now.ns })
 }
 
@@ -176,6 +206,8 @@ priv fn Fact.rank(fact: Fact) -> u64 {
         .ExitThroughSomeone { .. } => 8
         .KeyExpires(_) => 9
         .OthersLockedOut(_) => 10
+        .DeadShares(_) => 11
+        .SignedOut(_) => 12
     }
 }
 

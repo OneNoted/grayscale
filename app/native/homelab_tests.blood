@@ -63,6 +63,7 @@ test "the survey tells what runs behind each homelab share, and which shares lea
                 assert [thing.clone() for thing in shares if thing.about.life is .Nothing].len() == 8
                 assert [thing.clone() for thing in shares if thing.what is .Offered { entry, .. } && entry.offer is .Share { .. } && thing.about.life is .Unknown].len() == 2
                 assert report.things.any { thing => told(thing, now) == "postgres, Docker, 1 day" }
+                assert finding_kinds(s.world.watch.findings) == ["key expires", "dead 8", "signed out 9"] && s.world.watch.pressing() == 1
             }
         }
     }

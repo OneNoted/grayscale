@@ -42,11 +42,6 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
     if !s.is_still_here() { return .Unseen }
     let seen = scan(s.proc)
     let known = entries.clone() ?? []
-    let sight = Sight {
-        now: s.now, lock, update: s.update.clone(), entries: entries.clone(), risky: risky_folders(known, shares ?? [], s.home)
-        tunnels: match seen { .Some(seen) => seen.tunnels.clone(), .None => [] }, status: status.clone()
-    }
-    let noticed = notice(settings, s.account, sight)
     let up_since: Option<std.time.Timestamp> = match seen { .Some(seen) => seen.daemon_since, .None => .None }
     let exposed: Option<exposure.Report> = .None
     if seen is .Some(seen) {
@@ -54,6 +49,12 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
         report.look_at_folders(s.proc)
         exposed = .Some(move report)
     }
+    let sight = Sight {
+        now: s.now, lock, update: s.update.clone(), entries: entries.clone(), risky: risky_folders(known, shares ?? [], s.home)
+        tunnels: match seen { .Some(seen) => seen.tunnels.clone(), .None => [] }, status: status.clone()
+        dead: if exposed is .Some(report) && entries is .Some(_) { .Some([thing.offered_name() for thing in report.dead()]) } else { .None }
+    }
+    let noticed = notice(settings, s.account, sight)
     .Surveyed(Surveyed {
         findings: noticed.findings.clone(), fresh: noticed.fresh.clone(), entries: entries.clone()
         exposed, up_since
@@ -70,6 +71,12 @@ priv fn scan(proc: str) -> Option<exposure.Seen> needs { std.sys.Fs } {
     let never = std.sync.WaitFlag.new()
     defer never.close()
     exposure.scan(proc, never) catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn Watch.pressing(w: Watch) -> u64 {
+    let count: u64 = 0
+    for finding in w.findings { if !finding.is_quiet() { count += 1 } }
+    count
 }
 
 pub fn World.is_surveying(w: World) -> bool { w.running.any { ticket => ticket.job is .Survey(_) } }

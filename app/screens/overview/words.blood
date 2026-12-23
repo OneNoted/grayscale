@@ -30,6 +30,8 @@ pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
         .ExitThroughSomeone { name, owner, .. } => News { icon: .Exit, title: "Your internet traffic goes through $name", fact: if owner is .Some(person) { "It belongs to $person" } else { "It isn’t yours" }, verb: "Change", ask }
         .KeyExpires(at) => News { icon: .Key, title: "This device signs out in ${time_left((at.ns - w.now.ns) / 1_000_000_000)}", fact: "Its key expires", verb: "Sign in again", ask }
         .OthersLockedOut(names) => News { icon: .Lock, title: "${grayscale.amount(names.len(), "device is", "devices are")} locked out", fact: listed(names), verb: "Look", ask }
+        .DeadShares(names) => News { icon: .Serve, title: "${grayscale.amount(names.len(), "share leads", "shares lead")} nowhere", fact: "Nothing is running behind ${if names.len() == 1 { "it" } else { "them" }}.", verb: if names.len() == 1 { "See it" } else { "See them" }, ask }
+        .SignedOut(names) => News { icon: .Clock, ink: .Muted, title: "${grayscale.amount(names.len(), "device has", "devices have")} signed out", fact: if names.len() == 1 { "Its key has expired." } else { "Their keys have expired." }, verb: if names.len() == 1 { "See it" } else { "See them" }, ask }
     }
 }
 
@@ -75,6 +77,8 @@ priv fn remedy(finding: grayscale.Finding) -> grayscale.Ask {
         .ShowUpdate => .Go(.Settings)
         .ShowDevices(ids) => if ids.len() == 1 { .Reveal(ids[0].clone()) } else { .Go(.Devices) }
         .ShowExposure => .Go(.Exposure)
+        .ShowShares => .Go(.Serve)
+        .ShowSignedOut => .Devices(.Browse(.SignedOut))
         .ChooseExit => .BrowseExits
     }
 }
