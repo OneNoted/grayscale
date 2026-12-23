@@ -250,3 +250,32 @@ test "a list read before a change never brings the old one back" {
     returned(mut s, early, .Serve(.Shares([shared(443, "/", false)])))
     assert s.serve.entries()[0].funnel
 }
+
+test "making something public only covers what the question showed" {
+    let s = serving([shared(443, "/", false)])
+    told(mut s, .Serve(.AskPublish(shared(443, "/", false))))
+    finished(mut s, .Serve(.Read), .Serve(.Shares([shared(443, "/", false), shared(443, "/secret", false)])))
+    told(mut s, .Serve(.Publish(shared(443, "/", false))))
+    let .Serve(.Change { seen, .. }) = changes(s)[0] else { assert false; return }
+    assert seen == [shared(443, "/", false)]
+    let t = serving([])
+    filled(mut t, "3000", "")
+    told(mut t, .Serve(.Reach(true)))
+    told(mut t, .Serve(.Submit))
+    let asked = if t.serve.dialog is .Share(entry) { entry.clone() } else { shared(1, "/", false) }
+    finished(mut t, .Serve(.Read), .Serve(.Shares([shared(443, "/", false)])))
+    told(mut t, .Serve(.Confirm))
+    assert changes(t) == [grayscale.Job.Serve(.Change { seen: [], change: .Add(move asked) })]
+}
+
+test "a home folder typed as ~ is never completed to a neighbour" {
+    let s = serving([])
+    s.serve.home = "/home/maya"
+    s.serve.draft.words = "~"
+    s.serve.draft.look = grayscale.serve.Look { path: "/home/maya", found: .Folder, inside: ["maya-backup"], danger: .None }
+    assert s.serve.ending() == ""
+    told(mut s, .Serve(.Complete))
+    assert s.serve.draft.words == "~"
+    s.serve.draft.words = "/home/maya"
+    assert s.serve.ending() == "-backup"
+}

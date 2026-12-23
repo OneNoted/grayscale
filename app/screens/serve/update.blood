@@ -34,18 +34,29 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Place(words) => { s.draft.place = .Some(move words); s.draft.trouble = .None }
         .Placed => { s.draft.placing = false; return [.Focus(field())] }
         .ChoosePlace => { s.draft.placing = false; s.draft.place = .None; return [.Focus(field())] }
-        .Submit => return s.submit(w, false)
-        .Confirm => return s.submit(w, true)
+        .Submit => return s.submit(w)
+        .Confirm => if s.dialog is .Share(entry) { return s.change(.Add(entry.clone())) }
         .Remove(entry) => return s.change(.Remove(move entry))
-        .Restore(removed) => if s.is_public_port(removed.entry) { s.dialog = .Restore(move removed); return [.Focus(cancel_id("restore"))] } else { return s.change(.Restore(move removed)) }
+        .Restore(removed) => if s.is_public_port(removed.entry) { return s.ask_first(.Restore(move removed), "restore") } else { return s.change(.Restore(move removed)) }
         .RestorePublic(removed) => return s.change(.Restore(move removed))
-        .AskPublish(entry) => { s.dialog = .Publish(move entry); return [.Focus(cancel_id("publish"))] }
-        .Publish(entry) => return s.change(.Publish { entry: move entry, public: true })
+        .AskPublish(entry) => return s.ask_first(.Publish(move entry), "publish")
+        .Publish(entry) => return s.change(.Publish { entry: at_home(move entry, w), public: true })
         .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
-        .Republish { entry, beside } => if s.beside(entry) == beside { return s.change(.Publish { entry: move entry, public: true }) } else { s.dialog = .Publish(move entry); return [.Focus(cancel_id("publish"))] }
+        .Republish { entry, beside } => if s.beside(entry) == beside { return s.change(.Publish { entry: move entry, public: true }) } else { return s.ask_first(.Publish(move entry), "publish") }
         .Close => s.dialog = .None
     }
     []
+}
+
+priv fn State.ask_first(mut s: State, move dialog: Dialog, name: str) -> Vec<grayscale.Ask> {
+    s.shown = s.entries()
+    s.dialog = move dialog
+    [.Focus(cancel_id(name))]
+}
+
+priv fn at_home(move entry: tailscale.Served, w: grayscale.World) -> tailscale.Served {
+    if entry.owner is .Device && entry.public_name.is_empty() && !host(w).is_empty() { entry.public_name = "${host(w)}:${entry.listener.port()}" }
+    entry
 }
 
 priv fn State.beside(s: State, entry: tailscale.Served) -> Vec<str> {
@@ -78,14 +89,14 @@ pub fn State.trouble(s: State, w: grayscale.World) -> str {
     match s.preview(w) { .Some(.Err(why)) => why.clone(), .Some(.Ok(entry)) => problem(entry, w, s.entries()), .None => "" }
 }
 
-priv fn State.submit(mut s: State, w: grayscale.World, sure: bool) -> Vec<grayscale.Ask> {
+priv fn State.submit(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     if s.changing { return [] }
     if s.shares is .Failed(why) { s.draft.trouble = .Said(why.clone()); return [] }
     if !(s.shares is .Ready(_)) { return [] }
     s.draft.tried = true
     if !s.trouble(w).is_empty() { s.dialog = .None; return [] }
     let .Some(.Ok(entry)) = s.preview(w) else { return [] }
-    if entry.funnel && !sure { s.dialog = .Share(entry.clone()); return [.Focus(cancel_id("share"))] }
+    if entry.funnel { return s.ask_first(.Share(entry.clone()), "share") }
     s.change(.Add(entry.clone()))
 }
 
@@ -93,7 +104,7 @@ priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
     let .Ready(entries) = s.shares else { return [] }
     if s.changing { return [] }
     s.changing = true
-    [.Run(.Serve(.Change { seen: entries.clone(), change }))]
+    [.Run(.Serve(.Change { seen: if s.dialog is .None { entries.clone() } else { s.shown.clone() }, change }))]
 }
 
 priv const APART_NS: i64 = 20_000_000_000

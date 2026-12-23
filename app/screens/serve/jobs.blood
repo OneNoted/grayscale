@@ -45,6 +45,7 @@ pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon, std.s
     }
 }
 
+priv const NAMELESS: str = "Grayscale can’t tell which address this port has on the internet, so nothing changed."
 priv const TAKEN: str = "Something else is shared at this address now, so nothing changed."
 
 priv fn apply(seen: Vec<tailscale.Served>, change: Change) -> Answer needs { tailscale.Daemon, std.sys.Fs } {
@@ -57,7 +58,7 @@ priv fn apply(seen: Vec<tailscale.Served>, change: Change) -> Answer needs { tai
             .Add(entry) => config.add(entry)
             .Restore(back) => if !config.restore(back) { return .Refused { change: change.clone(), refusal: .Said(TAKEN.clone()) } }
             .Remove(entry) => removed = .Some(config.remove(entry))
-            .Publish { entry, public } => config.publish(entry, public)
+            .Publish { entry, public } => if !config.publish(entry, public) { return .Refused { change: change.clone(), refusal: .Said(NAMELESS.clone()) } }
         }
         config.save()?
         .Changed { change: change.clone(), entries: config.entries.clone(), removed }

@@ -4,13 +4,13 @@ pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.V
     match s.dialog {
         .None => {}
         .Share(entry) => t.dialog(mut v, "share", width(w), .None, .Close) { mut v =>
-            let beside = [url(other, w) for other in neighbours(entry, s.entries()) if !other.funnel]
+            let beside = [url(other, w) for other in neighbours(entry, s.shown) if !other.funnel]
             beside.insert(0, url(entry, w)) ?? ()
             draw_warning("Share with anyone on the internet?", "Make public", beside, s.changing, .Confirm, w, t, mut v)
         }
         .Publish(entry) => t.dialog(mut v, "publish", width(w), .None, .Close) { mut v =>
             let port = entry.listener.port()
-            let shared = [url(other, w) for other in s.entries() if other.owner == entry.owner && other.listener.port() == port]
+            let shared = [url(other, w) for other in s.shown if other.owner == entry.owner && other.listener.port() == port]
             draw_warning("Make port $port public?", "Make public", shared, s.changing, .Publish(entry.clone()), w, t, mut v)
         }
         .Restore(removed) => t.dialog(mut v, "restore", width(w), .None, .Close) { mut v =>

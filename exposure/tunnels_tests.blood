@@ -46,4 +46,6 @@ test "ssh counts only when it opens a port on the other side" {
     assert tunnel("ssh -vvvAX shell.example.com") == ""
     assert tunnel("ssh shell.example.com tar -cR .") == ""
     assert tunnel("ssh -D 1080 shell.example.com") == ""
+    assert tunnel("ssh -vå shell.example.com") == ""
+    assert tunnel("ssh -å -R 80:localhost:80 shell.example.com") == "SSH through shell.example.com"
 }

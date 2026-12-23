@@ -192,8 +192,12 @@ test "a raw TCP port that Funnel opens is public, and closing it leaves no openi
                 let config = tailscale.serve_config()?
                 assert [entry.funnel for entry in config.entries] == [true, false]
                 let database = config.entries[0].clone()
-                config.publish(database, false)
+                assert config.publish(database, false)
                 assert [entry.funnel for entry in config.entries] == [false, false]
+                assert config.publish(database, true)
+                assert [entry.funnel for entry in config.entries] == [true, false]
+                assert !config.publish(config.entries[1].clone(), true)
+                assert config.publish(database, false)
                 let again = tailscale.serve_config()?
                 let _ = again.remove(database)
                 again.save()?

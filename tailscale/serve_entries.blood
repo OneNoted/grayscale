@@ -33,12 +33,14 @@ priv fn collect(config: std.json.Value, owner: ServeOwner, mut entries: Vec<Serv
             let address = word_at(values[i], "TCPForward")
             if address.is_empty() { continue }
             let host = word_at(values[i], "TerminateTLS")
-            let funnel = if host.is_empty() { !public_address(config, keys[i]).is_empty() } else { is_true(config, ["AllowFunnel", "$host:${keys[i]}"]) }
+            let public_name = if host.is_empty() { public_address(config, keys[i]) } else { "" }
+            let funnel = if host.is_empty() { !public_name.is_empty() } else { is_true(config, ["AllowFunnel", "$host:${keys[i]}"]) }
             entries.push(Served {
                 owner: owner.clone()
                 listener: .Tcp { port: std.num.parse_u64(keys[i]) ?? 0, tls_host: if host.is_empty() { .None } else { .Some(host) } }
                 target: .Forward(address)
                 funnel
+                public_name
             })
         }
     }

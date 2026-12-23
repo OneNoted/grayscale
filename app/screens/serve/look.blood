@@ -47,6 +47,7 @@ pub fn State.ending(s: State) -> str {
     let .Some(path) = typed_path(s.draft.words, s.home) else { return "" }
     if !s.is_looking_at(path) || s.draft.look.inside.is_empty() { return "" }
     let (_, start) = cut(path)
+    if !s.draft.words.ends_with(start) { return "" }
     let name = s.draft.look.inside[s.draft.pick % s.draft.look.inside.len()].clone()
     if name.len() < start.len() || !name.is_char_boundary(start.len()) { return "" }
     name[start.len()..name.len()].clone()

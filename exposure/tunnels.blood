@@ -103,7 +103,8 @@ priv fn ssh(words: [str]) -> Option<Tunnel> {
             continue
         }
         for i in 1..word.len() {
-            let letter: str = word[i..word.floor_char_boundary(i + 1)].clone()
+            if word.byte(i) >= 128 { break }
+            let letter: str = word[i..i + 1].clone()
             if !SSH_TAKES_A_VALUE.contains(letter) { continue }
             let value = if i + 1 < word.len() { word[i + 1..word.len()].clone() } else if at < words.len() { at += 1; words[at - 1].clone() } else { "" }
             if letter == "R" || (letter == "o" && std.text.lower(value).trim().starts_with("remoteforward")) { shares = true }

@@ -28,6 +28,7 @@ pub struct Served {
     pub listener: Listener
     pub target: ServeTarget
     pub funnel: bool = false
+    pub public_name: str = ""
 }
 
 @derive(Eq, Show)
@@ -85,11 +86,12 @@ pub fn ServeConfig.add(mut config: ServeConfig, entry: Served) {
     config.entries = read_entries(config.raw)
 }
 
-pub fn ServeConfig.publish(mut config: ServeConfig, entry: Served, public: bool) {
+pub fn ServeConfig.publish(mut config: ServeConfig, entry: Served, public: bool) -> bool {
     let host_port = config.public_name(entry)
-    if host_port.is_empty() { return }
+    if host_port.is_empty() { return !public }
     config.put(owner_path(entry.owner), ["AllowFunnel", host_port], if public { .Some(.Bool(true)) } else { .None })
     config.entries = read_entries(config.raw)
+    true
 }
 
 pub fn ServeConfig.remove(mut config: ServeConfig, entry: Served) -> Removed {
@@ -122,7 +124,8 @@ priv fn ServeConfig.public_name(config: ServeConfig, entry: Served) -> str {
     if !named.is_empty() { return named }
     let owned = config.raw.clone()
     for part in owner_path(entry.owner) { owned = owned.get(part) ?? std.json.Value.Null }
-    public_address(owned, std.text.show(entry.listener.port()))
+    let open = public_address(owned, std.text.show(entry.listener.port()))
+    if open.is_empty() { entry.public_name.clone() } else { open }
 }
 
 priv fn ServeConfig.uses_port(config: ServeConfig, entry: Served) -> bool {

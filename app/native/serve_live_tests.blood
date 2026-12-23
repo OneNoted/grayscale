@@ -268,7 +268,8 @@ test "the command for sharing a folder is as public as the person chose" {
                     let s = reading(den)?
                     typed(mut s, den.folder, ":8443/files")
                     told(mut s, .Serve(.Reach(public)))
-                    told(mut s, .Serve(if public { .Confirm } else { .Submit }))
+                    told(mut s, .Serve(.Submit))
+                    if public { told(mut s, .Serve(.Confirm)) }
                     provide { Locked } { carry_on(mut s, den.folder) }
                     let .Administrator(command) = s.serve.draft.trouble else { assert false; return }
                     assert command.starts_with(if public { "sudo tailscale funnel --bg --https=8443 " } else { "sudo tailscale serve --bg --https=8443 " })
