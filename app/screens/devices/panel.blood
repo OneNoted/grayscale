@@ -25,7 +25,7 @@ priv fn draw_panel(peer: tailscale.Peer, w: grayscale.World, folders: grayscale.
                 if !w.is_this(peer) && !w.wishes.presence { draw_follow(peer, w, t, mut v) }
             }
             draw_offers(peer, w, t, mut v)
-            draw_about(peer, w, t, mut v)
+            draw_about(peer, w, t, width, mut v)
         }
     }
 }
@@ -97,9 +97,10 @@ priv fn plain_ms(ms: f32) -> str { grayscale.delay_words(ms.to_f64()).replace(" 
 priv fn draw_flow(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
     if peer.received + peer.sent == 0 { return }
     v.col("flow", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0), gap: 4.0 }) { mut v =>
-        if peer.online && w.traffic.now(peer.id) is .Some(sample) {
-            let parts = grayscale.speed_words(sample.down).split(" ")
+        if grayscale.talking(peer) || w.traffic.now(peer.id) is .Some(_) {
             v.row("now", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
+                let .Some(sample) = w.traffic.now(peer.id) else { t.word(mut v, "waiting", "Measuring traffic…", .Small, .Muted); return }
+                let parts = grayscale.speed_words(sample.down).split(" ")
                 t.number(mut v, "down", parts[0], "${parts[1]} from it")
                 v.space()
                 t.word(mut v, "up", "${grayscale.speed_words(sample.up)} to it", .Small, .Secondary)
@@ -178,11 +179,11 @@ priv fn draw_offers(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme
     }
 }
 
-priv fn draw_about(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_about(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     v.col("facts", ui.Box {}) { mut v =>
         part("About", t, mut v)
-        for i in 0..peer.ips.len() { t.copy_fact(mut v, if peer.ips[i].contains(":") { "IPv6" } else { "Address" }, peer.ips[i], w.copied) }
-        if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied) }
+        for i in 0..peer.ips.len() { t.copy_fact(mut v, if peer.ips[i].contains(":") { "IPv6" } else { "Address" }, peer.ips[i], w.copied, width) }
+        if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied, width) }
         if peer.online && peer.route is .Direct(endpoint) { t.fact_line(mut v, "endpoint", "Reached at", endpoint, .Code) }
         if peer.tags.is_empty() { t.fact_line(mut v, "owner", "Owner", w.owner_name(peer)) }
         else { t.fact_line(mut v, "tags", if peer.tags.len() == 1 { "Tag" } else { "Tags" }, std.text.join([bare(tag) for tag in peer.tags], ", ")) }

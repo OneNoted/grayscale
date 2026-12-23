@@ -94,9 +94,9 @@ priv fn cell(key: str, width: f32, words: str, kind: grayscale.Type, ink: graysc
 
 priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, side: ui.Id, after: f32, below: f32, mut v: ui.View<Msg>) {
     let items = [grayscale.Item { words: "Show details", ask: .Reveal(peer.id.clone()) }].to_vec()
-    for deed in deeds(peer, w) { if deed.task.busy.is_empty() { items.push(grayscale.Item { words: deed.task.words.clone(), note: deed.task.keys.clone(), ask: deed.ask.clone() }) } }
+    for deed in deeds(peer, w) { if deed.task.busy.is_empty() { items.push(grayscale.Item { words: deed.task.words.clone(), ask: deed.ask.clone() }) } }
     items.append_move(more_items(peer, w))
-    let drop = std.f32.min(grayscale.TABLE_ROW, below - items.len().to_f32() * 36.0 - 24.0)
+    let up = below < grayscale.TABLE_ROW + grayscale.menu_height(items.len()) + 8.0
     v.stack("side", ui.Box { h: .Fill }) { mut v =>
         v.row("buttons", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: if after > 0.0 { after + 4.0 } else { 0.0 } } }) { mut v =>
             if !peer.ips.is_empty() {
@@ -105,6 +105,6 @@ priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, side
             }
             t.sign(mut v, "more", .More, "What you can do", .Ask(.Unfold { menu: side, first: 0, back: ui.Id.none() }))
         }
-        t.menu_from(mut v, side, .Right, 236.0, drop, items)
+        t.menu_from(mut v, side, .Right, 236.0, if up { std.f32.max(below - 8.0, 0.0) } else { grayscale.TABLE_ROW }, items, up)
     }
 }

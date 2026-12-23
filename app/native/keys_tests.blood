@@ -216,6 +216,30 @@ test "the wheel scrolls the list with the pointer on a row, and leaves it alone 
     assert s.devices.list.shown().anchor == 2
 }
 
+test "the keys in the details work, and Ctrl C leaves typed words alone" {
+    let status = network(.Running)
+    status.peers[0].runs_ssh = true
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    let w = opened(mut s)
+    told(mut s, .Ask(.Reveal("n2")))
+    w.invalidate()
+    wait(mut w, mut s)
+    s.jobs.clear()
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard == .Some("100.64.0.2")
+    press(mut w, mut s, .Enter, ui.Mods { cmd: true })
+    assert asked(s) == [grayscale.Job.OpenTerminal { host: "100.64.0.2", own: "" }]
+    s.clipboard = .None
+    told(mut s, .Devices(.Search("na")))
+    told(mut s, .Devices(.Choose("n2")))
+    w.invalidate()
+    wait(mut w, mut s)
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard is .None
+}
+
+
 test "Enter in the sign out dialog cancels, because Cancel has the focus" {
     let s = connected()
     let w = opened(mut s)

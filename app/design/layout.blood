@@ -2,6 +2,7 @@ namespace grayscale
 
 pub const WIDEST: f32 = 1600.0
 pub const TABLE_ROW: f32 = 38.0
+priv const LABELS: f32 = 104.0
 
 @derive(Copy)
 pub struct Room { pub width: f32, pub pad: f32, pub height: f32 }
@@ -70,7 +71,7 @@ pub fn Theme.number<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, value: str, un
 pub fn Theme.fact_line<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, kind: Type = .Small, ink: Ink = .Secondary) {
     if value.is_empty() { return }
     v.row(key, ui.Box { min_h: 30.0, pad: ui.Insets.xy(EDGE, 5.0) }) { mut v =>
-        v.text_box("name", label, .Fixed(104.0), .Hug, v.style(t.type_style(.Small, .Muted)))
+        v.text_box("name", label, .Fixed(LABELS), .Hug, v.style(t.type_style(.Small, .Muted)))
         t.prose(mut v, "value", value, kind, ink)
     }
 }
@@ -145,15 +146,27 @@ pub fn Theme.task<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, task: Task
 
 pub fn Theme.over_panel(t: Theme) -> ui.Color { ui.Color.mix_srgb(t.c.panel, t.c.text, 0.05) }
 
-pub fn Theme.copy_fact<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, name: str, value: str, copied: str) {
+pub fn at_dots<Msg>(mut v: ui.View<Msg>, name: str, font: ui.Font, width: f32) -> str {
+    if v.measure_text(name, font) <= width { return name.clone() }
+    let out = ""
+    let line = ""
+    for part in name.split(".") {
+        let next = if out.is_empty() && line.is_empty() { part.clone() } else { ".$part" }
+        if !line.is_empty() && v.measure_text("$line$next", font) > width { out.push("$line\n"); line = next } else { line.push(next) }
+    }
+    "$out$line"
+}
+
+pub fn Theme.copy_fact<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, name: str, value: str, copied: str, width: f32) {
     if value.is_empty() { return }
+    let shown = at_dots(mut v, value, Type.Code.font(), width - LABELS)
     let id = v.scope_id().child(name)
     let style = v.style(ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.over_panel()), pressed_bg: .Some(t.c.pressed) })
     v.row(name, ui.Box { style }) { mut v =>
         v.on_click(Msg.asking(.Copy(value.clone())))
         v.describe(0, "Copy $name, $value")
         if copied == value { t.fact_line(mut v, "copy", name, "Copied", .Small, .Success) }
-        else { t.fact_line(mut v, "copy", name, value, .Code) }
+        else { t.fact_line(mut v, "copy", name, shown, .Code) }
     }
     takes_ring(mut v, t.rolls)
 }

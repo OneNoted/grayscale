@@ -36,7 +36,7 @@ priv fn summaries(w: grayscale.World, network: grayscale.network.State, update: 
     let cell = ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 28.0 }
     v.row("summaries", ui.Box { gap: BETWEEN - grayscale.EDGE * 2.0, align: .Start }) { mut v =>
         v.col("first", cell) { mut v =>
-            if w.known.this is .Some(this) { v.col("this", ui.Box {}) { mut v => computer(this, w, update, t, mut v) } }
+            if w.known.this is .Some(this) { v.col("this", ui.Box {}) { mut v => computer(this, w, update, t, width, mut v) } }
             if n == 1 { v.col("shares", ui.Box {}) { mut v => services(shares, t, width, mut v) } }
             if n < 3 { v.col("network", ui.Box {}) { mut v => connections(network, w, t, width, mut v) } }
         }
@@ -45,10 +45,10 @@ priv fn summaries(w: grayscale.World, network: grayscale.network.State, update: 
     }
 }
 
-priv fn computer(peer: tailscale.Peer, w: grayscale.World, update: grayscale.settings.Check, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn computer(peer: tailscale.Peer, w: grayscale.World, update: grayscale.settings.Check, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     t.heading(mut v, "head", "This computer", peer.name) { _v => () }
-    if !peer.ips.is_empty() { t.copy_fact(mut v, "Address", peer.ips[0], w.copied) }
-    if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied) }
+    if !peer.ips.is_empty() { t.copy_fact(mut v, "Address", peer.ips[0], w.copied, width) }
+    if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied, width) }
     let exit = grayscale.exits.now(w)
     t.fact_line(mut v, "exit", "Internet", if exit.choice { "Through ${exit.title}" } else { "Straight out, no exit node" })
     if w.prefs() is .Some(p) {
@@ -79,7 +79,7 @@ priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<
         let port = if share.port == 0 || share.name.ends_with(":${share.port}") { "" } else { ":${share.port}" }
         let left = width - 14.0 - 24.0 - v.measure_text(port, grayscale.Type.Code.font()) - v.measure_text(who, grayscale.Type.Fact.font()) - 8.0
         let name = grayscale.shortened(mut v, share.name, grayscale.Type.Part.font(), left)
-        v.row_ix(i, ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style: v.style(t.pressable(id)) }) { mut v =>
+        v.row_ix(i, ui.Box { h: .Fixed(30.0), align: .Center, gap: 7.0, pad: ui.Insets { left: grayscale.EDGE - 3.0, right: grayscale.EDGE }, style: v.style(t.pressable(id)) }) { mut v =>
             v.on_click(.Ask(.Go(.Serve)))
             t.status(mut v, "state", if share.life is .Running { .On } else { .Plain })
             t.word(mut v, "name", name, .Part, .Text)
