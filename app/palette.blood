@@ -110,7 +110,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         if w.takes(way) { continue }
         let city = if way is .Country(code) && w.best_server(code, "") is .Some(server) { grayscale.city_of(server) } else { "" }
         let title = w.way_title(way)
-        out.push(Entry { icon: .Globe, title: "Use $title", hint: "Mullvad", also: grayscale.exits.plain("$title $city VPN"), ask: .Leave(way.clone()) })
+        out.push(Entry { icon: .Globe, title: "Use $title", hint: if city.is_empty() || city == title { "Mullvad" } else { "$city, Mullvad" }, also: grayscale.exits.plain("$title $city VPN"), ask: .Leave(way.clone()) })
     }
     move out
 }
