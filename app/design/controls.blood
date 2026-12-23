@@ -51,7 +51,7 @@ priv fn button_ink(tone: Tone, phase: Phase) -> Ink {
 pub fn Theme.button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, b: Button, move msg: Msg) {
     let ink = button_ink(b.tone, b.phase)
     let pad: f32 = if b.compact { 8.0 } else { 16.0 }
-    let style = v.style(ui.Style { pad: ui.Insets.xy(pad, 0.0), focus_for: v.scope_id().child(key), pressed_border: .Some(t.c.focus), ..t.button_style(b.tone, b.phase) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(pad, 0.0), focus_for: v.scope_id().child(key), ..t.button_style(b.tone, b.phase) })
     v.row(key, ui.Box {
         w: if b.wide { .Fill } else { .Hug }, h: .Fixed(if b.compact { 28.0 } else { 34.0 })
         gap: 8.0, align: .Center, justify: .Center, style

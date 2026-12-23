@@ -70,13 +70,19 @@ priv fn draw_overlay(s: State, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_heading(title: str, t: Theme, mut v: ui.View<Msg>) {
+    v.row("heading", ui.Box { align: .Center }) { mut v =>
+        t.line(mut v, "title", title, .Title, .Text)
+        t.sign(mut v, "close", .Close, "Close", .Ask(.Dismiss), .Below)
+    }
+}
+
 priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
     t.dialog(mut v, "operator", 480.0, .None, .Ask(.Dismiss)) { mut v =>
-        v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
-            t.line(mut v, "title", "Tailscale refused that change", .Title, .Text)
-            t.prose(mut v, "words", "Nothing changed. Only the operator of this device can control Tailscale. Run this command once in a terminal to become the operator, then try again.", .Body, .Secondary)
+        v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            draw_heading("Tailscale refused that change", t, mut v)
+            t.prose(mut v, "words", "Nothing changed. Only the operator of this device can control Tailscale. Run this command once in a terminal to become the operator, then try again.", .Small, .Secondary)
             v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", OPERATOR, s.world.copied) }
-            v.row("actions", ui.Box { justify: .End }) { mut v => t.button(mut v, "close", "Close", Button { tone: .Primary }, .Ask(.Dismiss)) }
         }
     }
 }
@@ -89,14 +95,13 @@ priv const KEYS: [(str, str); 8] = [
 priv fn draw_shortcuts(s: State, t: Theme, mut v: ui.View<Msg>) {
     t.dialog(mut v, "shortcuts", 440.0, .None, .Ask(.Dismiss)) { mut v =>
         v.col("inner", ui.Box { gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
-            t.line(mut v, "title", "Keyboard shortcuts", .Title, .Text)
+            draw_heading("Keyboard shortcuts", t, mut v)
             for i in 0..KEYS.len() {
                 v.row_ix(i, ui.Box { h: .Fixed(32.0), align: .Center }) { mut v =>
                     t.line(mut v, "what", KEYS[i].0, .Small, .Secondary)
-                    t.keycap(mut v, "key", KEYS[i].1)
+                    t.word(mut v, "key", KEYS[i].1, .Small, .Text)
                 }
             }
-            v.row("actions", ui.Box { justify: .End, pad: ui.Insets { top: 8.0 } }) { mut v => t.button(mut v, "close", "Close", Button { tone: .Primary }, .Ask(.Dismiss)) }
         }
     }
 }
