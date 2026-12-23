@@ -161,7 +161,7 @@ priv fn State.start_job(mut s: State, move job: Job) {
 }
 
 pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
-    if s.overlay is .Palette(_) { s.overlay = .None }
+    if s.overlay is .Palette(_) && !(ask is .Focus(_)) { s.overlay = .None }
     match move ask {
         .Go(screen) => s.screen = screen
         .Reveal(device) => { s.screen = .Devices; s.devices.reveal(device, s.world) }
@@ -189,12 +189,18 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .FindDevice => { s.screen = .Devices; cmds.focus(devices.field()) }
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
-            cmds.focus(palette.field())
+            focus_when_shown(palette.field(), mut cmds)
         }
         .ShowOperator => s.overlay = .Operator
         .ShowShortcuts => s.overlay = .Shortcuts
         .Dismiss => { s.overlay = .None; s.toast = .None }
+        .Focus(id) => cmds.focus(id)
     }
+}
+
+priv fn focus_when_shown(id: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    cmds.focus(id)
+    cmds.after(std.time.millis(40), .Ask(.Focus(id)))
 }
 
 priv fn State.steer(mut s: State, move msg: palette.Msg, mut cmds: ui.Cmds<Msg>) {

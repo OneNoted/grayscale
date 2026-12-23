@@ -19,6 +19,7 @@ pub enum Ask {
     ShowOperator
     ShowShortcuts
     Dismiss
+    Focus { id: ui.Id }
 }
 
 pub const ADMIN: str = "https://login.tailscale.com/admin/machines"

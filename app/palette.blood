@@ -89,7 +89,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     move out
 }
-pub fn field() -> ui.Id { ui.key("palette").child("place").child("panel").child("search").child("slot").child("field") }
+pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("panel").child("top").child("search").child("slot").child("field") }
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
     let width = std.f32.min(560.0, w.window.w - 48.0)
