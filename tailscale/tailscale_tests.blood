@@ -22,3 +22,17 @@ test "a truncated reply is refused" {
     let .Err(error) = move outcome else { assert false; return }
     assert error is .Garbled(_)
 }
+
+test "Mullvad’s servers are never mistaken for devices" {
+    let status = tailscale.decode_status(std.bytes.of_str("""
+        {"BackendState":"Running","Self":{"ID":"n1","HostName":"aurora","CapMap":{"mullvad":null}},"Peer":{
+        "nodekey:1":{"ID":"n2","DNSName":"nas.harbour-finch.example.com.","Online":true},
+        "nodekey:2":{"ID":"n3","DNSName":"mullvad-notes.harbour-finch.example.com.","Online":true},
+        "nodekey:3":{"ID":"n4","DNSName":"se-got-wg-001.mullvad.ts.net.","Online":true,"ExitNodeOption":true,
+        "Location":{"Country":"Sweden","CountryCode":"SE","City":"Gothenburg","CityCode":"got","Priority":100}}}}
+        """))?
+    assert [peer.id.clone() for peer in status.peers] == ["n2", "n3"]
+    assert [peer.name.clone() for peer in status.servers] == ["se-got-wg-001"]
+    assert status.has_mullvad
+    assert !tailscale.decode_status(std.bytes.of_str("{\"Self\":{\"CapMap\":{\"https\":null}}}"))?.has_mullvad
+}

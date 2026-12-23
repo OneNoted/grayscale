@@ -64,6 +64,8 @@ pub struct Status {
     pub dns_suffix: str = ""
     pub this: Option<Peer> = .None
     pub peers: Vec<Peer> = []
+    pub servers: Vec<Peer> = []
+    pub has_mullvad: bool = false
     pub users: Vec<User> = []
     pub health: Vec<str> = []
     pub https: bool = false
@@ -101,11 +103,15 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
             status.admin = grants.get_field("https://tailscale.com/cap/is-admin")? is .Some(_) || grants.get_field("https://tailscale.com/cap/is-owner")? is .Some(_)
             status.may_share_folders = grants.get_field("drive:share")? is .Some(_)
             status.may_open_folders = grants.get_field("drive:access")? is .Some(_)
+            status.has_mullvad = grants.get_field("mullvad")? is .Some(_)
             if grants.get_field("funnel")? is .Some(_) { status.funnel_ports = read_funnel_ports(mut grants)? }
         }
     }
     if c.opt_field("Peer")? is .Some(peers) {
-        while peers.next_field()? is .Some(entry) { status.peers.push(read_peer(entry.value)?) }
+        while peers.next_field()? is .Some(entry) {
+            let peer = read_peer(entry.value)?
+            if peer.is_vpn_server() { status.servers.push(move peer) } else { status.peers.push(move peer) }
+        }
     }
     if c.opt_field("User")? is .Some(users) {
         while users.next_field()? is .Some(entry) {
@@ -119,6 +125,8 @@ priv fn port_of(url: str) -> u64 {
     let colon = std.text.rfind(url, ":") ?? 0
     std.num.parse_u64(url[colon + 1..url.len()].clone().replace("/", "")) ?? 0
 }
+
+pub fn Peer.is_vpn_server(p: Peer) -> bool { p.dns_name.ends_with(".mullvad.ts.net.") || p.dns_name.ends_with(".mullvad.ts.net") }
 
 priv fn read_user(c: std.json.Cursor) -> User fails { std.json.Bad } {
     User { id: c.u64_or("ID", 0)?, login: c.str_or("LoginName", "")?, name: c.str_or("DisplayName", "")? }
