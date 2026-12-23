@@ -1,0 +1,85 @@
+namespace grayscale
+
+priv fn next(inbox: std.sync.Channel<Event>) -> Option<files.News> {
+    match inbox.recv_timeout(5_000_000_000) { .Ok(.Files(news)) => .Some(news.clone()), _ => .None }
+}
+
+priv fn make_film(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let file = std.sys.Fs.open(path, .CreateNew)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.truncate(file, 40_000_000_000)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn turned_off() -> bool needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+    let answer = Job.Connect(false).perform("")
+    let status = tailscale.status() ?? tailscale.Status {}
+    answer is .Changed(_) && status.backend is .Stopped
+}
+
+priv fn half_saved(folder: str) -> u64 needs { std.sys.Fs } {
+    let count: u64 = 0
+    for file in std.sys.Fs.list(folder) ?? [] {
+        let size = try { std.sys.Fs.stat(std.path.join(folder, file.name))?.len } catch { std.sys.IoError { .. } => 0 }
+        if size != 184_320 { count += 1 }
+    }
+    count
+}
+
+test "the switch works during a transfer, and stopping leaves nothing behind" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = tests.Den.at(folder.path())
+        let big = den.path("film.mov")
+        assert make_film(big)
+        let inbox = std.sync.Channel.unbounded<Event>()
+        let orders = std.sync.Channel.unbounded<Order>()
+        let halts = Halts.new()
+        let window = std.sync.Shared.new_atomic<u64>(0)
+        scope {
+            let server = fork { den.host() }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let carrier = fork {
+                provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                    let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                    carry(mailbox, orders)
+                    mailbox.close()
+                }
+            }
+            halts.obey(orders, .Start(files.Load { id: 7, name: "film.mov", errand: .Send { device: "n000011CNTRL", path: big.clone() } }))
+            let moved: u64 = 0
+            while moved == 0 { if next(inbox) is .Some(.Moved { bytes, .. }) { moved = bytes } else { break } }
+            assert moved > 0
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                assert turned_off()
+            }
+            let asked = std.sys.Clock.now()
+            halts.obey(orders, .Stop(7))
+            let ending: Option<files.Ending> = .None
+            while ending is .None {
+                match next(inbox) {
+                    .Some(.Ended { ending: said, .. }) => ending = .Some(said.clone())
+                    .Some(_) => {}
+                    .None => break
+                }
+            }
+            assert ending == .Some(files.Ending.Stopped)
+            assert std.sys.Clock.now() - asked < 1_000_000_000
+
+            halts.obey(orders, .Start(files.Load { id: 8, name: "ferry-tickets.pdf", errand: .Save(den.path("saved")) }))
+            halts.stop_all()
+            orders.close()
+            std.tasks.Task.join_ok(move carrier)
+            assert half_saved(den.path("saved")) == 0
+            den.stop.notify_all()
+            std.tasks.Task.join_ok(move server)
+        }
+        halts.close()
+        orders.close_drain { move order => Order.release(move order) }
+        inbox.release()
+        window.release_atomic()
+    }
+}

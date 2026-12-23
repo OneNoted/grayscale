@@ -32,9 +32,10 @@ priv fn Theme.find_button(t: Theme, mut v: ui.View<Msg>) {
     takes_ring(mut v)
 }
 
-priv fn Screen.count(s: Screen, w: World) -> str {
+priv fn Screen.count(s: Screen, w: World, files: files.State) -> str {
     match s {
         .Devices => if w.devices().is_empty() || w.journey().has_page() { "" } else { "${w.online_count()}/${w.devices().len()}" }
+        .Files => files.count()
         _ => ""
     }
 }
@@ -46,7 +47,7 @@ priv fn draw_link(s: State, screen: Screen, mut v: ui.View<Msg>) {
         v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), screen.title())
         t.icon(mut v, "icon", screen.icon(), 20.0, if chosen { t.c.accent } else { t.c.secondary })
         t.line(mut v, "title", screen.title(), .Label, if chosen { .Text } else { .Secondary })
-        t.word(mut v, "count", screen.count(s.world), .Caption, .Muted)
+        t.word(mut v, "count", screen.count(s.world, s.files), .Caption, .Muted)
     }
     takes_ring(mut v)
 }

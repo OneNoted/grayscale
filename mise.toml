@@ -10,7 +10,14 @@ run = ["blood check app tailscale faked", "blood lint app tailscale faked"]
 [tasks."test:app"]
 description = "Test the interface and its state"
 depends = ["setup"]
-run = "blood test app/*_tests.blood --engine vm"
+run = """
+for part in 0 1 2 3; do
+  blood test $(ls app/*_tests.blood | grep -v fixtures | awk "NR % 4 == $part") --engine vm &
+  running="$running $!"
+done
+for shard in $running; do wait "$shard" || failed=1; done
+exit "${failed:-0}"
+"""
 
 [tasks."test:client"]
 description = "Test the Tailscale client against the pretend daemon"
@@ -20,7 +27,7 @@ run = "blood test $(ls tailscale/*_tests.blood faked/*_tests.blood 2>/dev/null)"
 [tasks."test:window"]
 description = "Test the interface against the pretend daemon and the real text engine"
 depends = ["setup"]
-run = "LIBRARY_PATH=$PWD/app/vendor/lib LD_LIBRARY_PATH=$PWD/app/vendor/lib blood test app/native/*_tests.blood app/fixtures_tests.blood"
+run = "env -u DISPLAY -u WAYLAND_DISPLAY LIBRARY_PATH=$PWD/app/vendor/lib LD_LIBRARY_PATH=$PWD/app/vendor/lib blood test app/native/*_tests.blood app/fixtures_tests.blood"
 
 [tasks.test]
 description = "Run every test"

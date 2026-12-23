@@ -1,0 +1,61 @@
+namespace grayscale.tests
+
+fn report() -> tailscale.NetworkReport {
+    tailscale.NetworkReport { udp: true, ipv4: "203.0.113.7:41641", hard_nat: .No, port_mapping: .Yes, captive_portal: .No }
+}
+
+fn finished(mut s: grayscale.State, move answer: grayscale.network.Answer) {
+    told(mut s, .Arrived(.Finished { job: .Network(.Check("tailscale")), answer: .Network(move answer) }))
+}
+
+test "opening Network runs one check" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Network)))
+    assert s.network.check is .Running
+    assert s.jobs.contains(.Network(.Check("tailscale")))
+    assert s.jobs.contains(.Network(.ReadLock))
+    finished(mut s, .Checked(report()))
+    assert s.network.check is .Done
+    s.jobs = []
+    synced(mut s, network(.Running))
+    assert !s.jobs.contains(.Network(.Check("tailscale")))
+}
+
+test "a failed check says why and keeps the last result" {
+    let s = connected()
+    told(mut s, .Ask(.Network(.Check)))
+    assert s.screen is .Network
+    finished(mut s, .Checked(report()))
+    told(mut s, .Network(.Check))
+    assert s.network.check is .Running
+    finished(mut s, .Unchecked("The check stopped before it finished."))
+    assert s.network.check is .Failed(why) && why == "The check stopped before it finished."
+    assert s.network.report is .Some(_)
+}
+
+test "the verdict names what matters most" {
+    assert grayscale.network.verdict(report()).level is .Good
+    assert grayscale.network.verdict(tailscale.NetworkReport { udp: false, ..report() }).title == "This network blocks direct connections"
+    assert grayscale.network.verdict(tailscale.NetworkReport { udp: false, captive_portal: .Yes, ..report() }).title == "This network wants you to sign in"
+    let hard = tailscale.NetworkReport { hard_nat: .Yes, port_mapping: .No, ..report() }
+    assert grayscale.network.verdict(hard).level is .Slow
+    assert grayscale.network.verdict(tailscale.NetworkReport { hard_nat: .Yes, port_mapping: .Yes, ..report() }).level is .Good
+    let titles = [finding.title.clone() for finding in grayscale.network.findings(hard)]
+    assert titles == ["UDP works", "The router is hard to get through", "The router doesn’t open ports by itself", "IPv4 works", "No IPv6", "No sign-in page in the way"]
+}
+
+test "connections are counted for the other devices online" {
+    let status = network(.Running)
+    status.peers.push(tailscale.Peer { route: .Direct("203.0.113.9:1"), ..device("n6", "pebble", true) })
+    status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    assert grayscale.network.tally(s.world) == grayscale.network.Tally { direct: 1, through: 0, relayed: 1, quiet: 2 }
+}
+
+test "the tailnet lock reads as a sentence" {
+    assert grayscale.network.lock_finding(.Off).title == "Tailnet lock is off"
+    let on = grayscale.network.lock_finding(.On { key: "k", signed: true, trusted: [tailscale.TrustedKey { key: "k", votes: 1 }], locked_out: [] })
+    assert on.words == "This device is approved. 1 device can approve new ones."
+    assert grayscale.network.lock_finding(.On { key: "k", signed: false, trusted: [], locked_out: [] }).level is .Bad
+}

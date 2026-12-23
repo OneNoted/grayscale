@@ -1,0 +1,94 @@
+namespace grayscale.tests
+
+fn blank(folder: str, name: str, size: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(folder, name)
+    std.sys.Fs.write(path, std.bytes.Bytes.zeroed(size).into_vec())?
+    path
+}
+
+fn at_home(den: Den) -> grayscale.State needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    let s = grayscale.State {}
+    s.files.places = grayscale.files.Places { home: den.folder.clone(), saves: den.path("saved") }
+    synced(mut s, tailscale.status()?)
+    move s
+}
+
+fn device_named(s: grayscale.State, name: str) -> str {
+    for peer in s.world.devices() { if peer.name == name { return peer.id.clone() } }
+    ""
+}
+
+test "files are picked from a real folder, sent, and a sleeping device can be tried again" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let _ = blank(den.folder, "tide tables.csv", 400_000)?
+                std.sys.Fs.make_dir_all(den.path("Boat"))?
+                let s = at_home(den)?
+                told(mut s, .Ask(.Files(.Send(.Some(device_named(s, "pebble"))))))
+                carry_on(mut s, den.folder)
+                assert rows(s) == ["Boat", "tide tables.csv"]
+                pick(mut s, .Step(1))
+                pick(mut s, .PressCurrent)
+                told(mut s, .Files(.Next))
+                carry_on(mut s, den.folder)
+                assert s.files.transfers[0].stage == .Over(.Sent)
+
+                for peer in mut s.world.known.peers { if peer.id == "n000022CNTRL" { peer.online = true } }
+                told(mut s, .Ask(.Files(.Send(.Some("n000022CNTRL")))))
+                carry_on(mut s, den.folder)
+                pick(mut s, .Press(1))
+                told(mut s, .Files(.Next))
+                carry_on(mut s, den.folder)
+                assert s.files.transfers[0].words() == "The device didn’t answer. Check that it’s awake, then try again."
+                told(mut s, .Files(.Retry(s.files.transfers[0].load.id)))
+                assert s.files.transfers[0].stage is .Queued
+            }
+        }
+    }
+}
+
+test "saving makes the folder, never overwrites, and empties the waiting list" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = at_home(den)?
+                carry_on(mut s, den.folder)
+                assert s.files.waiting().len() == 2
+                std.sys.Fs.make_dir_all(den.path("saved"))?
+                std.sys.write_text(den.path("saved/ferry-tickets.pdf"), "mine")?
+                told(mut s, .Files(.SaveAll))
+                carry_on(mut s, den.folder)
+                assert s.files.waiting().is_empty()
+                assert std.sys.Fs.read_text(den.path("saved/ferry-tickets.pdf"))? == "mine"
+                assert std.sys.Fs.read(den.path("saved/ferry-tickets (1).pdf"))?.len() == 184_320
+                assert s.toast is .Some(toast) && toast.words == "Saved 2 files to saved."
+            }
+        }
+    }
+}
+
+test "folders list real files with their sizes and explain what they can’t show" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let _ = blank(folder.path(), "a.bin", 1234)?
+        let .Listed { entries, .. } = grayscale.files.list_folder(folder.path()) else { assert false; return }
+        assert entries.len() == 1
+        assert entries[0].size == 1234
+        let .Unlisted { why, .. } = grayscale.files.list_folder(folder.join("gone")?) else { assert false; return }
+        assert why == "This folder isn’t there any more."
+    }
+}

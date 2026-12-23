@@ -1,0 +1,135 @@
+namespace grayscale.files
+
+pub const ROW: f32 = 40.0
+
+@derive(Copy, Eq, Show)
+pub enum Wanted { Files, Folder }
+
+@derive(Copy, Eq, Show)
+pub enum Order { Name, Newest }
+
+pub enum Listing {
+    Reading
+    Ready { entries: Vec<Entry> }
+    Failed { why: str }
+}
+
+pub struct Picker {
+    pub wanted: Wanted
+    pub folder: str
+    pub listing: Listing = .Reading
+    pub query: str = ""
+    pub order: Order = .Name
+    pub hidden: bool = false
+    pub rows: Vec<u64> = []
+    pub chosen: Vec<Entry> = []
+    pub roll: grayscale.Roll = grayscale.Roll.of(ROW)
+    from: str = ""
+}
+
+@derive(Eq)
+pub enum Pick {
+    Visit { folder: str }
+    Up
+    Search { query: str }
+    Step { by: i64 }
+    Scroll { dy: f32 }
+    Press { row: u64 }
+    PressCurrent
+    Sort { order: Order }
+    ToggleHidden
+    Clear
+}
+
+pub fn Picker.open(wanted: Wanted, folder: str) -> Picker { Picker { wanted, folder: folder.clone() } }
+
+pub fn Picker.update(mut p: Picker, pick: Pick, height: f32) -> Vec<grayscale.Ask> {
+    match pick {
+        .Visit(folder) => return p.visit(folder.clone())
+        .Up => return p.visit(std.path.parent(p.folder) ?? "/")
+        .Search(query) => { p.query = query.clone(); p.roll.to(0); p.arrange(height) }
+        .Step(by) => p.roll.step(by)
+        .Scroll(dy) => p.roll.scroll(dy)
+        .Press(row) => { p.roll.at = row; return p.press() }
+        .PressCurrent => return p.press()
+        .Sort(order) => { p.order = order; p.roll.to(0); p.arrange(height) }
+        .ToggleHidden => { p.hidden = !p.hidden; p.arrange(height) }
+        .Clear => p.chosen = []
+    }
+    []
+}
+
+priv fn Picker.visit(mut p: Picker, move folder: str) -> Vec<grayscale.Ask> {
+    p.from = std.mem.replace(mut p.folder, move folder)
+    p.query = ""
+    p.listing = .Reading
+    p.rows = []
+    p.roll = grayscale.Roll.of(ROW)
+    [.Run(.Files(.List(p.folder.clone()))), .Focus(search_field())]
+}
+
+priv fn Picker.press(mut p: Picker) -> Vec<grayscale.Ask> {
+    let .Some(entry) = p.current() else { return [] }
+    if entry.sort is .Folder { return p.visit(move entry.path) }
+    if p.wanted is .Folder { return [] }
+    let at = p.chosen.find_index { other => other.path == entry.path }
+    if at is .Some(i) { let _ = p.chosen.try_remove(i) } else { p.chosen.push(move entry) }
+    [.Focus(search_field())]
+}
+
+pub fn Picker.current(p: Picker) -> Option<Entry> {
+    let .Ready(entries) = p.listing else { return .None }
+    if p.roll.at >= p.rows.len() { return .None }
+    .Some(entries[p.rows[p.roll.at]].clone())
+}
+
+pub fn Picker.has(p: Picker, entry: Entry) -> bool { p.chosen.any { other => other.path == entry.path } }
+
+pub fn Picker.weight(p: Picker) -> u64 {
+    let total: u64 = 0
+    for entry in p.chosen { total += entry.size }
+    total
+}
+
+pub fn Picker.fill(mut p: Picker, folder: str, listing: Listing, height: f32) {
+    if folder != p.folder { return }
+    p.listing = listing.clone()
+    p.arrange(height)
+    let .Ready(entries) = p.listing else { return }
+    for row in 0..p.rows.len() { if entries[p.rows[row]].path == p.from { p.roll.to(row); return } }
+}
+
+pub fn Picker.arrange(mut p: Picker, height: f32) {
+    let rows: Vec<u64> = []
+    if p.listing is .Ready(entries) {
+        let words = std.text.lower(p.query).split(" ")
+        let names = [std.text.lower(entry.name) for entry in entries]
+        for i in 0..entries.len() {
+            if p.wanted is .Folder && !(entries[i].sort is .Folder) { continue }
+            if entries[i].name.starts_with(".") && !p.hidden && !p.query.starts_with(".") { continue }
+            if words.any({ word => !names[i].contains(word) }) { continue }
+            rows.push(i)
+        }
+        let newest = p.order is .Newest
+        rows.sort_by { (a: u64, b: u64) -> Ordering =>
+            if entries[a].sort != entries[b].sort { return if entries[a].sort is .Folder { .Less } else { .Greater } }
+            let first = if newest { entries[b].changed.cmp(entries[a].changed) } else { Ordering.Equal }
+            if first is .Equal { names[a].cmp(names[b]) } else { first }
+        }
+    }
+    p.rows = move rows
+    p.roll.fit(p.rows.len(), height)
+}
+
+pub fn crumbs(places: Places, folder: str) -> Vec<Place> {
+    let trail: Vec<Place> = []
+    let at = folder.clone()
+    loop {
+        let home = at == places.home
+        trail.push(Place { icon: if home { .Overview } else { .Files }, name: if home { "Home" } else if at == "/" { "This device" } else { file_name(at) }, path: at.clone() })
+        if home || at == "/" { break }
+        at = std.path.parent(at) ?? "/"
+    }
+    trail.reverse()
+    move trail
+}

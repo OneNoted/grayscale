@@ -1,0 +1,34 @@
+namespace grayscale.tests
+
+layer Report(move said: str): tailscale.Netcheck { fn run() -> str fails { tailscale.NetcheckError } { said.clone() } }
+
+layer Broken: tailscale.Netcheck { fn run() -> str fails { tailscale.NetcheckError } { fail .Failed("no route to host") } }
+
+test "a network check names the regions, and says what went wrong when it can’t" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                provide { Report(faked.NETCHECK.clone()) } {
+                    let .Checked(report) = grayscale.network.check() else { assert false; return }
+                    assert report.latencies.len() == 7
+                    assert report.latencies[0].derp.name == "Helsinki"
+                    assert report.nearest is .Some(nearest) && nearest.name == "Helsinki"
+                }
+                provide { Broken } { assert grayscale.network.check() == .Unchecked("The check stopped before it finished. no route to host") }
+                let s = grayscale.State {}
+                s.network.program = den.path("no-such-program")
+                synced(mut s, tailscale.status()?)
+                told(mut s, .Ask(.Network(.Check)))
+                carry_on(mut s, den.folder)
+                assert s.network.check is .Failed(why) && why.contains("isn’t installed here")
+                assert s.network.lock is .Known(.Off)
+            }
+        }
+    }
+}

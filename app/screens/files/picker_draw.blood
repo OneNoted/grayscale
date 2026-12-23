@@ -1,0 +1,102 @@
+namespace grayscale.files
+
+priv const PLACES: f32 = 160.0
+
+priv fn draw_picker(p: Picker, title: str, s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.key(.Down, ui.Mods {}, .Pick(.Step(1)))
+    v.key(.Up, ui.Mods {}, .Pick(.Step(-1)))
+    v.key(.PageDown, ui.Mods {}, .Pick(.Step(8)))
+    v.key(.PageUp, ui.Mods {}, .Pick(.Step(-8)))
+    v.key(.Up, ui.Mods { opt: true }, .Pick(.Up))
+    v.key(.Char { ch: 'h' }, ui.Mods { cmd: true }, .Pick(.ToggleHidden))
+    if p.query.is_empty() { v.key(.Backspace, ui.Mods {}, .Pick(.Up)) }
+    draw_head(t, mut v, title, if p.wanted is .Files { "Find in this folder" } else { "Find a folder" }, p.query, false, .Pick(.Search("")), .Pick(.PressCurrent)) { move query => .Pick(.Search(move query)) }
+    draw_trail(p, s.places, w, t, mut v)
+    let height = pick_height(w)
+    v.row("body", ui.Box { h: .Fixed(height + 8.0), gap: 8.0, pad: ui.Insets { left: 12.0, right: 12.0, bottom: 8.0 } }) { mut v =>
+        v.scroll("places", ui.Box { w: .Fixed(PLACES), h: .Fill }) { mut v =>
+            for place in s.places.list {
+                t.row(mut v, place.path, 36.0, place.path == p.folder, .Pick(.Visit(place.path.clone()))) { mut v =>
+                    t.icon(mut v, "icon", place.icon, 20.0, if place.path == p.folder { t.c.accent } else { t.c.secondary })
+                    t.line(mut v, "name", place.name, .Label, .Text)
+                }
+            }
+        }
+        v.col("list", ui.Box.fill()) { mut v => draw_listing(p, w, t, height, mut v) }
+    }
+}
+
+priv fn draw_trail(p: Picker, places: Places, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let trail = crumbs(places, p.folder)
+    let shown: u64 = if dialog_width(w) < 720.0 { 2 } else { 3 }
+    let first = if trail.len() > shown { trail.len() - shown } else { 0 }
+    v.row("trail", ui.Box { h: .Fixed(TRAIL), gap: 2.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0, bottom: 4.0 } }) { mut v =>
+        if first > 0 {
+            draw_crumb(trail[first - 1], "…", false, t, mut v)
+            t.icon(mut v, "before", .ChevronRight, 16.0, t.c.muted)
+        }
+        for i in first..trail.len() {
+            if i > first { v.row_at("arrow", i, ui.Box.hug()) { mut v => t.icon(mut v, "icon", .ChevronRight, 16.0, t.c.muted) } }
+            draw_crumb(trail[i], trail[i].name, i + 1 == trail.len(), t, mut v)
+        }
+        v.space()
+        t.icon_button(mut v, "hidden", grayscale.IconButton { icon: .Filter, name: if p.hidden { "Leave out hidden files" } else { "Show hidden files" }, chosen: p.hidden }, .Pick(.ToggleHidden))
+        let labels = ["Name", "Newest"]
+        t.segmented(mut v, "order", labels, if p.order is .Name { 0 } else { 1 }) { i => .Pick(.Sort(if i == 0 { .Name } else { .Newest })) }
+    }
+}
+
+priv fn draw_crumb(place: Place, name: str, last: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..t.button_style(.Plain, .Ready) })
+    let words = shortened_crumb(name)
+    v.row("crumb-${place.path}", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style }) { mut v =>
+        v.on_click(.Pick(.Visit(place.path.clone())))
+        v.describe(0, "Go to ${place.name}")
+        t.word(mut v, "name", words, .Label, if last { .Text } else { .Secondary })
+    }
+}
+
+priv fn shortened_crumb(name: str) -> str {
+    if name.len() <= 20 { name.clone() } else { "${name[0..name.floor_char_boundary(18)]}…" }
+}
+
+priv fn draw_listing(p: Picker, w: grayscale.World, t: grayscale.Theme, height: f32, mut v: ui.View<Msg>) {
+    match p.listing {
+        .Reading => {}
+        .Failed(why) => t.empty(mut v, "failed", .Failed, "Can’t open this folder", why) { mut v =>
+            t.button(mut v, "up", "Go back up", grayscale.Button {}, .Pick(.Up))
+        }
+        .Ready(entries) => {
+            if p.rows.is_empty() { draw_no_entries(p, t, mut v); return }
+            t.roll(mut v, "entries", p.roll, height, { dy => .Pick(.Scroll(dy)) }) { mut v, row => draw_entry(p, entries[p.rows[row]], row, w, t, mut v) }
+        }
+    }
+}
+
+priv fn draw_no_entries(p: Picker, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let (title, words) = if !p.query.is_empty() { ("No results for “${p.query}”", "Only looking in this folder. Try fewer letters or another folder.") }
+        else if p.wanted is .Folder { ("No folders in here", "You can still save files here.") }
+        else { ("This folder is empty", "Go to another folder to find your files.") }
+    t.empty(mut v, "none", if p.query.is_empty() { .Files } else { .Search }, title, words) { mut v =>
+        if !p.query.is_empty() { t.button(mut v, "clear", "Clear search", grayscale.Button {}, .Pick(.Search(""))) }
+    }
+}
+
+priv fn draw_entry(p: Picker, entry: Entry, row: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let room = dialog_width(w) - PLACES - 40.0
+    let folder = entry.sort is .Folder
+    let on = p.has(entry)
+    let dated = room > 480.0
+    t.row(mut v, "entry", ROW - 2.0, row == p.roll.at, .Pick(.Press(row))) { mut v =>
+        if p.wanted is .Files && !folder {
+            v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }), entry.name)
+            t.tick(mut v, "tick", on)
+        }
+        t.icon(mut v, "icon", if folder { .Files } else { .Document }, 20.0, if folder { t.c.accent } else { t.c.secondary })
+        t.short_name(mut v, "name", entry.name, .Label, .Text, room - (if dated { 280.0 } else { 170.0 }))
+        if folder { t.icon(mut v, "go", .ChevronRight, 16.0, t.c.muted) } else {
+            if dated { t.word(mut v, "changed", grayscale.since(w.now, std.time.Timestamp { ns: entry.changed }), .Caption, .Muted) }
+            t.right_cell(mut v, "size", grayscale.bytes(entry.size.to_f64()), 64.0)
+        }
+    }
+}

@@ -26,7 +26,15 @@ pub enum Ask {
     Exits { job: exits.Job }
     Settings { job: settings.Job }
     Accounts { job: accounts.Job }
+    Run { job: Job }
+    Say { words: str, ink: Ink, offer: Option<Offer> }
+    Files { msg: files.Msg }
+    Serve { msg: serve.Msg }
+    Network { msg: network.Msg }
 }
+
+@derive(Eq)
+pub struct Offer { pub label: str, pub icon: Icon, pub ask: Ask }
 
 pub const ADMIN: str = "https://login.tailscale.com/admin/machines"
 pub const OPERATOR: str = "sudo tailscale set --operator=$$USER"

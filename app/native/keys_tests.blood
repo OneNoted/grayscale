@@ -57,7 +57,7 @@ test "Tab reaches the palette button first, never the switch" {
     press(mut w, mut s, .Tab, ui.Mods {})
     press(mut w, mut s, .Space, ui.Mods {})
     assert s.overlay is .Palette(_)
-    assert s.jobs.is_empty()
+    assert !s.jobs.any({ job => job is .Connect(_) })
 }
 
 test "the wheel scrolls a long list and stops at its end" {
@@ -164,4 +164,63 @@ test "the wheel scrolls exit nodes with the pointer on a button, and settings wi
     let page = opened(mut t)
     feed(mut page, mut t, .Wheel { x: 1030.0, y: 237.0, dy: 200.0 })
     assert page.scroll_of(grayscale.page_id().child("settings").child("scroll")) > 0.0
+}
+
+fn focused(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, id: ui.Id) { feed(mut w, mut s, .Focus { id }) }
+
+fn typed_text(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, text: str) { feed(mut w, mut s, .Commit { text: text.clone() }) }
+
+test "the file picker works from the keyboard alone" {
+    let s = choosing(.None)
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.files.search_field())
+    typed_text(mut w, mut s, "plan")
+    assert rows(s) == ["Boat plan.pdf"]
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert chosen(s) == ["Boat plan.pdf"]
+    for _ in 0..4 { press(mut w, mut s, .Backspace, ui.Mods {}) }
+    assert rows(s).len() == 3
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert chosen(s) == ["Boat plan.pdf", "notes.txt"]
+    press(mut w, mut s, .Enter, ui.Mods { cmd: true })
+    let .Send(sending) = s.files.dialog else { assert false; return }
+    assert sending.step is .Device(_)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.files.dialog is .None
+    assert s.files.transfers.len() == 2
+    assert s.files.transfers[0].peer == "lantern"
+}
+
+test "Backspace in an empty search goes up a folder, and Escape closes the picker" {
+    let s = choosing(.None)
+    let w = opened(mut s)
+    press(mut w, mut s, .Backspace, ui.Mods {})
+    assert s.jobs.contains(.Files(.List("/home")))
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.files.dialog is .None
+}
+
+test "Enter shares from the form and Escape leaves it" {
+    let s = serving([])
+    filled(mut s, "3000", "/", "443")
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.serve.first_field())
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert changes(s).len() == 1
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.serve.dialog is .None
+}
+
+test "Enter on Cancel cancels" {
+    let s = serving([])
+    filled(mut s, "3000", "/", "443")
+    let w = opened(mut s)
+    let panel = ui.key("root").child("serve-dialog").child("add").child("place").child("panel")
+    focused(mut w, mut s, panel.child("actions").child("cancel"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.serve.dialog is .None
+    assert changes(s).is_empty()
 }

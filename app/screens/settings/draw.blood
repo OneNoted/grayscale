@@ -16,7 +16,7 @@ pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Moti
 }
 
 priv fn draw_waiting(t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.group(mut v, "waiting", "This device", "Reading the settings from Tailscale.", room) { mut v =>
+    t.chapter(mut v, "waiting", "This device", "Reading the settings from Tailscale.", room) { mut v =>
         v.col("lines", ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
             t.skeleton(mut v, "a", 160.0, 12.0)
             t.skeleton(mut v, "b", 280.0, 12.0)
@@ -30,26 +30,26 @@ priv fn draw_switch(key: str, title: str, words: str, on: bool, edit: tailscale.
 }
 
 priv fn draw_device(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.group(mut v, "this", "This device", "How other devices see and reach this one.", room) { mut v =>
+    t.chapter(mut v, "this", "This device", "How other devices see and reach this one.", room) { mut v =>
         let name = s.name.clone() ?? prefs.host_name.clone()
         let phase = if w.is_changing(.HostName("")) { grayscale.Phase.Busy } else if name.trim() == prefs.host_name { grayscale.Phase.Off } else { grayscale.Phase.Ready }
         t.entry(mut v, "name", grayscale.Entry { label: "Name", value: name, placeholder: "This computer’s own name", error: s.name_error.clone(), verb: "Rename", phase }, .SaveName) { move text => .Name(move text) }
         t.hint(mut v, "name-hint", "If an admin chose a name in the admin console, that name stays.")
         draw_switch("shields", "Block incoming connections", "Nothing in your tailnet can connect to this device, not even to ping it. Tailscale SSH and Serve stop working for others. This device can still connect to them.", prefs.shields_up, .ShieldsUp(!prefs.shields_up), t, mut v)
     }
-    t.group(mut v, "network", "Network", "What this device takes from your tailnet.", room) { mut v =>
+    t.chapter(mut v, "network", "Network", "What this device takes from your tailnet.", room) { mut v =>
         draw_switch("dns", "Use Tailscale DNS", "Reach devices by name${example(w)}, and use the DNS servers your admin chose.", prefs.magic_dns, .MagicDns(!prefs.magic_dns), t, mut v)
         draw_switch("routes", "Use shared networks", shared_words(w), prefs.accept_routes, .AcceptRoutes(!prefs.accept_routes), t, mut v)
     }
     draw_routes(s, prefs, w, t, room, mut v)
-    t.group(mut v, "remote", "Remote access", "Your tailnet’s access rules decide who can use these.", room) { mut v =>
+    t.chapter(mut v, "remote", "Remote access", "Your tailnet’s access rules decide who can use these.", room) { mut v =>
         draw_switch("ssh", "Tailscale SSH", "Sign in to this device over SSH from your tailnet, without managing SSH keys.", prefs.ssh, .Ssh(!prefs.ssh), t, mut v)
         draw_switch("web", "Web interface", "Manage this device from a browser on another device in your tailnet.", prefs.web_client, .WebClient(!prefs.web_client), t, mut v)
         if prefs.web_client && w.known.this is .Some(this) && !this.ips.is_empty() {
             t.copyable(mut v, "address", "http://${this.ips[0]}:5252", w.copied) { what => .Ask(.Copy(what.clone())) }
         }
     }
-    t.group(mut v, "operator", "Operator", "The person who can change Tailscale on this computer without sudo.", room) { mut v =>
+    t.chapter(mut v, "operator", "Operator", "The person who can change Tailscale on this computer without sudo.", room) { mut v =>
         let user = s.operator.clone() ?? prefs.operator.clone()
         let phase = if w.is_changing(.Operator("")) { grayscale.Phase.Busy } else if user.trim() == prefs.operator { grayscale.Phase.Off } else { grayscale.Phase.Ready }
         t.entry(mut v, "user", grayscale.Entry { label: "User name on this computer", value: user, placeholder: "Nobody, only root", verb: "Change", phase }, .SaveOperator) { move text => .Operator(move text) }
@@ -73,7 +73,7 @@ priv fn shared_words(w: grayscale.World) -> str {
 priv fn draw_routes(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
     let live = match w.known.this { .Some(this) => this.subnets.clone(), .None => [] }
     let waiting = prefs.subnets.any { route => !live.contains(route) }
-    t.group(mut v, "routes", "Subnet routes", "Share a network this device can reach, such as your home network, with your tailnet.", room) { mut v =>
+    t.chapter(mut v, "routes", "Subnet routes", "Share a network this device can reach, such as your home network, with your tailnet.", room) { mut v =>
         for route in prefs.subnets {
             v.row(route, ui.Box { h: .Fixed(40.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 4.0 } }) { mut v =>
                 t.icon(mut v, "icon", .Route, 20.0, t.c.secondary)
@@ -95,7 +95,7 @@ priv fn draw_routes(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: gra
 priv const MODES: [tailscale.AutoUpdate; 3] = [.Off, .Notify, .Install]
 
 priv fn draw_updates(s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.group(mut v, "updates", "Updates", "Keep Tailscale itself up to date.", room) { mut v =>
+    t.chapter(mut v, "updates", "Updates", "Keep Tailscale itself up to date.", room) { mut v =>
         if w.prefs() is .Some(prefs) {
             let chosen: u64 = 0
             for i in 0..MODES.len() { if MODES[i] == prefs.auto_update { chosen = i } }
@@ -129,7 +129,7 @@ pub fn check_words(update: Check) -> str {
 priv const CHOICES: [grayscale.Choice; 3] = [.Desktop, .Dark, .Light]
 
 priv fn draw_app(choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.group(mut v, "app", "Grayscale", "How this app looks and moves. Version ${grayscale.VERSION}.", room) { mut v =>
+    t.chapter(mut v, "app", "Grayscale", "How this app looks and moves. Version ${grayscale.VERSION}.", room) { mut v =>
         let theme: u64 = 0
         for i in 0..CHOICES.len() { if CHOICES[i] == choice { theme = i } }
         t.setting(mut v, "theme", "Theme", "") { mut v =>

@@ -174,14 +174,8 @@ pub struct SearchBox { pub label: str, pub value: str, pub shortcut: str = "" }
 @inline
 pub fn Theme.search<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, box: SearchBox, move clear: Msg, send: |move str| -> Msg) {
     let id = v.scope_id().child(key).child("slot").child("field")
-    let frame = v.style(ui.Style {
-        bg: .Some(t.c.canvas), border_w: 1.0, border: .Some(t.c.edge)
-        radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets { left: 10.0, right: 4.0 }, focus_for: id
-    })
-    let input = v.style(ui.Style {
-        font: Type.Body.font(), color: .Some(if box.value.is_empty() { t.c.muted } else { t.c.text }), caret_ink: .Some(t.c.accent)
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero()
-    })
+    let frame = t.field_frame(mut v, id, false, ui.Insets { left: 10.0, right: 4.0 })
+    let input = t.field_ink(mut v, box.value.is_empty())
     v.row(key, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style: frame }) { mut v =>
         t.icon(mut v, "icon", .Search, 20.0, t.c.secondary)
         v.stack("slot", ui.Box { h: .Fixed(24.0) }) { mut v =>

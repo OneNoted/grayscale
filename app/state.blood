@@ -8,7 +8,7 @@ pub enum Overlay {
     Confirm { question: Question }
 }
 
-pub struct Toast { pub id: u64, pub words: str, pub ink: Ink, pub undo: Option<Ask> }
+pub struct Toast { pub id: u64, pub words: str, pub ink: Ink, pub undo: Option<Ask>, pub offer: Option<Offer> = .None }
 
 pub struct State {
     pub world: World = World {}
@@ -59,6 +59,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     let s = State { still: options.calm, motion, opening: options.open.clone() }
     s.choice = options.choice ?? remembered ?? .Desktop
     s.world.window = Viewport { w: options.w, h: options.h }
+    s.network.program = options.netcheck.clone()
     s.wear()
     if options.choice is .None { s.jobs.push(.ReadDesktop) }
     move s
@@ -67,13 +68,16 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Arrived(event) => s.receive(move event, mut cmds)
-        .Ask(ask) => s.grant(move ask, mut cmds)
+        .Ask(ask) => {
+            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_)) { s.overlay = .None }
+            s.grant(move ask, mut cmds)
+        }
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Devices(inner) => if devices.update(mut s.devices, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Exits(inner) => if exits.update(mut s.exits, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
-        .Files(inner) => if files.update(mut s.files, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
-        .Serve(inner) => if serve.update(mut s.serve, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
-        .Network(inner) => if network.update(mut s.network, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Files(inner) => s.grant_all(files.update(mut s.files, move inner, s.world), mut cmds)
+        .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
+        .Network(inner) => s.grant_all(network.update(mut s.network, move inner), mut cmds)
         .Accounts(inner) => if accounts.update(mut s.accounts, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
@@ -81,6 +85,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.world.window = Viewport { w: info.w, h: info.h }
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
+            s.files.arrange(s.world)
             if info.focused && s.choice is .Desktop { s.jobs.push(.ReadDesktop) }
         }
         .OpenFirst => s.open_first(mut cmds)
@@ -97,6 +102,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
+            s.look(mut cmds)
             if s.signing_in && s.world.journey() is .Browser(url) {
                 s.signing_in = false
                 s.jobs.push(.OpenPage(url))
@@ -116,6 +122,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.settle(job, answer, mut cmds)
             s.exits.arrange(s.world)
         }
+        .Files(news) => s.grant_all(s.files.hear(move news, s.screen is .Files), mut cmds)
     }
 }
 
@@ -128,11 +135,21 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if parts[0] == "shortcuts" { s.overlay = .Shortcuts }
     if parts[0] == "operator" { s.overlay = .Operator }
     if parts[0] == "sign-out" { s.grant(accounts.ask_to_sign_out(s.world), mut cmds) }
-    if Screen.named(parts[0]) is .Some(screen) { s.visit(screen) }
+    if Screen.named(parts[0]) is .Some(screen) { s.visit(screen, mut cmds) }
     if parts.len() < 2 { return }
     if s.screen is .Exits { cmds.send(.Exits(.Search(parts[1].clone()))); return }
+    if linked(s.screen, parts[1]) is .Some(ask) { s.grant(ask.clone(), mut cmds); return }
     for peer in s.world.devices() {
         if peer.name == parts[1] { cmds.send(.Ask(.Reveal(peer.id.clone()))) }
+    }
+}
+
+priv fn linked(screen: Screen, part: str) -> Option<Ask> {
+    match screen {
+        .Files if part == "send" => .Some(.Files(.Send(.None)))
+        .Files if part == "folder" => .Some(.Files(.ChangeFolder))
+        .Serve if part == "add" => .Some(.Serve(.Add))
+        _ => .None
     }
 }
 
@@ -160,6 +177,9 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, mut cmds: ui.Cmds<M
         .Exits(inner) => if exits.settle(mut s.exits, mut s.world, inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => settings.settle(mut s.settings, inner)
         .Accounts(inner) => if accounts.settle(mut s.world, inner) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world), mut cmds)
+        .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
+        .Network(inner) => s.network.settle(inner.clone(), s.world.now)
     }
 }
 
@@ -176,9 +196,8 @@ priv fn State.start_job(mut s: State, move job: Job) {
 }
 
 pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
-    if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_)) { s.overlay = .None }
     match move ask {
-        .Go(screen) => s.visit(screen)
+        .Go(screen) => s.visit(screen, mut cmds)
         .Reveal(device) => { s.screen = .Devices; s.devices.reveal(device, s.world) }
         .Connect(on) => if s.world.can_turn() {
             s.world.turn = .Turning(on)
@@ -204,7 +223,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.start_job(.UseExit { choice: move choice, before })
         }
         .Paint(choice) => { s.choice = choice; s.wear(); s.jobs.push(.Remember(choice)); if choice is .Desktop { s.jobs.push(.ReadDesktop) } }
-        .BrowseExits => s.visit(.Exits)
+        .BrowseExits => s.visit(.Exits, mut cmds)
         .FindDevice => { s.screen = .Devices; cmds.focus(devices.field()) }
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
@@ -223,6 +242,11 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Settings(job) => { settings.begin(mut s.settings, job); s.start_job(.Settings(move job)) }
         .Accounts(job) => { accounts.begin(mut s.world, job); s.start_job(.Accounts(move job)) }
         .Move(motion) => { s.motion = motion; s.wear(); s.start_job(.Settings(.Remember(motion))) }
+        .Run(job) => s.start_job(move job)
+        .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
+        .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
+        .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
+        .Network(msg) => s.grant_all(network.update(mut s.network, move msg), mut cmds)
     }
 }
 
@@ -231,19 +255,35 @@ priv fn focus_when_shown(id: ui.Id, mut cmds: ui.Cmds<Msg>) {
     cmds.after(std.time.millis(40), .Ask(.Focus(id)))
 }
 
+priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.grant_all(s.files.look(s.world, s.screen is .Files), mut cmds)
+    s.grant_all(s.serve.look(s.world, s.screen is .Serve), mut cmds)
+    s.grant_all(s.network.look(s.world, s.screen is .Network), mut cmds)
+}
+
+priv fn State.grant_all(mut s: State, move asks: Vec<Ask>, mut cmds: ui.Cmds<Msg>) {
+    for ask in move asks { s.grant(move ask, mut cmds) }
+}
+
 priv fn State.steer(mut s: State, move msg: palette.Msg, mut cmds: ui.Cmds<Msg>) {
     let chosen: Option<Ask> = .None
     let overlay = std.mem.replace(mut s.overlay, .None)
     if move overlay is .Palette(state) {
         chosen = palette.update(mut state, move msg)
-        s.overlay = .Palette(move state)
+        if chosen is .None { s.overlay = .Palette(move state) }
     }
     if chosen is .Some(ask) { s.grant(ask, mut cmds) }
 }
 
 priv fn State.say(mut s: State, words: str, ink: Ink, move undo: Option<Ask>, mut cmds: ui.Cmds<Msg>) {
+    s.show(Toast { id: 0, words: words.clone(), ink, undo: move undo }, mut cmds)
+}
+
+priv fn State.show(mut s: State, move toast: Toast, mut cmds: ui.Cmds<Msg>) {
+    let ink = toast.ink
     s.toasts += 1
-    s.toast = .Some(Toast { id: s.toasts, words: words.clone(), ink, undo: move undo })
+    toast.id = s.toasts
+    s.toast = .Some(move toast)
     if ink != .Danger { cmds.after(std.time.millis(6000), .Expire(s.toasts)) }
 }
 
@@ -253,8 +293,9 @@ priv fn State.wear(mut s: State) {
     s.theme.wear(match s.choice { .Dark => .Dark, .Light => .Light, .Desktop => s.desktop })
 }
 
-priv fn State.visit(mut s: State, screen: Screen) {
+priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     s.screen = screen
+    s.look(mut cmds)
     if screen is .Exits && !(s.world.journey().has_page()) { s.start_job(.Exits(.Suggest)) }
     if screen is .Settings && s.settings.update is .Unasked { settings.begin(mut s.settings, .Check); s.start_job(.Settings(.Check)) }
 }

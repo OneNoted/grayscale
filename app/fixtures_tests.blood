@@ -35,6 +35,7 @@ pub fn lost(mut s: grayscale.State, move error: tailscale.ApiError) {
 pub fn connected() -> grayscale.State {
     let s = grayscale.State {}
     synced(mut s, network(.Running))
+    s.jobs.clear()
     move s
 }
 

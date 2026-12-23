@@ -20,7 +20,7 @@ priv fn grayscale.World.busy_or(w: grayscale.World, move job: Job) -> grayscale.
 }
 
 priv fn draw_current(w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.group(mut v, "current", "In use now", "This device is connected to one tailnet at a time.", room) { mut v =>
+    t.chapter(mut v, "current", "In use now", "This device is connected to one tailnet at a time.", room) { mut v =>
         if w.moving is .Switching { to, .. } { draw_switching(to, t, mut v); return }
         let .Some(me) = w.me() else { draw_signed_out(w, t, mut v); return }
         v.row("who", ui.Box { gap: 16.0, align: .Center, pad: ui.Insets.all(8.0) }) { mut v =>
@@ -68,13 +68,13 @@ priv fn draw_signed_out(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<M
 
 priv fn draw_others(w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
     if w.accounts is .Barred {
-        t.group(mut v, "barred", "Other accounts", "", room) { mut v =>
+        t.chapter(mut v, "barred", "Other accounts", "", room) { mut v =>
             t.setting(mut v, "why", "Grayscale can’t see your other accounts", "Only the operator of this device can see and switch accounts.") { mut v => t.button(mut v, "how", "Become the operator", grayscale.Button {}, .Ask(.ShowOperator)) }
         }
         return
     }
     let others = w.others()
-    t.group(mut v, "others", "Other accounts", "Signed in on this device, but not connected.", room) { mut v =>
+    t.chapter(mut v, "others", "Other accounts", "Signed in on this device, but not connected.", room) { mut v =>
         if others.is_empty() {
             t.setting(mut v, "none", "No other accounts", "Add another account, such as one from work, to switch between tailnets.") { _v => () }
         }

@@ -8,12 +8,14 @@ pub enum Event {
     Prefs { prefs: tailscale.Prefs }
     Accounts { accounts: Accounts }
     Suggested { device: str }
+    Files { news: files.News }
 }
 
 priv shareable extern service Wake {
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
 }
 
+pub const ASSISTANTS: u64 = 3
 priv const WAKE: u64 = 64
 priv const GROUP_MS: i64 = 60
 priv const RETRY_NS: u64 = 250_000_000
@@ -73,6 +75,16 @@ pub fn work(mailbox: Mailbox, jobs: std.sync.Channel<Job>, nudges: std.sync.Chan
     }
 }
 
+pub fn assist(mailbox: Mailbox, jobs: std.sync.Channel<Job>, settings: str)
+    needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, Wake }
+{
+    loop {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let answer = job.perform(settings)
+        mailbox.post(.Finished { job: move job, answer: move answer })
+    }
+}
+
 pub fn listen(mailbox: Mailbox, nudges: std.sync.Channel<bool>, stop: std.sync.WaitFlag) needs { tailscale.Daemon, Wake } {
     let pause = RETRY_NS
     while !stop.is_set() {
@@ -84,6 +96,8 @@ pub fn listen(mailbox: Mailbox, nudges: std.sync.Channel<bool>, stop: std.sync.W
                 .PrefsChanged(prefs) => { mailbox.post(.Prefs(move prefs)); let _ = nudges.try_send(true) }
                 .ExitNodeSuggested(id) => mailbox.post(.Suggested(move id))
                 .StateChanged(_) | .NetworkChanged | .SignInAt(_) | .SignedIn => { let _ = nudges.try_send(true) }
+                .FilesWaiting => mailbox.post(.Files(.Arrived))
+                .Receiving(files) => mailbox.post(.Files(.Arriving(move files)))
                 _ => {}
             }
         }

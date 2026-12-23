@@ -109,3 +109,29 @@ test "funnel and shields up refuse each other" {
         }
     }
 }
+
+test "making a port public keeps settings this client doesn’t know" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let raw = "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"$HOST:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\",\"AcceptAppCaps\":[\"example.com/cap/a\"]}}}}}"
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "serve-config", body: std.bytes.of_str(raw) })?
+                let config = tailscale.serve_config()?
+                config.publish(config.entries[0].clone(), true)
+                config.save()?
+                let saved = tailscale.serve_config()?
+                assert saved.entries[0].funnel
+                assert std.bytes.to_str(tailscale.Daemon.call(tailscale.Request { path: "serve-config" })?.body)?.contains("example.com/cap/a")
+                saved.publish(saved.entries[0].clone(), false)
+                saved.save()?
+                assert !tailscale.serve_config()?.entries[0].funnel
+            }
+        }
+    }
+}

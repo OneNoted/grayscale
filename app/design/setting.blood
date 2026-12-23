@@ -12,7 +12,7 @@ pub fn Theme.setting<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, w
 }
 
 @inline
-pub fn Theme.group<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, width: f32, body: |mut ui.View<Msg>| -> ()) {
+pub fn Theme.chapter<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, width: f32, body: |mut ui.View<Msg>| -> ()) {
     let narrow = width < 760.0
     let aside = std.f32.clamp(width * 0.28, 216.0, 320.0)
     let shape = ui.Box { w: .Fixed(width), gap: if narrow { 8.0 } else { 32.0 } }

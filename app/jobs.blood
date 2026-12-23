@@ -14,7 +14,12 @@ pub enum Job {
     Exits { job: exits.Job }
     Settings { job: settings.Job }
     Accounts { job: accounts.Job }
+    Files { job: files.Job }
+    Serve { job: serve.Job }
+    Network { job: network.Job }
 }
+
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) }
 
 @derive(Eq, Show)
 pub enum Answer {
@@ -27,6 +32,9 @@ pub enum Answer {
     Exits { answer: exits.Answer }
     Settings { answer: settings.Answer }
     Accounts { answer: accounts.Answer }
+    Files { answer: files.Answer }
+    Serve { answer: serve.Answer }
+    Network { answer: network.Answer }
 }
 
 pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
@@ -43,6 +51,9 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .Exits(inner) => inner.perform()
         .Settings(inner) => inner.perform(settings)
         .Accounts(inner) => inner.perform()
+        .Files(inner) => inner.perform(settings)
+        .Serve(inner) => inner.perform()
+        .Network(inner) => inner.perform()
     }
 }
 

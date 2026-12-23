@@ -61,7 +61,7 @@ test "pressing the switch twice asks the daemon once" {
     let s = connected()
     told(mut s, .Ask(.Connect(false)))
     told(mut s, .Ask(.Connect(false)))
-    assert s.jobs.len() == 1
+    assert [job.clone() for job in s.jobs if job is .Connect(_)].len() == 1
 }
 
 test "changing exit node can be undone" {
@@ -93,4 +93,22 @@ test "traffic is measured between two answers" {
     assert traffic.of("n2").len() == 1
     traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 10, sent: 0, ..device("n2", "nas", true) }] }, 5_000_000_000)
     assert traffic.latest() == grayscale.Sample {}
+}
+
+test "news in the background leaves the palette and a question open, and a choice closes them" {
+    for screen in [grayscale.Screen.Files, .Serve, .Network] {
+        let s = connected()
+        s.screen = screen
+        told(mut s, .Ask(.OpenPalette))
+        s.jobs.clear()
+        s.world.running.clear()
+        synced(mut s, network(.Running))
+        assert !s.jobs.is_empty()
+        assert s.overlay is .Palette(_)
+        told(mut s, .Ask(grayscale.accounts.ask_to_sign_out(s.world)))
+        synced(mut s, network(.Running))
+        assert s.overlay is .Confirm(_)
+        told(mut s, .Ask(.Go(.Devices)))
+        assert s.overlay is .None
+    }
 }

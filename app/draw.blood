@@ -57,6 +57,8 @@ priv fn draw_banner(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_overlay(s: State, mut v: ui.View<Msg>) {
+    v.scope("files-dialog", { move msg => Msg.Files(move msg) }) { mut v => files.draw_dialog(s.files, s.world, s.theme, mut v) }
+    v.scope("serve-dialog", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw_dialog(s.serve, s.world, s.theme, mut v) }
     match s.overlay {
         .None => {}
         .Palette(state) => palette.draw(state, s.world, s.theme, mut v)
@@ -103,9 +105,10 @@ priv fn draw_toast(toast: Toast, t: Theme, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { blocks_input: false, radius: RADIUS_CONTROL + 4.0, pad: ui.Insets { left: 16.0, right: 8.0, top: 8.0, bottom: 8.0 }, ..t.float_style() })
     v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets.all(24.0) }) { mut v =>
         v.row_ix(toast.id, ui.Box { w: .Hug, max_w: 560.0, gap: 12.0, align: .Center, style }) { mut v =>
-            t.icon(mut v, "icon", if toast.ink is .Danger { .Failed } else { .Done }, 20.0, t.ink(toast.ink))
+            t.icon(mut v, "icon", if toast.ink is .Danger { .Failed } else if toast.ink is .Accent { .Info } else { .Done }, 20.0, t.ink(toast.ink))
             v.text_box("words", toast.words, .Hug, .Hug, v.style(t.type_style(.Small, .Text)))
             if toast.undo is .Some(undo) { t.button(mut v, "undo", "Undo", Button { compact: true, icon: .Some(.Undo) }, .Ask(undo.clone())) }
+            if toast.offer is .Some(offer) { t.button(mut v, "offer", offer.label, Button { compact: true, icon: .Some(offer.icon) }, .Ask(offer.ask.clone())) }
             t.icon_button(mut v, "close", IconButton { icon: .Close, name: "Dismiss", tip: .Above }, .Ask(.Dismiss))
         }
     }

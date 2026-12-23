@@ -1,0 +1,68 @@
+namespace grayscale
+
+pub const CARRIERS: u64 = 3
+priv const PIECE_NS: u64 = 100_000_000
+
+pub linear struct Order { load: files.Load, halt: std.sync.Shared<std.sync.WaitFlag> }
+
+pub fn Order.release(move o: Order) {
+    let Order { halt, .. } = move o
+    halt.release()
+}
+
+priv linear struct Halt { id: u64, flag: std.sync.Shared<std.sync.WaitFlag> }
+
+pub linear struct Halts { list: Vec<Halt> }
+
+pub fn Halts.new() -> Halts { Halts { list: Vec.new_linear<Halt>() } }
+
+pub fn Halts.obey(mut h: Halts, orders: std.sync.Channel<Order>, command: files.Command) {
+    match command {
+        .Start(load) => {
+            let flag = std.sync.Shared.new(std.sync.WaitFlag.new())
+            match orders.try_send(Order { load: load.clone(), halt: flag.share() }) {
+                .Ok(_) => {}
+                .Err(.Full { item }) | .Err(.Closed { item }) => item.release()
+            }
+            h.list.push_linear(Halt { id: load.id, flag })
+        }
+        .Stop(id) => for i in 0..h.list.len_linear() { if h.list[i].id == id { h.list[i].flag.with { flag => flag.notify_all() } } }
+        .Drop(id) => for i in 0..h.list.len_linear() {
+            if h.list[i].id != id { continue }
+            let halt = h.list.swap_remove(i) catch { std.NotFound { .. } => return }
+            halt.release()
+            return
+        }
+    }
+}
+
+priv fn Halt.release(move h: Halt) {
+    let Halt { flag, .. } = move h
+    flag.release()
+}
+
+pub fn Halts.stop_all(h: Halts) { for i in 0..h.list.len_linear() { h.list[i].flag.with { flag => flag.notify_all() } } }
+
+pub fn Halts.close(move h: Halts) {
+    let Halts { list } = move h
+    list.drain_with { move halt => halt.release() }
+}
+
+pub fn carry(mailbox: Mailbox, orders: std.sync.Channel<Order>) needs { tailscale.Daemon, std.sys.Clock, std.sys.Fs, Wake } {
+    loop {
+        let order = orders.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let Order { load, halt } = move order
+        let id = load.id
+        let told: u64 = 0
+        mailbox.post(.Files(.Moved { id, bytes: 0, tick: std.sys.Clock.now() }))
+        let ending = halt.with { flag => load.carry(flag) { bytes =>
+            let now = std.sys.Clock.now()
+            if now - told >= PIECE_NS {
+                told = now
+                mailbox.post(.Files(.Moved { id, bytes, tick: now }))
+            }
+        } }
+        halt.release()
+        mailbox.post(.Files(.Ended { id, ending: move ending }))
+    }
+}

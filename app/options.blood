@@ -1,6 +1,6 @@
 namespace grayscale
 
-pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --calm            Reduce motion\n  --help            Print this text\n"
+pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas, files/send or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --netcheck PROGRAM Check the network with this program instead of tailscale\n  --calm            Reduce motion\n  --help            Print this text\n"
 
 @derive(Eq, Show)
 pub struct Options {
@@ -10,6 +10,7 @@ pub struct Options {
     pub w: f32 = 1100.0
     pub h: f32 = 720.0
     pub every_ms: u64 = 2000
+    pub netcheck: str = "tailscale"
     pub calm: bool = false
     pub help: bool = false
     pub drawing: bool = false
@@ -27,6 +28,7 @@ pub fn Options.parse(words: [str]) -> Options {
             "--screen" => { o.open = value; at += 1 }
             "--size" => { o.resize(value); at += 1 }
             "--every" => { o.every_ms = std.num.max(std.num.parse_u64(value) ?? 2000, 1); at += 1 }
+            "--netcheck" => { o.netcheck = value; at += 1 }
             "--calm" => o.calm = true
             "--headless-render" => { o.drawing = true; at += 1 }
             "--help" | "-h" => o.help = true

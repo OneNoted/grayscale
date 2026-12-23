@@ -1,0 +1,146 @@
+namespace grayscale.files
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return [move ask]
+        .Send(device) => return s.begin(move device)
+        .SendTo(device) => return s.send(device, w)
+        .SendToCurrent => if s.dialog is .Send(sending) && sending.step is .Device(choice) && choice.current() is .Some(device) { return s.send(device, w) }
+        .Next => return s.next(w)
+        .Back => return s.back()
+        .Pick(pick) => return s.with_picker { mut picker => picker.update(pick, pick_height(w)) }
+        .Aim(aim) => s.aim(move aim, w)
+        .Save(name) => s.save(name)
+        .SaveAll => for file in s.waiting() { s.save(file.name) }
+        .AskDelete(name) => s.dialog = .Delete(move name)
+        .Delete(name) => { s.dialog = .None; return [.Run(.Files(.Delete(move name)))] }
+        .ChangeFolder => {
+            s.dialog = .Folder(Picker.open(.Folder, s.places.saves))
+            return s.enter()
+        }
+        .UseFolder => return s.use_folder()
+        .Stop(id) => s.stop(id)
+        .Retry(id) => s.retry(id)
+        .Forget => s.transfers.retain { x => !x.is_over() }
+        .Open(path) => return [.Run(.Files(.Open(move path)))]
+        .Close => s.dialog = .None
+    }
+    []
+}
+
+priv fn State.begin(mut s: State, move device: Option<str>) -> Vec<grayscale.Ask> {
+    s.dialog = .Send(Sending { picker: Picker.open(.Files, s.places.home), to: move device })
+    s.enter()
+}
+
+priv fn State.enter(s: State) -> Vec<grayscale.Ask> {
+    let folder = match s.dialog { .Send(sending) => sending.picker.folder.clone(), .Folder(picker) => picker.folder.clone(), _ => return [] }
+    [.Go(.Files), .Run(.Files(.List(folder))), .Focus(search_field())]
+}
+
+pub fn State.with_picker(mut s: State, change: |mut Picker| -> Vec<grayscale.Ask>) -> Vec<grayscale.Ask> {
+    let asks: Vec<grayscale.Ask> = []
+    match std.mem.replace(mut s.dialog, .None) {
+        .Send(sending) => {
+            asks = change(mut sending.picker)
+            s.dialog = .Send(move sending)
+        }
+        .Folder(picker) => {
+            asks = change(mut picker)
+            s.dialog = .Folder(move picker)
+        }
+        .Delete(name) => s.dialog = .Delete(move name)
+        .None => {}
+    }
+    move asks
+}
+
+priv fn State.aim(mut s: State, move aim: Aim, w: grayscale.World) {
+    if !(s.dialog is .Send(_)) { return }
+    let dialog = std.mem.replace(mut s.dialog, .None)
+    if move dialog is .Send(sending) {
+        let Sending { picker, to, step } = move sending
+        if move step is .Device(choice) {
+            choice.update(move aim, w, aim_height(w))
+            s.dialog = .Send(Sending { picker, to, step: .Device(move choice) })
+        } else { s.dialog = .Send(Sending { picker, to }) }
+    }
+}
+
+priv fn State.next(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
+    let .Send(sending) = s.dialog else { return [] }
+    if sending.picker.chosen.is_empty() { return [] }
+    if sending.to is .Some(device) { return s.send(device.clone(), w) }
+    let choice = Choice {}
+    choice.arrange(w, aim_height(w))
+    s.turn(.Device(move choice))
+}
+
+priv fn State.back(mut s: State) -> Vec<grayscale.Ask> { s.turn(.Files) }
+
+priv fn State.turn(mut s: State, move step: Step) -> Vec<grayscale.Ask> {
+    if !(s.dialog is .Send(_)) { return [] }
+    let dialog = std.mem.replace(mut s.dialog, .None)
+    if move dialog is .Send(sending) {
+        sending.step = move step
+        s.dialog = .Send(move sending)
+    }
+    [.Focus(search_field())]
+}
+
+priv fn State.send(mut s: State, device: str, w: grayscale.World) -> Vec<grayscale.Ask> {
+    let .Send(sending) = s.dialog else { return [] }
+    let .Some(peer) = w.device(device) else { return [] }
+    if reach(w, peer) is .Closed(why) {
+        return [.Say { words: "${peer.name} can’t receive files. ${why}.", ink: .Danger, offer: .None }]
+    }
+    let files = sending.picker.chosen.clone()
+    s.dialog = .None
+    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name) }
+    []
+}
+
+priv fn State.save(mut s: State, name: str) {
+    if s.saving(name) is .Some(_) { return }
+    let size: u64 = 0
+    for file in s.waiting() { if file.name == name { size = file.size } }
+    s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves))
+}
+
+priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str) {
+    s.last += 1
+    let load = Load { id: s.last, name: name.clone(), errand: move errand }
+    s.commands.push(.Start(load.clone()))
+    s.transfers.insert(0, Transfer { load, size, peer: peer.clone() }) ?? ()
+    while s.transfers.len() > HISTORY && s.transfers[s.transfers.len() - 1].is_over() { s.transfers.truncate(s.transfers.len() - 1) }
+}
+
+priv fn State.stop(mut s: State, id: u64) {
+    for x in mut s.transfers {
+        if x.load.id != id || x.is_over() { continue }
+        x.stage = .Stopping
+        s.commands.push(.Stop(id))
+    }
+}
+
+priv fn State.retry(mut s: State, id: u64) {
+    let .Some(at) = s.transfers.find_index { x => x.load.id == id && x.is_over() } else { return }
+    let .Some(old) = s.transfers.try_remove(at) else { return }
+    s.start(old.load.name, old.load.errand.clone(), old.size, old.peer)
+}
+
+priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {
+    let .Folder(picker) = s.dialog else { return [] }
+    let folder = picker.folder.clone()
+    s.places.saves = folder.clone()
+    s.dialog = .None
+    [.Run(.Files(.Remember(folder)))]
+}
+
+pub fn State.arrange(mut s: State, w: grayscale.World) {
+    let _ = s.with_picker { mut picker =>
+        picker.arrange(pick_height(w))
+        []
+    }
+    s.aim(.Step(0), w)
+}

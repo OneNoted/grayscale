@@ -15,6 +15,7 @@ fn travelled(count: u64) -> grayscale.State {
     for i in 0..count { status.peers.push(located("m${i}", "de-${i + 1000}", "Germany", "City ${i % 20 + 10}", 1)) }
     let s = grayscale.State { screen: .Exits }
     synced(mut s, move status)
+    s.jobs.clear()
     move s
 }
 

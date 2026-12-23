@@ -1,14 +1,56 @@
 namespace grayscale.network
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
-@derive(Copy)
-pub struct State {}
+pub enum Check { Never, Running, Done, Failed { why: str } }
 
-pub enum Msg { Ask { ask: grayscale.Ask } }
+pub enum LockState { Unread, Known { lock: tailscale.Lock }, Failed { why: str } }
 
-pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grayscale.Ask> {
-    match move msg { .Ask(ask) => .Some(move ask) }
+pub struct State {
+    pub program: str = "tailscale"
+    pub check: Check = .Never
+    pub report: Option<tailscale.NetworkReport> = .None
+    pub checked: std.time.Timestamp = std.time.Timestamp { ns: 0 }
+    pub lock: LockState = .Unread
+    pub all: bool = false
+    tailnet: str = ""
 }
 
-pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}
+@derive(Eq)
+pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll }
+
+pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => [move ask]
+        .Check => {
+            if s.check is .Running { return [] }
+            s.check = .Running
+            [.Go(.Network), .Run(.Network(.Check(s.program.clone()))), .Run(.Network(.ReadLock))]
+        }
+        .ToggleAll => { s.all = !s.all; [] }
+    }
+}
+
+pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
+    if !shown || !(w.journey() is .Connected) { return [] }
+    if s.tailnet != w.known.tailnet {
+        s.tailnet = w.known.tailnet.clone()
+        s.lock = .Unread
+    }
+    let asks: Vec<grayscale.Ask> = []
+    if s.check is .Never {
+        s.check = .Running
+        asks.push(.Run(.Network(.Check(s.program.clone()))))
+    }
+    if s.lock is .Unread { asks.push(.Run(.Network(.ReadLock))) }
+    move asks
+}
+
+pub fn State.settle(mut s: State, move answer: Answer, now: std.time.Timestamp) {
+    match move answer {
+        .Checked(report) => { s.report = .Some(move report); s.check = .Done; s.checked = now }
+        .Unchecked(why) => s.check = .Failed(move why)
+        .Lock(lock) => s.lock = .Known(move lock)
+        .LockUnread(why) => s.lock = .Failed(move why)
+    }
+}
