@@ -17,7 +17,7 @@ sudo pacman -S --needed clang lld mise unzip wayland libxcb libxkbcommon freetyp
 | `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
 | `mise run faked` | Build the pretend daemon |
-| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about ten seconds |
+| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about half a minute |
 | `mise run package` | Pack `dist` into the archive a release offers |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
 | `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
