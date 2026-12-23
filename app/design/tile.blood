@@ -33,10 +33,11 @@ pub fn letter_of(name: str) -> str {
     while at < name.len() {
         let step = std.text.decode_char(name, at).len
         let c = name.byte(at)
-        if c >= 128 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { return std.text.upper(name[at..at + step]) }
+        let mark = c == 0xE2 && at + 1 < name.len() && name.byte(at + 1) <= 0x81
+        if (c >= 0xC3 && !mark) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { return std.text.upper(name[at..at + step]) }
         at += step
     }
-    ""
+    if name.is_empty() { "" } else { name[0..std.text.decode_char(name, 0).len].clone() }
 }
 
 pub fn Theme.letter<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str) {
