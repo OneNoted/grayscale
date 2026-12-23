@@ -1,0 +1,78 @@
+namespace grayscale.exits
+
+pub const LAND_ROWS: u64 = 55
+pub const LAND_COLUMNS: u64 = 150
+
+priv const TOP: f64 = 74.0
+priv const LEFT: f64 = -170.0
+priv const STEP: f64 = 2.4
+
+// https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/
+priv const LAND: [u64; 165] = [
+    0x7fff000100780000, 0x3ff800c0000000, 0x0
+    0x3fff00fccfd80000, 0x5fffffd060000000, 0x3c
+    0x1ffc07135fbfbff8, 0xfffffff2003f8000, 0x3ffff
+    0x1fe3e1ffffffff0, 0xffffffdffcffe000, 0x2fffff
+    0xc03c0e9ffffffff8, 0xffffffffffbef001, 0x1ffff
+    0x380181fffffffc, 0xffffffffffff7e00, 0xf7ff
+    0x1380ffffe170, 0xfffffffffff87c00, 0x4ff
+    0x3f83ffff00a0, 0xffffffffffff3820, 0x601
+    0x7fdffffe0008, 0xffffffffffff0070, 0x700
+    0xff9ffffd0000, 0xfffffffffffffed8, 0x107
+    0x8ffffffc0000, 0xffffffffffffff00, 0x3
+    0x18ffffff00000, 0xffffffffffffffc0, 0x5
+    0x3ffffff00000, 0xffffffffe7afef80, 0x4
+    0x3fffff80000, 0x3fffffffe60791f0, 0x4
+    0x1fffff00000, 0x1fffffffeff9c0f0, 0x0
+    0x7ffff00000, 0x19ffffffcffd2070, 0x2
+    0xffffe00000, 0x91ffffffffc00f80, 0x3
+    0x3fffc00000, 0x63ffffffffc00ff0, 0x0
+    0x1fff800000, 0x3ffffffffff7ff8, 0x0
+    0x207e000000, 0x3ffffffeffffff8, 0x0
+    0x207c000000, 0x1ffffff8fbffffe, 0x0
+    0x7a000000, 0x2fffff0ffbffffe, 0x0
+    0x8478000000, 0xfcfc0ff7fffff, 0x0
+    0x60670000000, 0x7c7c07f7ffffe, 0x0
+    0x3c0000000, 0x20f81c01effffff, 0x0
+    0x1e00000000, 0x41f01c00fffffff, 0x0
+    0x20800000000, 0x81d018011fffffe, 0x0
+    0x3d5000000000, 0x10100800ffffffc, 0x0
+    0x7f8000000000, 0x80200000ffffff8, 0x0
+    0x3ff8000000000, 0x182800007fff800, 0x0
+    0x3ff8000000000, 0xc7000003fff800, 0x0
+    0x7ffc000000000, 0x40e2000001fff800, 0x0
+    0x3fffc000000000, 0x42e4000000fff800, 0x3
+    0x1ffffc000000000, 0x600000000fff000, 0x4e
+    0x1ffffc000000000, 0x30000000ffe000, 0x21e
+    0xffff8000000000, 0x200000000ffe000, 0x20
+    0xffff8000000000, 0xc000000000ffe000, 0x4
+    0x7fff0000000000, 0xf800000008fff000, 0xc
+    0x7ffe0000000000, 0xfc0000000c7ff000, 0xd
+    0x7ffc0000000000, 0xfc0000000c3fe000, 0x1f
+    0x3ffc0000000000, 0xff800000063fe000, 0x103f
+    0xffc0000000000, 0xff800000043fe000, 0x7f
+    0x7fc0000000000, 0xff800000001fc000, 0x7f
+    0x7fc0000000000, 0xff800000000fc000, 0x7f
+    0x3fc0000000000, 0xdf000000000f8000, 0x7f
+    0x1fe0000000000, 0x180000000018000, 0x3e
+    0xfe0000000000, 0x0, 0x3c
+    0x3e0000000000, 0x0, 0x30000
+    0xe0000000000, 0x0, 0x10010
+    0xe0000000000, 0x0, 0x4010
+    0x70000000000, 0x0, 0x2000
+    0xf0000000000, 0x0, 0x0
+    0x70000000000, 0x0, 0x0
+    0x70000000000, 0x0, 0x0
+    0x0, 0x0, 0x0
+]
+
+pub fn is_land(row: u64, column: u64) -> bool { row < LAND_ROWS && column < LAND_COLUMNS && LAND[row * 3 + column / 64] >> (column % 64) & 1 == 1 }
+
+pub fn place_on_map(place: tailscale.Location) -> Option<(f32, f32)> {
+    let (north, east) = (place.latitude, place.longitude)
+    if (north == 0.0 && east == 0.0) || !(north >= -90.0 && north <= 90.0) || !(east >= -180.0 && east <= 180.0) { return .None }
+    let x = std.f64.min(((if east < LEFT { east + 360.0 } else { east }) - LEFT) / STEP + 0.5, LAND_COLUMNS.to_f64())
+    let y = (TOP - north) / STEP + 0.5
+    if y < 0.0 || y > LAND_ROWS.to_f64() { return .None }
+    .Some((x.to_f32(), y.to_f32()))
+}

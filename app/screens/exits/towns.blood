@@ -1,0 +1,35 @@
+namespace grayscale.exits
+
+@derive(Eq, Show)
+pub struct Town {
+    pub name: str
+    pub country: str
+    pub code: str
+    pub way: grayscale.Way
+    pub best: str
+    pub servers: u64
+    pub online: bool
+    pub used: bool
+    pub delay: Option<f64>
+    pub at: Option<(f32, f32)>
+}
+
+fn towns(w: grayscale.World, countries: Vec<Country>) -> Vec<Town> {
+    let servers = w.servers()
+    let list: Vec<Town> = []
+    for country in countries {
+        for city in country.cities {
+            let best = servers[best_of(servers, city.nodes)]
+            let at: Option<(f32, f32)> = match best.location { .Some(place) => place_on_map(place), .None => .None }
+            for i in city.nodes { if at is .None && servers[i].location is .Some(place) { at = place_on_map(place) } }
+            list.push(Town {
+                name: city.name.clone(), country: country.name.clone(), code: country.key.clone()
+                way: .City { country: country.key.clone(), city: city.key.clone() }, best: best.id.clone()
+                servers: city.nodes.len(), online: best.online, at
+                used: w.picked_node() is .Some(node) && city.nodes.any({ i => servers[i].id == node.id })
+                delay: if w.delays.get_view(best.id) is .Some(.Took(ms)) { .Some(ms) } else { .None }
+            })
+        }
+    }
+    move list
+}
