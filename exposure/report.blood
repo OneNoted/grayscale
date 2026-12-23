@@ -157,8 +157,7 @@ priv fn life_without(entry: Entry, seen: Seen) -> Life {
             let .Some((host, _)) = host_and_port(address) else { return .Unknown }
             if seen.sees_listeners && (host == "localhost" || is_loopback(host) || is_everywhere(host)) { .Nothing } else { .Unknown }
         }
-        .Text(_) | .Redirect(_) => .Running
-        .Folder(_) | .Share { .. } => .Unknown
+        .Text(_) | .Redirect(_) | .Folder(_) | .Share { .. } => .Unknown
     }
 }
 
@@ -168,12 +167,12 @@ pub fn Report.look_at_folders(mut r: Report, proc: str) needs { std.sys.Fs } {
     for thing in mut r.things {
         let .Offered { entry, .. } = thing.what else { continue }
         let path = match entry.offer { .Folder(path) | .Share { path, .. } => path.clone(), _ => continue }
-        if path.starts_with("/") { thing.about.life = life_of_folder("$root$path") }
+        if path.starts_with("/") { thing.about.life = if is_gone("$root$path") { .Nothing } else { .Unknown } }
     }
 }
 
-priv fn life_of_folder(path: str) -> Life needs { std.sys.Fs } {
-    try { let _ = std.sys.Fs.stat(path)?; Life.Running } catch { e => if e.kind is .NotFound { .Nothing } else { .Unknown } }
+priv fn is_gone(path: str) -> bool needs { std.sys.Fs } {
+    try { let _ = std.sys.Fs.stat(path)?; false } catch { e => e.kind is .NotFound }
 }
 
 priv fn is_on_a_network(places: Vec<Place>) -> bool { places.any { place => place is .Everywhere | .Address(_) } }

@@ -152,7 +152,7 @@ test "nothing is called dead unless every listener could be seen" {
     }
 }
 
-test "a shared folder is dead when it is gone, and unknown when nobody can look" {
+test "a shared folder is dead when it is gone, and never called running" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("exposure")?
         defer std.r#test.TempDir.close_quiet(move folder)
@@ -164,9 +164,9 @@ test "a shared folder is dead when it is gone, and unknown when nobody can look"
         ])
         let report = exposure.report(p.scan()?, tailnet)
         report.look_at_folders(p.root)
-        assert [thing.about.life for thing in report.things] == [exposure.Life.Unknown, .Unknown, .Running]
+        assert [thing.about.life for thing in report.things] == [exposure.Life.Unknown, .Unknown, .Unknown]
         std.sys.Fs.make_dir_all("${p.root}/self/root/srv/photos")?
         report.look_at_folders(p.root)
-        assert [thing.about.life for thing in report.things] == [exposure.Life.Running, .Nothing, .Running]
+        assert [thing.about.life for thing in report.things] == [exposure.Life.Unknown, .Nothing, .Unknown]
     }
 }
