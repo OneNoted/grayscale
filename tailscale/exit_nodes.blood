@@ -1,0 +1,44 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct Location {
+    pub country: str = ""
+    pub country_code: str = ""
+    pub city: str = ""
+    pub city_code: str = ""
+    pub latitude: f64 = 0.0
+    pub longitude: f64 = 0.0
+    pub priority: u64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Suggestion {
+    pub id: str
+    pub name: str
+    pub location: Option<Location> = .None
+}
+
+pub fn suggested_exit_node() -> Option<Suggestion> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "suggest-exit-node" })?.body
+    let suggestion = try {
+        let c = std.json.Cursor.new(body)
+        let name = c.str_or("Name", "")?
+        Suggestion { id: c.str_or("ID", "")?, name: short_name(name, name), location: read_location(c)? }
+    } catch { std.json.Bad { .. } => fail .Garbled("a suggested exit node") }
+    if suggestion.id.is_empty() { .None } else { .Some(move suggestion) }
+}
+
+priv fn read_location(c: std.json.Cursor) -> Option<Location> fails { std.json.Bad } {
+    if c.opt_field("Location")? is .Some(place) {
+        return .Some(Location {
+            country: place.str_or("Country", "")?
+            country_code: place.str_or("CountryCode", "")?
+            city: place.str_or("City", "")?
+            city_code: place.str_or("CityCode", "")?
+            latitude: place.f64_or("Latitude", 0.0)?
+            longitude: place.f64_or("Longitude", 0.0)?
+            priority: place.u64_or("Priority", 0)?
+        })
+    }
+    if c.opt_field("Hostinfo")? is .Some(host) { read_location(host)? } else { .None }
+}

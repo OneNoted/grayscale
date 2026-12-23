@@ -1,0 +1,160 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub enum ExitChoice {
+    Direct
+    Automatic
+    Device { id: str }
+    Address { ip: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum AutoUpdate { Off, Notify, Install }
+
+@derive(Eq, Show)
+pub struct Prefs {
+    pub running: bool = false
+    pub signed_out: bool = false
+    pub exit: ExitChoice = .Direct
+    pub allow_lan: bool = false
+    pub accept_routes: bool = false
+    pub magic_dns: bool = false
+    pub shields_up: bool = false
+    pub ssh: bool = false
+    pub web_client: bool = false
+    pub host_name: str = ""
+    pub subnets: Vec<str> = []
+    pub runs_exit_node: bool = false
+    pub tags: Vec<str> = []
+    pub auto_update: AutoUpdate = .Off
+    pub operator: str = ""
+    pub control_url: str = ""
+}
+
+@derive(Eq, Show)
+pub enum Edit {
+    Running { on: bool }
+    Exit { choice: ExitChoice }
+    AllowLan { on: bool }
+    AcceptRoutes { on: bool }
+    MagicDns { on: bool }
+    ShieldsUp { on: bool }
+    Ssh { on: bool }
+    WebClient { on: bool }
+    HostName { name: str }
+    Subnets { routes: Vec<str> }
+    RunExitNode { on: bool }
+    AutoUpdate { mode: AutoUpdate }
+    Operator { user: str }
+}
+
+pub fn prefs() -> Prefs needs { Daemon } fails { ApiError } {
+    decode_prefs(Daemon.call(Request { path: "prefs" })?.body)?
+}
+
+pub fn edit(change: Edit) -> Prefs needs { Daemon } fails { ApiError } {
+    let body = std.json.Writer.new()
+    body.begin_object()
+    match change {
+        .Running(on) => flag(mut body, "WantRunning", on)
+        .Exit(choice) => exit(mut body, choice)
+        .AllowLan(on) => flag(mut body, "ExitNodeAllowLANAccess", on)
+        .AcceptRoutes(on) => flag(mut body, "RouteAll", on)
+        .MagicDns(on) => flag(mut body, "CorpDNS", on)
+        .ShieldsUp(on) => flag(mut body, "ShieldsUp", on)
+        .Ssh(on) => flag(mut body, "RunSSH", on)
+        .WebClient(on) => flag(mut body, "RunWebClient", on)
+        .HostName(name) => word(mut body, "Hostname", name)
+        .Operator(user) => word(mut body, "OperatorUser", user)
+        .AutoUpdate(mode) => auto_update(mut body, mode)
+        .Subnets(routes) => advertise(mut body, routes, prefs()?.runs_exit_node)
+        .RunExitNode(on) => advertise(mut body, prefs()?.subnets, on)
+    }
+    body.end_object()
+    decode_prefs(Daemon.call(Request { method: .Patch, path: "prefs", body: body.finish_bytes().into_vec() })?.body)?
+}
+
+priv fn flag(mut body: std.json.Writer, name: str, on: bool) {
+    body.key(name)
+    body.bool(on)
+    body.key("${name}Set")
+    body.bool(true)
+}
+
+priv fn word(mut body: std.json.Writer, name: str, value: str) {
+    body.key(name)
+    body.str(value)
+    body.key("${name}Set")
+    body.bool(true)
+}
+
+priv fn exit(mut body: std.json.Writer, choice: ExitChoice) {
+    word(mut body, "ExitNodeID", if choice is .Device(id) { id.clone() } else { "" })
+    word(mut body, "ExitNodeIP", if choice is .Address(ip) { ip.clone() } else { "" })
+    word(mut body, "AutoExitNode", if choice is .Automatic { "any" } else { "" })
+}
+
+priv fn auto_update(mut body: std.json.Writer, mode: AutoUpdate) {
+    body.key("AutoUpdate")
+    body.object { mut b =>
+        b.key("Check")
+        b.bool(!(mode is .Off))
+        b.key("Apply")
+        b.bool(mode is .Install)
+    }
+    body.key("AutoUpdateSet")
+    body.object { mut b =>
+        b.key("CheckSet")
+        b.bool(true)
+        b.key("ApplySet")
+        b.bool(true)
+    }
+}
+
+priv fn advertise(mut body: std.json.Writer, subnets: Vec<str>, runs_exit_node: bool) {
+    body.key("AdvertiseRoutes")
+    body.array { mut b =>
+        for route in subnets { if !is_exit_route(route) { b.str(route) } }
+        if runs_exit_node {
+            b.str("0.0.0.0/0")
+            b.str("::/0")
+        }
+    }
+    body.key("AdvertiseRoutesSet")
+    body.bool(true)
+}
+
+priv fn is_exit_route(route: str) -> bool { route.ends_with("/0") }
+
+pub fn decode_prefs(bytes: [u8]) -> Prefs fails { ApiError } {
+    try { read_prefs(std.json.Cursor.new(bytes))? } catch { std.json.Bad { .. } => fail .Garbled("prefs") }
+}
+
+priv fn read_prefs(c: std.json.Cursor) -> Prefs fails { std.json.Bad } {
+    let routes = strings(c, "AdvertiseRoutes")?
+    let id = c.str_or("ExitNodeID", "")?
+    let ip = c.str_or("ExitNodeIP", "")?
+    let auto = !c.str_or("AutoExitNode", "")?.is_empty()
+    let update: AutoUpdate = .Off
+    if c.opt_field("AutoUpdate")? is .Some(wanted) {
+        update = if wanted.bool_or("Apply", false)? { .Install } else if wanted.bool_or("Check", false)? { .Notify } else { .Off }
+    }
+    Prefs {
+        running: c.bool_or("WantRunning", false)?
+        signed_out: c.bool_or("LoggedOut", false)?
+        exit: if auto { .Automatic } else if !id.is_empty() { .Device(id) } else if !ip.is_empty() { .Address(ip) } else { .Direct }
+        allow_lan: c.bool_or("ExitNodeAllowLANAccess", false)?
+        accept_routes: c.bool_or("RouteAll", false)?
+        magic_dns: c.bool_or("CorpDNS", false)?
+        shields_up: c.bool_or("ShieldsUp", false)?
+        ssh: c.bool_or("RunSSH", false)?
+        web_client: c.bool_or("RunWebClient", false)?
+        host_name: c.str_or("Hostname", "")?
+        subnets: [route.clone() for route in routes if !is_exit_route(route)]
+        runs_exit_node: routes.contains("0.0.0.0/0") && routes.contains("::/0")
+        tags: strings(c, "AdvertiseTags")?
+        auto_update: update
+        operator: c.str_or("OperatorUser", "")?
+        control_url: c.str_or("ControlURL", "")?
+    }
+}
