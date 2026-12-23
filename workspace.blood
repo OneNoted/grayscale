@@ -3,6 +3,7 @@ Workspace {
         "app"
         "exposure"
         "faked"
+        "preview"
         "tailscale"
         "pkg/abi"
         "pkg/fuzzy"

@@ -1,0 +1,91 @@
+namespace preview
+
+pub struct Picture { pub w: u64, pub h: u64, pub pixels: Vec<u8>, pub from_w: u64, pub from_h: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Trouble { NotAPicture, TooBig { w: u64, h: u64 } }
+
+@derive(Copy, Eq, Show)
+pub enum Size { Cover { side: u64 }, Within { w: u64, h: u64 }, Whole }
+
+pub const SMALL_LIMIT: u64 = 24_000_000
+pub const LIMIT: u64 = 48_000_000
+pub const SOURCE_LIMIT: u64 = 64_000_000
+pub const LONGEST: u64 = 8_192
+priv const STRETCH: u64 = 4
+
+pub fn Size.of(size: Size, w: u64, h: u64) -> (u64, u64) {
+    let (over, under) = match size {
+        .Cover(side) => if w <= h { (side, w) } else { (side, h) }
+        .Within { w: room_w, h: room_h } => if w * room_h > h * room_w { (room_w, w) } else { (room_h, h) }
+        .Whole => (LONGEST, std.num.max(w, h))
+    }
+    let wide = if over >= under { w } else { std.num.max((w * over + under / 2) / under, 1) }
+    let tall = if over >= under { h } else { std.num.max((h * over + under / 2) / under, 1) }
+    let longest = if size is .Cover(side) { side * STRETCH } else { LONGEST }
+    let most = std.num.max(wide, tall)
+    if most <= longest { return (wide, tall) }
+    (std.num.max(wide * longest / most, 1), std.num.max(tall * longest / most, 1))
+}
+
+pub fn is_sideways(turn: u64) -> bool { turn >= 5 }
+
+pub fn open(bytes: [u8], size: Size) -> Picture fails { Trouble } { open_turned(bytes, size, read_notes(bytes).turn)? }
+
+pub fn open_turned(bytes: [u8], size: Size, turn: u64) -> Picture fails { Trouble } {
+    let caps = image.Caps { max_pixels: if size is .Cover(_) { SMALL_LIMIT } else { LIMIT } }
+    let about = image.inspect(bytes, image.Caps { max_pixels: SOURCE_LIMIT }) catch { e => fail trouble(e) }
+    let w = about.w.to_u64()
+    let h = about.h.to_u64()
+    let side = is_sideways(turn)
+    let (room_w, room_h) = if side { let (tall, wide) = size.of(h, w); (wide, tall) } else { size.of(w, h) }
+    let whole = if about.format is .Jpeg {
+        let scale = eighths(w, h, room_w, room_h)
+        if w * scale / 8 * (h * scale / 8) > caps.max_pixels { fail .TooBig { w, h } }
+        image.jpeg_decode_with(bytes, image.Caps { max_pixels: w * h }, image.JpegOptions { scale: scale.to_u32() }) catch { e => fail trouble(e) }
+    } else {
+        if w * h > caps.max_pixels { fail .TooBig { w, h } }
+        image.decode(bytes, caps) catch { e => fail trouble(e) }
+    }
+    let fitted = if whole.w.to_u64() <= room_w && whole.h.to_u64() <= room_h { move whole } else {
+        image.resample(whole, room_w.to_u32(), room_h.to_u32(), .Bilinear) catch { e => fail trouble(e) }
+    }
+    let upright = turned(move fitted, turn)
+    Picture { w: upright.w.to_u64(), h: upright.h.to_u64(), pixels: upright.pixels, from_w: if side { h } else { w }, from_h: if side { w } else { h } }
+}
+
+priv fn trouble(e: image.Error) -> Trouble {
+    match e {
+        .PixelLimit { w, h } => .TooBig { w: w.to_u64(), h: h.to_u64() }
+        .Malformed | .Unsupported => .NotAPicture
+    }
+}
+
+priv fn eighths(w: u64, h: u64, room_w: u64, room_h: u64) -> u64 {
+    for scale in [1u64, 2, 4] { if w * scale / 8 >= room_w && h * scale / 8 >= room_h { return scale } }
+    8
+}
+
+pub fn turned(move picture: image.Image, turn: u64) -> image.Image {
+    if turn < 2 || turn > 8 { return move picture }
+    let w = picture.w.to_u64()
+    let h = picture.h.to_u64()
+    let (wide, tall) = if is_sideways(turn) { (h, w) } else { (w, h) }
+    let out = std.bytes.Bytes.with_capacity(wide * tall * 4)
+    for y in 0..tall {
+        for x in 0..wide {
+            let (from_x, from_y) = match turn {
+                2 => (w - 1 - x, y)
+                3 => (w - 1 - x, h - 1 - y)
+                4 => (x, h - 1 - y)
+                5 => (y, x)
+                6 => (y, h - 1 - x)
+                7 => (w - 1 - y, h - 1 - x)
+                _ => (w - 1 - y, x)
+            }
+            let at = (from_y * w + from_x) * 4
+            out.push_bytes(picture.pixels[at..at + 4])
+        }
+    }
+    image.Image { w: wide.to_u32(), h: tall.to_u32(), pixels: out.into_vec() }
+}

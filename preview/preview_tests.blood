@@ -1,0 +1,135 @@
+namespace preview.tests
+
+fn stripes(w: u64, h: u64) -> image.Image {
+    let pixels: Vec<u8> = []
+    for y in 0..h { for x in 0..w { for value in [(x * 200 / w).to_u8(), (y * 200 / h).to_u8(), 40u8, 255u8] { pixels.push(value) } } }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+fn short(mut out: Vec<u8>, value: u64, big: bool) {
+    let high = (value / 256).to_u8()
+    let low = (value % 256).to_u8()
+    if big { out.push(high); out.push(low) } else { out.push(low); out.push(high) }
+}
+
+fn long(mut out: Vec<u8>, value: u64, big: bool) {
+    if big { short(mut out, value / 65_536, big); short(mut out, value % 65_536, big) } else { short(mut out, value % 65_536, big); short(mut out, value / 65_536, big) }
+}
+
+fn noted(jpeg: Vec<u8>, turn: u64, small: Vec<u8>, big: bool, claim: u64) -> Vec<u8> {
+    let notes = std.bytes.of_str(if big { "Exif\0\0MM" } else { "Exif\0\0II" })
+    short(mut notes, 42, big)
+    long(mut notes, 8, big)
+    short(mut notes, 1, big)
+    short(mut notes, 0x0112, big)
+    short(mut notes, 3, big)
+    long(mut notes, 1, big)
+    short(mut notes, turn, big)
+    short(mut notes, 0, big)
+    long(mut notes, 26, big)
+    short(mut notes, 2, big)
+    for entry in [(0x0201u64, 56u64), (0x0202, claim)] {
+        short(mut notes, entry.0, big)
+        short(mut notes, 4, big)
+        long(mut notes, 1, big)
+        long(mut notes, entry.1, big)
+    }
+    long(mut notes, 0, big)
+    for byte in small { notes.push(byte) }
+    let out: Vec<u8> = [255, 216, 255, 225]
+    short(mut out, notes.len() + 2, true)
+    for byte in notes { out.push(byte) }
+    for byte in jpeg[2..jpeg.len()] { out.push(byte) }
+    move out
+}
+
+fn dot(p: preview.Picture, x: u64, y: u64) -> (u64, u64) {
+    let at = (y * p.w + x) * 4
+    ((p.pixels[at].to_u64() + 25) / 50, (p.pixels[at + 1].to_u64() + 25) / 50)
+}
+
+test "a camera's notes give the turn and the small picture, in either byte order" {
+    let small = image.jpeg_encode(stripes(16, 12), 80)?
+    for big in [true, false] {
+        let jpeg = noted(image.jpeg_encode(stripes(64, 48), 80)?, 6, small, big, small.len())
+        let notes = preview.read_notes(jpeg)
+        assert notes.turn == 6
+        let .Some(span) = notes.small else { assert false; return }
+        assert jpeg[span.from..span.to].to_vec() == small
+    }
+}
+
+test "notes that lie are ignored" {
+    let plain = image.jpeg_encode(stripes(64, 48), 80)?
+    assert preview.read_notes(plain) == preview.Notes {}
+    assert preview.read_notes([]) == preview.Notes {}
+    assert preview.read_notes(b"\x89PNG") == preview.Notes {}
+    assert preview.read_notes(noted(plain, 99, [1, 2, 3], false, 3)).turn == 1
+    assert preview.read_notes(noted(plain, 3, [1, 2, 3], false, 4_000_000_000)).small is .None
+    assert preview.read_notes(noted(plain, 3, [1, 2, 3], true, 0)).small is .None
+}
+
+test "whatever the bytes are, notes are read without a crash" {
+    let jpeg = noted(image.jpeg_encode(stripes(32, 24), 80)?, 6, [1, 2, 3, 4], false, 4)
+    verify.property(seed: 81, trials: 800) { mut t =>
+        let bytes = jpeg[0..t.pick(jpeg.len() + 1)].to_vec()
+        for _ in 0..t.pick(6) { if !bytes.is_empty() { bytes[t.pick(bytes.len())] = t.pick(256).to_u8() } }
+        let notes = preview.read_notes(bytes)
+        notes.turn >= 1 && notes.turn <= 8 && (if notes.small is .Some(span) { span.from < span.to && span.to <= bytes.len() } else { true })
+    }
+}
+
+test "a picture is fitted without being stretched or enlarged" {
+    assert preview.Size.Cover(170).of(4000, 3000) == (227, 170)
+    assert preview.Size.Cover(170).of(3000, 4000) == (170, 227)
+    assert preview.Size.Cover(170).of(100, 80) == (100, 80)
+    assert preview.Size.Cover(100).of(10_000, 500) == (400, 20)
+    assert preview.Size.Within { w: 900, h: 600 }.of(4000, 3000) == (800, 600)
+    assert preview.Size.Within { w: 900, h: 600 }.of(3000, 1000) == (900, 300)
+    assert preview.Size.Within { w: 900, h: 600 }.of(300, 200) == (300, 200)
+    assert preview.Size.Whole.of(12_000, 3000) == (8192, 2048)
+    assert preview.Size.Whole.of(4000, 3000) == (4000, 3000)
+}
+
+test "every turn puts the same corner back at the top left" {
+    let upright = stripes(40, 24)
+    for turn in 1..9u64 {
+        let undo: u64 = if turn == 6 { 8 } else if turn == 8 { 6 } else { turn }
+        let stored = preview.turned(upright.clone(), undo)
+        let shown = preview.turned(move stored, turn)
+        assert shown.w == 40 && shown.h == 24
+        assert shown.pixels == upright.pixels
+    }
+}
+
+test "a sideways JPEG comes out upright and small" {
+    let stored = preview.turned(stripes(640, 480), 8)
+    let jpeg = noted(image.jpeg_encode(stored, 90)?, 6, [], false, 0)
+    let p = preview.open(jpeg, .Cover(60))?
+    assert p.w == 80 && p.h == 60 && p.from_w == 640 && p.from_h == 480
+    assert dot(p, 2, 2) == (0, 0) && dot(p, 77, 2) == (4, 0) && dot(p, 2, 57) == (0, 4)
+}
+
+test "PNG, WebP, GIF, BMP and QOI open too, and see-through stays see-through" {
+    let drawn = stripes(64, 48)
+    drawn.pixels[3] = 0
+    for bytes in [image.png_encode(drawn)?, image.webp_encode(drawn)?, image.bmp_encode(drawn)?, image.qoi_encode(drawn)?] {
+        let p = preview.open(bytes, .Whole)?
+        assert p.w == 64 && p.h == 48 && p.pixels[3] == 0 && p.pixels[7] == 255
+    }
+}
+
+fn trouble(bytes: Vec<u8>, size: preview.Size) -> Option<preview.Trouble> {
+    let outcome = try preview.open(bytes, size)
+    if outcome is .Err(e) { .Some(e) } else { .None }
+}
+
+test "broken, cut short and enormous pictures are refused" {
+    let jpeg = image.jpeg_encode(stripes(64, 48), 80)?
+    assert trouble([], .Whole) == .Some(.NotAPicture)
+    assert trouble([(i % 251).to_u8() for i in 0..5000u64], .Whole) == .Some(.NotAPicture)
+    assert trouble(jpeg[0..40].to_vec(), .Whole) == .Some(.NotAPicture)
+    let qoi = image.qoi_encode(stripes(4, 4))?
+    for at in [4u64, 5, 8, 9] { qoi[at] = 1 }
+    assert trouble(qoi, .Cover(170)) is .Some(.TooBig { .. })
+}

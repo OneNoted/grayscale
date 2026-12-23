@@ -1,0 +1,66 @@
+namespace preview
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub from: u64, pub to: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Notes { pub turn: u64 = 1, pub small: Option<Span> = .None }
+
+@derive(Copy)
+priv struct Ledger { bytes: [u8], big: bool }
+
+priv fn Ledger.short(l: Ledger, at: u64) -> u64 {
+    if at + 2 > l.bytes.len() { return 0 }
+    let a = l.bytes[at].to_u64()
+    let b = l.bytes[at + 1].to_u64()
+    if l.big { a * 256 + b } else { b * 256 + a }
+}
+
+priv fn Ledger.long(l: Ledger, at: u64) -> u64 {
+    if at + 4 > l.bytes.len() { return 0 }
+    if l.big { l.short(at) * 65_536 + l.short(at + 2) } else { l.short(at + 2) * 65_536 + l.short(at) }
+}
+
+priv fn Ledger.entry(l: Ledger, page: u64, tag: u64) -> Option<u64> {
+    if page == 0 { return .None }
+    let count = std.num.min(l.short(page), 256)
+    for i in 0..count {
+        let at = page + 2 + i * 12
+        if at + 12 > l.bytes.len() { return .None }
+        if l.short(at) != tag { continue }
+        return .Some(if l.short(at + 2) == 3 { l.short(at + 8) } else { l.long(at + 8) })
+    }
+    .None
+}
+
+priv fn Ledger.next(l: Ledger, page: u64) -> u64 { if page == 0 { 0 } else { l.long(page + 2 + l.short(page) * 12) } }
+
+pub fn read_notes(jpeg: [u8]) -> Notes {
+    if jpeg.len() < 4 || jpeg[0] != 255 || jpeg[1] != 216 { return Notes {} }
+    let at: u64 = 2
+    while at + 4 <= jpeg.len() && jpeg[at] == 255 {
+        let mark = jpeg[at + 1]
+        if mark == 218 || mark == 217 { break }
+        let length = jpeg[at + 2].to_u64() * 256 + jpeg[at + 3].to_u64()
+        if length < 2 { break }
+        let from = at + 4
+        let to = std.num.min(at + 2 + length, jpeg.len())
+        if mark == 225 && to > from + 14 && jpeg[from..from + 6] == b"Exif\0\0" { return read_ledger(jpeg[from + 6..to], from + 6, jpeg.len()) }
+        at += 2 + length
+    }
+    Notes {}
+}
+
+priv fn read_ledger(bytes: [u8], offset: u64, end: u64) -> Notes {
+    let l = Ledger { bytes, big: bytes[0] == 'M' }
+    if l.short(2) != 42 { return Notes {} }
+    let first = l.long(4)
+    let turn = l.entry(first, 0x0112) ?? 1
+    let notes = Notes { turn: if turn >= 1 && turn <= 8 { turn } else { 1 } }
+    let second = l.next(first)
+    if l.entry(second, 0x0201) is .Some(from) && l.entry(second, 0x0202) is .Some(length) {
+        let start = offset + from
+        if length > 0 && start < end && length <= end - start && length <= bytes.len() { notes.small = .Some(Span { from: start, to: start + length }) }
+    }
+    notes
+}
