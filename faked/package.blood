@@ -1,6 +1,7 @@
 Package {
     name: "faked"
     entry: "faked.main"
+    deps: [Dep { name: "image" }]
     caps: [.Net, .Fs, .Env, .Stdio, .Clock]
     test_caps: [.Net, .Fs, .Env, .Stdio, .Clock]
 }

@@ -6,6 +6,7 @@ priv struct Asked {
     query: str = ""
     etag: str = ""
     host: str = ""
+    range: str = ""
     length: u64 = 0
     start: u64 = 0
 }
@@ -26,6 +27,7 @@ priv fn read_head(bytes: [u8]) -> Option<Asked> {
         match line[0..colon].clone() {
             "If-Match" => asked.etag = value
             "Host" => asked.host = value
+            "Range" => asked.range = value
             "Content-Length" => asked.length = std.num.parse_u64(value) ?? 0
             _ => ()
         }
@@ -46,7 +48,7 @@ priv fn unescaped(part: str) -> str {
     move out
 }
 
-priv struct Reply { status: u64 = 200, etag: str = "", body: Vec<u8> = [] }
+priv struct Reply { status: u64 = 200, etag: str = "", body: Vec<u8> = [], span: str = "", late: u64 = 0, half: bool = false }
 
 priv fn json_reply(body: str) -> Reply { Reply { body: std.bytes.of_str(body) } }
 
@@ -64,18 +66,21 @@ priv fn encode_reply(reply: Reply) -> std.bytes.Bytes {
         200 => "OK"
         201 => "Created"
         204 => "No Content"
+        206 => "Partial Content"
         207 => "Multi-Status"
         400 => "Bad Request"
         403 => "Forbidden"
         404 => "Not Found"
         405 => "Method Not Allowed"
         412 => "Precondition Failed"
+        416 => "Range Not Satisfiable"
         502 => "Bad Gateway"
         503 => "Service Unavailable"
         _ => "Internal Server Error"
     }
     out.push_str("HTTP/1.1 ${reply.status} $name\r\nConnection: close\r\nTailscale-Version: $VERSION\r\n")
     if !reply.etag.is_empty() { out.push_str("Etag: ${reply.etag}\r\n") }
+    if !reply.span.is_empty() { out.push_str("Content-Range: ${reply.span}\r\n") }
     out.push_str("Content-Length: ${reply.body.len()}\r\n\r\n")
     out.push_bytes(reply.body)
     move out

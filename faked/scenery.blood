@@ -1,0 +1,104 @@
+namespace faked
+
+@derive(Copy)
+priv struct Scenery { high: u32, low: u32, land: u32, sun: u32, sun_x: f32, sun_y: f32, sharp: bool, ridge: [f32; 7] }
+
+priv const SCENERY: [Scenery; 12] = [
+    Scenery { high: 0xF6B27A, low: 0xD9707A, land: 0x3A3557, sun: 0xFCE3B4, sun_x: 0.7, sun_y: 0.34, sharp: true, ridge: [0.7, 0.52, 0.66, 0.4, 0.62, 0.52, 0.44] }
+    Scenery { high: 0x8CC4E8, low: 0xD6EAF6, land: 0x3F7A8C, sun: 0xFFFFFF, sun_x: 0.26, sun_y: 0.24, sharp: false, ridge: [0.62, 0.58, 0.58, 0.62, 0.65, 0.64, 0.6] }
+    Scenery { high: 0x2E3E63, low: 0x6E6CA8, land: 0x141B33, sun: 0xF2EFD8, sun_x: 0.78, sun_y: 0.2, sharp: true, ridge: [0.74, 0.58, 0.72, 0.5, 0.7, 0.56, 0.7] }
+    Scenery { high: 0xC0D9A6, low: 0xE6ECC4, land: 0x4D7A48, sun: 0xFFF3C8, sun_x: 0.6, sun_y: 0.22, sharp: false, ridge: [0.58, 0.48, 0.5, 0.6, 0.68, 0.64, 0.5] }
+    Scenery { high: 0xF0C9C6, low: 0xF8E0D4, land: 0xA6636C, sun: 0xFFFFFF, sun_x: 0.34, sun_y: 0.34, sharp: false, ridge: [0.7, 0.62, 0.64, 0.72, 0.74, 0.7, 0.64] }
+    Scenery { high: 0x52A6A8, low: 0xA0D2C4, land: 0x1F4E5C, sun: 0xFDF1C9, sun_x: 0.8, sun_y: 0.14, sharp: false, ridge: [0.56, 0.6, 0.58, 0.52, 0.5, 0.56, 0.58] }
+    Scenery { high: 0xE8A25A, low: 0xF6D79A, land: 0x6A442F, sun: 0xFDF0C6, sun_x: 0.48, sun_y: 0.24, sharp: true, ridge: [0.76, 0.48, 0.66, 0.58, 0.6, 0.7, 0.44] }
+    Scenery { high: 0x6E8FCB, low: 0xC4D4F0, land: 0x32456E, sun: 0xFFFFFF, sun_x: 0.18, sun_y: 0.22, sharp: true, ridge: [0.66, 0.5, 0.6, 0.42, 0.64, 0.48, 0.6] }
+    Scenery { high: 0x31435C, low: 0xE79A72, land: 0x1B2436, sun: 0xFFD8A0, sun_x: 0.5, sun_y: 0.5, sharp: false, ridge: [0.6, 0.62, 0.66, 0.68, 0.66, 0.6, 0.56] }
+    Scenery { high: 0xDADFE6, low: 0xF3F1EC, land: 0x7C8894, sun: 0xFFFFFF, sun_x: 0.66, sun_y: 0.28, sharp: true, ridge: [0.62, 0.56, 0.46, 0.58, 0.66, 0.52, 0.62] }
+    Scenery { high: 0x4A6FA5, low: 0xF2B8A0, land: 0x3B2F4A, sun: 0xFFE9C4, sun_x: 0.38, sun_y: 0.44, sharp: true, ridge: [0.58, 0.68, 0.52, 0.62, 0.44, 0.64, 0.72] }
+    Scenery { high: 0x9BCFC0, low: 0xF4E9C8, land: 0x5C7F5A, sun: 0xFFF7DA, sun_x: 0.72, sun_y: 0.3, sharp: false, ridge: [0.66, 0.7, 0.62, 0.54, 0.58, 0.66, 0.7] }
+]
+
+priv fn ridge_at(scene: Scenery, x: f32) -> f32 {
+    let place = x * 6.0
+    let i = std.num.min(place.to_u64(), 5)
+    let along = place - i.to_f32()
+    let eased = if scene.sharp { along } else { along * along * (3.0 - 2.0 * along) }
+    scene.ridge[i] + (scene.ridge[i + 1] - scene.ridge[i]) * eased
+}
+
+priv fn channel(colour: u32, i: u64) -> f32 { ((colour >> (16 - 8 * i.to_u32())) & 255).to_f32() }
+
+priv fn paint_scenery(number: u64, w: u64, h: u64) -> image.Image {
+    let scene = SCENERY[number % SCENERY.len()]
+    let shift = ((number / SCENERY.len()) % 7).to_f32() * 0.05
+    let ridges = [ridge_at(scene, x.to_f32() / w.to_f32()) + shift for x in 0..w]
+    let pixels = std.bytes.Bytes.zeroed(w * h * 4)
+    let out = pixels.slice_mut(0, w * h * 4)
+    let radius = 0.06 * w.to_f32()
+    let sun_x = scene.sun_x * w.to_f32()
+    let sun_y = scene.sun_y * h.to_f32()
+    let far: [f32; 3] = [0.0; 3]
+    let land: [f32; 3] = [0.0; 3]
+    for i in 0..3 { land[i] = channel(scene.land, i); far[i] = land[i] * 0.55 + channel(scene.low, i) * 0.45 }
+    for y in 0..h {
+        let down = y.to_f32() / h.to_f32()
+        let sky: [f32; 3] = [0.0; 3]
+        let part = std.f32.min(down * 1.4, 1.0)
+        for i in 0..3 { sky[i] = channel(scene.high, i) + (channel(scene.low, i) - channel(scene.high, i)) * part }
+        let above = y.to_f32() - sun_y
+        for x in 0..w {
+            let at = (y * w + x) * 4
+            let ridge = ridges[x]
+            let across = x.to_f32() - sun_x
+            let ink = if down > ridge { land } else if down > ridge - 0.08 { far } else if across * across + above * above < radius * radius { [channel(scene.sun, 0), channel(scene.sun, 1), channel(scene.sun, 2)] } else { sky }
+            out[at] = ink[0].to_u8()
+            out[at + 1] = ink[1].to_u8()
+            out[at + 2] = ink[2].to_u8()
+            out[at + 3] = 255
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: pixels.into_vec() }
+}
+
+priv fn on_its_side(picture: image.Image) -> image.Image {
+    let w = picture.w.to_u64()
+    let h = picture.h.to_u64()
+    let pixels: Vec<u8> = Vec.with_capacity(w * h * 4)
+    for row in 0..w { for x in 0..h {
+        let from = (x * w + (w - 1 - row)) * 4
+        for i in 0..4 { pixels.push(picture.pixels[from + i]) }
+    } }
+    image.Image { w: picture.h, h: picture.w, pixels }
+}
+
+priv fn with_notes(jpeg: Vec<u8>, turn: u64, small: Vec<u8>) -> Vec<u8> {
+    let notes = std.bytes.Bytes.new()
+    notes.push_bytes(b"Exif\0\0II")
+    notes.push_u16_le(42)
+    notes.push_u32_le(8)
+    notes.push_u16_le(1)
+    push_note(mut notes, 0x0112, 3, turn.to_u32())
+    notes.push_u32_le(if small.is_empty() { 0 } else { 26 })
+    if !small.is_empty() {
+        notes.push_u16_le(2)
+        push_note(mut notes, 0x0201, 4, 56)
+        push_note(mut notes, 0x0202, 4, small.len().to_u32())
+        notes.push_u32_le(0)
+        notes.push_bytes(small)
+    }
+    let out = std.bytes.Bytes.with_capacity(jpeg.len() + notes.len() + 4)
+    out.push_bytes(jpeg[0..2])
+    out.push_byte(255)
+    out.push_byte(225)
+    out.push_u16_be((notes.len() + 2).to_u16())
+    out.push_bytes(notes.view_of())
+    out.push_bytes(jpeg[2..jpeg.len()])
+    out.into_vec()
+}
+
+priv fn push_note(mut notes: std.bytes.Bytes, tag: u16, kind: u16, value: u32) {
+    notes.push_u16_le(tag)
+    notes.push_u16_le(kind)
+    notes.push_u32_le(1)
+    notes.push_u32_le(value)
+}

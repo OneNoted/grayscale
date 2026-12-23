@@ -4,28 +4,9 @@ priv struct Share { name: str, path: str, user: str = "maya" }
 
 priv struct Shelf { device: str, share: str, files: Vec<Item> }
 
-priv struct Item { path: str, size: Option<u64> = .None }
-
 priv struct Drive { shares: Vec<Share> = [], shelves: Vec<Shelf> = [] }
 
 priv const SHARING_MISSING: str = "taildrive sharing not enabled, please add the attribute \"drive:share\" to this node in your ACLs' \"nodeAttrs\" section"
-
-priv fn family_drive() -> Drive {
-    Drive {
-        shares: [Share { name: "recipes", path: "/home/maya/Documents/Recipes" }]
-        shelves: [
-            Shelf { device: "attic-nas", share: "films", files: [Item { path: "ferry crossing.mp4", size: .Some(3_400_000) }] }
-            Shelf { device: "attic-nas", share: "photos", files: [
-                Item { path: "2025 & before" }
-                Item { path: "2025 & before/garden.jpg", size: .Some(48_000) }
-                Item { path: "harbour 100%.jpg", size: .Some(420_000) }
-                Item { path: "läsmig.txt", size: .Some(12) }
-                Item { path: "nothing yet.txt", size: .Some(0) }
-            ] }
-            Shelf { device: "lantern", share: "scans", files: [] }
-        ]
-    }
-}
 
 priv fn answer_shares(mut w: World, method: str, body: [u8]) -> Reply needs { std.sys.Fs } {
     let .Some(index) = w.current else { return refuse(403, SHARING_MISSING) }

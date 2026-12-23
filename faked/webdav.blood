@@ -12,7 +12,7 @@ priv fn open_door(port: std.sync.Atomic<u64>) -> Option<std.os.Fd> needs { std.s
     .Some(fd)
 }
 
-priv struct Entry { name: str, size: Option<u64> = .None }
+priv struct Entry { name: str, size: Option<u64> = .None, days: u64 = 0 }
 
 priv const MISSING: u64 = 404
 
@@ -21,22 +21,32 @@ priv fn answer_folders(w: World, asked: Asked) -> Reply {
     let .Some(index) = w.current else { return refuse(MISSING, "Not Found") }
     let account = w.accounts[index]
     if path.len() > 1 && w.plot.dozing == path[1] && !path[1].is_empty() { return Reply { status: 502 } }
-    if asked.method == "GET" { return folder_file(account, path) }
+    if asked.method == "GET" { return folder_file(account, path, asked.range) }
     if asked.method != "PROPFIND" { return refuse(405, "Method Not Allowed") }
     let .Some(entries) = entries_in(account, path) else { return refuse(MISSING, "Not Found") }
     let above = if path.len() < 2 { "/${std.text.join([percent(part) for part in path], "/")}" } else { in_xml("/${path[0]}/${path[1]}${std.text.join(["/${percent(part)}" for part in path.slice(2, path.len())], "")}") }
     let start = if above == "/" { "" } else { above.clone() }
     let body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><D:multistatus xmlns:D=\"DAV:\">"
-    body.push(response("$start/", .None))
-    for entry in entries { body.push(response("$start/${percent(entry.name)}${if entry.size is .None { "/" } else { "" }}", entry.size)) }
+    body.push(response("$start/", .None, dated(w, 1)))
+    for entry in entries { body.push(response("$start/${percent(entry.name)}${if entry.size is .None { "/" } else { "" }}", entry.size, dated(w, entry.days))) }
     body.push("</D:multistatus>")
     Reply { status: 207, body: std.bytes.of_str(body) }
 }
 
-priv fn response(href: str, size: Option<u64>) -> str {
+priv const DAYS: [str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+priv fn dated(w: World, days: u64) -> str {
+    let at = w.born.ns / 1_000_000_000 - days.to_i64() * 86_400
+    let words = std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 })
+    let month = std.num.parse_u64(words[5..7]) ?? 1
+    "${DAYS[(at / 86_400 % 7).to_u64()]}, ${words[8..10]} ${MONTHS[month - 1]} ${words[0..4]} ${words[11..19]} GMT"
+}
+
+priv fn response(href: str, size: Option<u64>, changed: str) -> str {
     let found = if size is .Some(bytes) { "<D:resourcetype></D:resourcetype><D:getcontentlength>$bytes</D:getcontentlength>" } else { "<D:resourcetype><D:collection xmlns:D=\"DAV:\"/></D:resourcetype>" }
     let missing = if size is .None { "<D:propstat><D:prop><D:getcontentlength></D:getcontentlength></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat>" } else { "" }
-    "<D:response><D:href>$href</D:href><D:propstat><D:prop>$found</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>$missing</D:response>"
+    "<D:response><D:href>$href</D:href><D:propstat><D:prop>$found<D:getlastmodified>$changed</D:getlastmodified></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>$missing</D:response>"
 }
 
 priv fn percent(part: str) -> str {
@@ -68,14 +78,14 @@ priv fn entries_in(account: Account, path: Vec<str>) -> Option<Vec<Entry>> {
         for item in shelf.files {
             if !item.path.starts_with(start) || item.path == inside { continue }
             let name = item.path[start.len()..item.path.len()].clone()
-            if !name.contains("/") { found.push(Entry { name, size: item.size }) }
+            if !name.contains("/") { found.push(Entry { name, size: item.size, days: item.days }) }
         }
         return .Some(move found)
     }
     .None
 }
 
-priv fn folder_file(account: Account, path: Vec<str>) -> Reply {
+priv fn folder_file(account: Account, path: Vec<str>, range: str) -> Reply {
     if path.len() < 4 || path[0] != account.tailnet { return refuse(MISSING, "Not Found") }
     let .Some(drive) = account.drive else { return refuse(MISSING, "Not Found") }
     let inside = std.text.join(path.slice(3, path.len()), "/")
@@ -83,11 +93,18 @@ priv fn folder_file(account: Account, path: Vec<str>) -> Reply {
         if shelf.device != path[1] || shelf.share != path[2] { continue }
         for item in shelf.files {
             if item.path != inside { continue }
-            let .Some(size) = item.size else { return refuse(405, "Method Not Allowed") }
-            let body: Vec<u8> = Vec.with_capacity(size)
-            for i in 0..size { body.push((97 + i % 26).to_u8()) }
-            return Reply { body }
+            if item.size is .None { return refuse(405, "Method Not Allowed") }
+            return Reply { late: item.late, half: item.inside is .Half(_), ..part_of(contents_of(item), range) }
         }
     }
     refuse(MISSING, "Not Found")
+}
+
+priv fn part_of(move body: Vec<u8>, range: str) -> Reply {
+    let ends = range.replace("bytes=", "").split("-")
+    if ends.len() != 2 || body.is_empty() { return Reply { body } }
+    let from = std.num.parse_u64(ends[0]) ?? 0
+    let to = std.num.min((std.num.parse_u64(ends[1]) ?? body.len()) + 1, body.len())
+    if from >= to { return refuse(416, "invalid range") }
+    Reply { status: 206, span: "bytes $from-${to - 1}/${body.len()}", body: body[from..to].to_vec() }
 }

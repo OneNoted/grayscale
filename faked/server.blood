@@ -17,7 +17,10 @@ priv linear struct Client {
     outbox: std.bytes.Bytes
     stage: Stage = .Asking
     gone: bool = false
+    late: Option<Late> = .None
 }
+
+priv struct Late { due: u64, reply: Reply }
 
 pub fn run(socket: str, scene: Scene, tick_ms: u64, ready: std.sync.WaitFlag, stop: std.sync.WaitFlag)
     needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
@@ -83,6 +86,7 @@ priv fn serve(move listener: std.os.Fd, door: Option<std.os.Fd>, move world: Wor
             watch_last(clients, mut poller)?
         }
         for i in 0..clients.len_linear() { listen_to(mut clients[i], mut world) }
+        for i in 0..clients.len_linear() { say_late(mut clients[i], world.tick) }
         for i in 0..clients.len_linear() { tell(mut clients[i], world.announcements) }
         world.announcements.clear()
         let i: u64 = 0
@@ -162,7 +166,10 @@ priv fn hear(mut c: Client, mut world: World) needs { std.sys.Fs } {
                 return
             }
             if c.asks_folders {
-                if backend_of(world) is .Running { say(mut c, answer_folders(world, asked)) } else { c.gone = true }
+                if !(backend_of(world) is .Running) { c.gone = true; return }
+                let reply = answer_folders(world, asked)
+                if reply.late > 0 { c.late = .Some(Late { due: world.tick + reply.late, reply }); c.stage = .Ignored; return }
+                if reply.half { say_half(mut c, reply); c.stage = .Leaving } else { say(mut c, reply) }
                 return
             }
             if asked.host != "" && asked.host != "local-tailscaled.sock" { say(mut c, refuse(403, "invalid localapi request")); return }
@@ -193,6 +200,11 @@ priv fn take_upload(mut c: Client, mut world: World) {
         finish_sending(mut world, transfer)
         say(mut c, json_reply("{}\n"))
     }
+}
+
+priv fn say_late(mut c: Client, tick: u64) {
+    if !(c.late is .Some(late) && tick >= late.due) { return }
+    if std.mem.replace(mut c.late, .None) is .Some(late) { say(mut c, late.reply) }
 }
 
 priv fn say(mut c: Client, reply: Reply) {

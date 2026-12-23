@@ -1,0 +1,130 @@
+namespace faked
+
+priv enum Inside {
+    Letters
+    Words { text: str }
+    Picture { scene: u64, w: u64, h: u64, small: bool, turn: u64 }
+    Drawing { scene: u64 }
+    Nonsense
+    Endless
+    Half { scene: u64 }
+}
+
+priv struct Item { path: str, size: Option<u64> = .None, inside: Inside = .Letters, days: u64 = 40, late: u64 = 0 }
+
+priv const BACKUP: str = """
+    #!/bin/sh
+    set -eu
+
+    target="/srv/backups/$$(date +%F)"
+    mkdir -p "$$target"
+
+    for folder in photos recipes scans; do
+      rsync -a --delete "/srv/$$folder/" "$$target/$$folder/"
+    done
+
+    find /srv/backups -maxdepth 1 -mtime +30 -exec rm -r {} +
+    echo "Saved to $$target"
+    """
+
+priv const STAYED: str = """
+    # Where we stayed
+
+    - The boat house, two nights. The owner lent us a rowing boat.
+    - Pine cabin above the bay. Bring firewood, there is none nearby.
+    - Station hotel, one night, only because the last ferry was full.
+
+    Next summer: book the boat house in March, before everyone else does.
+    """
+
+priv const THINGS: [str; 8] = ["ferry", "pier", "lighthouse", "regatta", "gulls", "breakwater", "dunes", "boat house"]
+priv const TIMES: [str; 6] = ["at noon", "at dusk", "after rain", "from the deck", "in fog", "at dawn"]
+
+priv fn picture(path: str, scene: u64, small: bool) -> Item {
+    Item { path: path.clone(), size: .Some(1_400_000 + scene * 7_919 % 41 * 71_000), inside: .Picture { scene, w: 1800, h: 1200, small, turn: 1 }, days: 170 + scene / 9 }
+}
+
+priv fn summer() -> Vec<Item> {
+    let items = [Item { path: "Summer at the harbour" }, Item { path: "Summer at the harbour/Originals" }].to_vec()
+    for i in 0..48 { items.push(picture("Summer at the harbour/${THINGS[i % 8]} ${TIMES[i / 8]}.jpg", i, i % 5 != 4)) }
+    items.push(Item { path: "Summer at the harbour/where we stayed.md", size: .Some(STAYED.len()), inside: .Words(STAYED), days: 160 })
+    items.push(Item { path: "Summer at the harbour/crossing.mp4", size: .Some(184_000_000), days: 171 })
+    items.push(picture("Summer at the harbour/Originals/ferry at noon.jpg", 0, false))
+    move items
+}
+
+priv fn odd_ones() -> Vec<Item> {
+    [
+        Item { path: "Odd ones" }
+        Item { inside: .Picture { scene: 3, w: 1500, h: 1000, small: true, turn: 6 }, ..picture("Odd ones/on its side.jpg", 3, true) }
+        Item { size: .Some(31_000_000), ..picture("Odd ones/thirty-one megabytes.jpg", 7, true) }
+        Item { late: 40, ..picture("Odd ones/slow to come.jpg", 6, false) }
+        Item { size: .Some(2_000_000), inside: .Half(9), ..picture("Odd ones/cut short.jpg", 9, false) }
+        Item { path: "Odd ones/broken.jpg", size: .Some(90_000), inside: .Nonsense }
+        Item { path: "Odd ones/as big as a city.jpg", size: .Some(300_000), inside: .Endless }
+        Item { path: "Odd ones/see-through.png", size: .Some(400_000), inside: .Drawing(2) }
+        Item { path: "Odd ones/a very long name that somebody wrote in one go without ever thinking about lists.txt", size: .Some(12) }
+        Item { path: "Odd ones/really a film.txt", size: .Some(40_000), inside: .Nonsense }
+    ].to_vec()
+}
+
+priv fn archive() -> Vec<Item> { [picture("harbour ${digits(i + 1, 3)}.jpg", i, i % 4 != 3) for i in 0..240] }
+
+priv fn family_drive() -> Drive {
+    let photos = [
+        Item { path: "2025 & before" }
+        Item { path: "2025 & before/garden.jpg", size: .Some(48_000), inside: .Picture { scene: 3, w: 900, h: 600, small: false, turn: 1 } }
+        Item { path: "harbour 100%.jpg", size: .Some(420_000), inside: .Picture { scene: 8, w: 1800, h: 1200, small: true, turn: 1 } }
+        Item { path: "läsmig.txt", size: .Some(12) }
+        Item { path: "nothing yet.txt", size: .Some(0) }
+    ].to_vec()
+    for item in summer() { photos.push(item.clone()) }
+    for item in odd_ones() { photos.push(item.clone()) }
+    Drive {
+        shares: [Share { name: "recipes", path: "/home/maya/Documents/Recipes" }]
+        shelves: [
+            Shelf { device: "attic-nas", share: "archive", files: archive() }
+            Shelf { device: "attic-nas", share: "films", files: [Item { path: "ferry crossing.mp4", size: .Some(3_400_000) }] }
+            Shelf { device: "attic-nas", share: "photos", files: photos }
+            Shelf { device: "attic-nas", share: "scripts", files: [Item { path: "backup.sh", size: .Some(BACKUP.len()), inside: .Words(BACKUP), days: 12 }] }
+            Shelf { device: "lantern", share: "scans", files: [] }
+        ]
+    }
+}
+
+priv fn contents_of(item: Item) -> Vec<u8> {
+    let size = item.size ?? 0
+    let body: Vec<u8> = match item.inside {
+        .Letters => [(97 + i % 26).to_u8() for i in 0..size]
+        .Words(text) => std.bytes.of_str(text)
+        .Picture { scene, w, h, small, turn } => with_notes(painted(scene, w, h, turn, 86), turn, if small { painted(scene, 160, 160 * h / w, turn, 80) } else { [] })
+        .Drawing(scene) => see_through(scene)
+        .Nonsense => [(i * i % 251).to_u8() for i in 0..size]
+        .Endless => stretched(painted(4, 320, 240, 1, 80))
+        .Half(scene) => painted(scene, 1800, 1200, 1, 86)
+    }
+    if body.len() >= size { return move body }
+    let padded = std.bytes.Bytes.from_vec(move body)
+    padded.resize(size, 0)
+    padded.into_vec()
+}
+
+priv fn painted(scene: u64, w: u64, h: u64, turn: u64, quality: u32) -> Vec<u8> {
+    let picture = if turn == 6 { on_its_side(paint_scenery(scene, w, h)) } else { paint_scenery(scene, w, h) }
+    image.jpeg_encode_420(picture, quality) ?? []
+}
+
+priv fn see_through(scene: u64) -> Vec<u8> {
+    let drawn = paint_scenery(scene, 900, 600)
+    for at in 0..drawn.pixels.len() / 4 { if at % 900 < 300 { drawn.pixels[at * 4 + 3] = 0 } }
+    image.png_encode(drawn) ?? []
+}
+
+priv fn stretched(move jpeg: Vec<u8>) -> Vec<u8> {
+    for at in 0..jpeg.len() - 9 {
+        if jpeg[at] != 255 || jpeg[at + 1] != 192 { continue }
+        for i in 5..9 { jpeg[at + i] = 250 }
+        break
+    }
+    move jpeg
+}
