@@ -125,6 +125,12 @@ pub fn place_words(peer: tailscale.Peer) -> str {
 
 pub fn World.spot_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { city_of(peer) } else { peer.name.clone() } }
 
+pub fn World.asleep(w: World, choice: tailscale.ExitChoice) -> str {
+    let .Device(id) = choice else { return "" }
+    let .Some(node) = w.node(id) else { return "" }
+    if node.online { "" } else { w.spot_of(node) }
+}
+
 pub fn World.long_name_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { place_words(peer) } else { peer.name.clone() } }
 
 pub fn World.via(w: World) -> str {

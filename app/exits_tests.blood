@@ -516,7 +516,7 @@ test "every row has a place of its own, at any width" {
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })
     told(mut s, .Exits(.Toggle("true/SE")))
     for width in [420.0f32, 608.0, 804.0, 1104.0, 1600.0] {
-        let laid = grayscale.exits.plan(s.exits.rows, width, 300.0)
+        let laid = grayscale.exits.plan(s.exits.rows, width, 300.0, width)
         assert laid.slots.len() == s.exits.rows.len()
         for a in laid.slots {
             assert a.x >= 0.0 && a.x + a.w <= width + grayscale.EDGE * 2.0 + 0.5 && a.y >= 300.0 && a.y + a.h <= laid.height
@@ -554,4 +554,104 @@ test "a city is picked by the nearest dot, also where cities crowd, and at the e
         assert s.exits.town_under(c, at.x, at.y) == s.exits.towns[i].key()
     }
     assert s.exits.town_under(c, 5.0, c.h - 5.0).is_empty()
+}
+
+test "turning off is offered and works while a switch is still on its way, and after it has failed" {
+    for from in [tailscale.ExitChoice.Direct, .Device("fi-hel-wg-001")] {
+        let s = vpn()
+        prefer(mut s, tailscale.Prefs { exit: from.clone() })
+        s.jobs.clear()
+        choose(mut s, .Country("SE"))
+        let to = tailscale.ExitChoice.Device("se-got-wg-002")
+        assert commands(mut s).contains("Go straight to the internet")
+        told(mut s, .Ask(.Dismiss))
+        assert s.ways_out()[0].words == "Straight to the internet" && !s.ways_out()[0].chosen
+        told(mut s, .Exits(.Step(1)))
+        assert s.exits.rows[s.exits.at ?? 99] is .Straight
+        s.jobs.clear()
+        told(mut s, .Exits(.PressCurrent))
+        assert asked(s) == [grayscale.Job.UseExit { choice: .Direct, before: to.clone() }]
+        finished(mut s, .UseExit { choice: to.clone(), before: from.clone() }, .Changed(tailscale.Prefs { exit: to.clone() }))
+        assert s.toast is .None
+        assert s.world.takes(.Straight)
+        finished(mut s, .UseExit { choice: .Direct, before: to.clone() }, .Failed("Tailscale isn’t answering."))
+        assert lines(s).contains("straight") && commands(mut s).contains("Go straight to the internet")
+    }
+}
+
+test "Enter shows a choice that was scrolled away instead of going there unseen" {
+    let s = travelled(600)
+    s.world.window.h = 480.0
+    s.exits.arrange(s.world)
+    told(mut s, .Exits(.Step(1)))
+    told(mut s, .Exits(.Step(1)))
+    assert s.exits.rows[s.exits.at ?? 99] is .Device { .. }
+    told(mut s, .Exits(.Toggle("false/GE")))
+    s.jobs.clear()
+    told(mut s, .Exits(.Scroll(400.0)))
+    let away = s.exits.list.offset()
+    assert away > 0
+    told(mut s, .Exits(.PressCurrent))
+    assert asked(s).is_empty() && s.exits.list.offset() < away
+    told(mut s, .Exits(.PressCurrent))
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
+}
+
+test "the choice is still in sight after the countries change order" {
+    let s = on_map(vpn())
+    s.world.known.servers = []
+    for i in 0..60u64 {
+        let place = tailscale.Location { country: "Land ${i + 10}", country_code: "L${i + 10}", city: "Town ${i + 10}", city_code: "T${i + 10}", latitude: 55.0 - i.to_f64(), longitude: 20.0 }
+        s.world.known.servers.push(tailscale.Peer { offers_exit: true, location: .Some(place), ..device("land-${i + 10}", "land-${i + 10}", true) })
+    }
+    s.world.window.h = 480.0
+    s.exits.arrange(s.world)
+    told(mut s, .Exits(.Sort(.Near)))
+    told(mut s, .Exits(.Step(-1)))
+    assert s.exits.rows[s.exits.at ?? 0] is .Place(place) && place.title == "Land 69"
+    s.world.relays[0].latitude = -20.0
+    told(mut s, .Exits(.Sort(.Near)))
+    assert s.exits.rows[s.exits.at ?? 0] is .Place(place) && place.title == "Land 69"
+    let .Some(slot) = s.exits.plan_at_rest(s.world).slot(s.exits.at ?? 0) else { assert false; return }
+    let offset = ui.engine.points(s.exits.list.offset())
+    assert slot.y >= offset && slot.y + slot.h <= offset + grayscale.exits.list_height(s.world)
+}
+
+test "nobody is sent through an exit node that is offline, from the page or the quick switch" {
+    let s = vpn()
+    for server in mut s.world.known.servers { if server.id != "se-got-wg-001" { server.online = false } }
+    for (query, goes) in [("us-lax-wg", false), ("se-got-wg-002", false), ("se-got-wg-001", true)] {
+        told(mut s, .Exits(.Search(query.clone())))
+        s.jobs.clear()
+        told(mut s, .Exits(.PressCurrent))
+        assert asked(s).any({ job => job is .UseExit { .. } }) == goes
+        s.world.running.clear()
+    }
+    s.jobs.clear()
+    s.habits = [grayscale.Habit { account: s.world.account(), way: .Country("FI") }]
+    let items = s.ways_out()
+    let at = items.find_index({ item => item.words == "Finland" }) ?? 99
+    assert at < 99 && items[at].note == "Offline"
+    told(mut s, .Ask(.Leave(.Country("FI"))))
+    assert !asked(s).any { job => job is .UseExit { .. } }
+    assert s.toast is .Some(toast) && toast.words == "Helsinki is offline, so nothing changed."
+}
+
+test "measuring ends when the exit nodes are left or the window closes, and starts over when they are back" {
+    for closes in [false, true] {
+        let s = travelled(40)
+        told(mut s, .Ask(.Go(.Exits)))
+        told(mut s, .Exits(.Measure))
+        let first = [job.clone() for job in asked(s) if job is .Exits(.Measure { .. })]
+        assert first.len() == 1 && s.exits.waiting.len() > 30
+        if closes { told(mut s, .Seen(false)) } else { told(mut s, .Ask(.Go(.Files))) }
+        s.jobs.clear()
+        let .Exits(.Measure { device, .. }) = first[0] else { assert false; return }
+        finished(mut s, first[0].clone(), .Exits(.Measured { device: device.clone(), delay: .Took(9.0) }))
+        assert !asked(s).any { job => job is .Exits(.Measure { .. }) }
+        assert s.exits.waiting.is_empty() && !grayscale.exits.is_measuring(s.exits, s.world)
+        if closes { told(mut s, .Seen(true)) } else { told(mut s, .Ask(.Go(.Exits))) }
+        told(mut s, .Exits(.Measure))
+        assert asked(s).any { job => job is .Exits(.Measure { .. }) }
+    }
 }

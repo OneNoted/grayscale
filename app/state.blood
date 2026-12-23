@@ -416,10 +416,13 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             let before = s.world.picked()
             s.toast = .None
             s.start_job(.UseExit { choice: move choice, before })
+            s.exits.arrange(s.world)
         }
         .Leave(way) => {
             let settled = s.world.takes(way) && (way is .Straight | .Automatic || (s.world.picked_node() is .Some(node) && node.online))
             if !settled && s.world.choice_for(way) is .Some(choice) {
+                let asleep = s.world.asleep(choice)
+                if !asleep.is_empty() { s.say("$asleep is offline, so nothing changed.", .Accent, .None, mut cmds); return }
                 s.meant = .Some(move way)
                 s.grant(.UseExit(choice.clone()), mut cmds)
             }
@@ -471,7 +474,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         }
         .Change(edit) => if s.world.prefs() is .Some(prefs) && !s.world.is_changing(edit) { s.start_job(.Change { undo: undoing(prefs, edit), edit: move edit }) }
         .Confirm(question) => { s.overlay = .Confirm(move question); focus_when_shown(cancel_id(), mut cmds) }
-        .Exits(job) => s.start_job(.Exits(move job))
+        .Exits(job) => if job is .Measure { .. } && !(s.shows(.Exits) && s.world.journey() is .Connected) { s.exits.rest() } else { s.start_job(.Exits(move job)) }
         .Settings(job) => { settings.begin(mut s.settings, job); s.start_job(.Settings(move job)) }
         .Accounts(job) => { accounts.begin(mut s.world, job); s.start_job(.Accounts(move job)) }
         .Move(motion) => { s.motion = motion; s.wear(); s.start_job(.Settings(.Remember(motion))) }
@@ -583,7 +586,7 @@ priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
-    if job is .UseExit { choice, before } {
+    if job is .UseExit { choice, before } && !s.world.running.any({ ticket => ticket.job is .UseExit { .. } }) {
         let words = match choice {
             .Direct => "Stopped using an exit node."
             .Automatic => "Tailscale now chooses your exit node."

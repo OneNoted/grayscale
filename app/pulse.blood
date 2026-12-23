@@ -84,6 +84,15 @@ fn World.see_through(mut w: World, mut peers: Vec<tailscale.Peer>) {
     }
 }
 
+fn World.drop_gone(mut w: World) {
+    if !(w.known.backend is .Running) { return }
+    let here: Set<str> = Set.new()
+    for peer in w.known.peers { let _ = here.insert(peer.id.clone()) }
+    w.delays.retain { id, _ => here.contains(id) }
+    w.pulses.retain { id, _ => here.contains(id) }
+    w.asked.retain { id, _ => here.contains(id) }
+}
+
 fn World.hear(mut w: World, device: str, delay: Delay, certain: bool = true) {
     if delay is .Took(ms) {
         if ms <= 0.0 { return }

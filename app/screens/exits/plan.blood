@@ -43,10 +43,10 @@ priv fn Plan.put(mut p: Plan, rows: [Row], i: u64, x: f32, y: f32, w: f32, wide:
     y + h + gap.height
 }
 
-pub fn plan(rows: [Row], width: f32, top: f32, gap: Gap = Gap {}) -> Plan {
+pub fn plan(rows: [Row], width: f32, top: f32, steady: f32, gap: Gap = Gap {}) -> Plan {
     let p = Plan {}
     let starts = [i for i in 0..rows.len() if rows[i] is .Heading { .. } | .Nothing]
-    let count = grayscale.columns(width, COLUMN, BETWEEN, 3)
+    let count = grayscale.columns(steady, COLUMN, BETWEEN, 3)
     let column = grayscale.column_width(width, count, BETWEEN)
     let tops = Vec.filled(count, top)
     for s in 0..starts.len() {
@@ -73,15 +73,14 @@ pub fn plan(rows: [Row], width: f32, top: f32, gap: Gap = Gap {}) -> Plan {
         if rows[starts[s]] is .Heading { wide, .. } && !wide { continue }
         if y > top { y += APART }
         y = p.put(rows, starts[s], 0.0, y, width + grayscale.EDGE * 2.0, true, gap) + 4.0
-        y = p.spread(rows, starts[s] + 1, end, width, y, gap)
+        y = p.spread(rows, starts[s] + 1, end, width, grayscale.columns(steady, COUNTRY, BESIDE, 5), y, gap)
     }
     p.height = y + 32.0
     move p
 }
 
-priv fn Plan.spread(mut p: Plan, rows: [Row], from: u64, end: u64, width: f32, top: f32, gap: Gap) -> f32 {
+priv fn Plan.spread(mut p: Plan, rows: [Row], from: u64, end: u64, width: f32, count: u64, top: f32, gap: Gap) -> f32 {
     let many = [1u64 for i in from..end if !rows[i].is_inner() && !(rows[i] is .More(_))].len()
-    let count = grayscale.columns(width, COUNTRY, BESIDE, 5)
     let column = grayscale.column_width(width, count, BESIDE)
     let each = std.num.max((many + count - 1) / count, std.num.min(many, SHORT))
     let tops = Vec.filled(count, top)

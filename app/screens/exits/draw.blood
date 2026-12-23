@@ -1,6 +1,7 @@
 namespace grayscale.exits
 
 priv const FIND: f32 = 300.0
+priv const ENDS: str = "Turning off…"
 
 pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Step(1))
@@ -20,7 +21,7 @@ pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View
     let map = std.f32.max(w.eased(mut v, "map", goal), 0.0)
     let folding = s.gap(v.spring("fold", s.folds, grayscale.GROW))
     let (gap, grown): (Gap, f32) = match folding { .Some(both) => both, .None => (Gap {}, 1.0) }
-    let laid = plan(s.rows, room.width, map, gap)
+    let laid = plan(s.rows, room.width, map, w.steady_width(), gap)
     let now = ui.engine.points(s.list.offset())
     let wanted = if s.fold is .Some(fold) && folding is .Some(_) && !fold.open { now + (fold.from - now) * ui.clamp01(1.0 - grown) } else { now }
     let offset = std.f32.clamp(wanted, 0.0, std.f32.max(laid.height - height, 0.0))
@@ -71,9 +72,11 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
     let acts: Vec<(Row, str)> = []
     for row in s.rows {
         if row is .Trouble && w.trouble() is .Some(trouble) { acts.push((row.clone(), trouble.verb.clone())) }
-        if row is .Straight && !(w.exit_choice() is .Direct) { acts.push((row.clone(), "Turn off")) }
+        if row is .Straight { acts.push((row.clone(), "Turn off")) }
     }
+    let ends = w.picked() is .Direct && !(w.exit_choice() is .Direct)
     let wanted: f32 = 0.0
+    if ends { wanted = v.measure_text(ENDS, grayscale.Type.Label.font()) + grayscale.REACH * 2.0 + 9.0 }
     for (_, words) in acts { wanted += v.measure_text(words, grayscale.Type.Label.font()) + grayscale.REACH * 2.0 + 9.0 }
     let taken = std.f32.max(w.eased(mut v, "acts", wanted), 0.0)
     let title = v.measure_text(head.title, grayscale.Type.Heading.font()) + 2.0
@@ -92,7 +95,8 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
             if taken < 1.0 { return }
             let style = v.style(ui.Style { clip_children: taken < wanted, opacity: if wanted > 0.0 { ui.clamp01(taken / wanted) } else { 0.0 } })
             v.row("acts", ui.Box { w: .Fixed(taken + grayscale.REACH), h: .Fixed(28.0), justify: .End, style }) { mut v =>
-                v.row("whole", ui.Box { w: .Fixed(wanted + grayscale.REACH), h: .Fixed(28.0), gap: 9.0, justify: .End }) { mut v =>
+                v.row("whole", ui.Box { w: .Fixed(wanted + grayscale.REACH), h: .Fixed(28.0), gap: 9.0, align: .Center, justify: .End }) { mut v =>
+                    if ends { v.row("ends", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.word(mut v, "words", ENDS, .Label, .Muted) } }
                     for (row, words) in acts {
                         let here = s.at is .Some(at) && at < s.rows.len() && s.rows[at] == row
                         let ring = v.style(ui.Style { bg: .Some(if here { t.c.hover } else { ui.Color.clear() }), radius: 6.0, corners: .Squircle })

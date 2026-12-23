@@ -94,8 +94,9 @@ pub fn State.ways_out(s: State) -> Vec<Item> {
     }
     let recent = w.recent(s.habits)
     for way in recent {
-        let delay = if way is .Device(id) && w.delays.get_view(id) is .Some(delay) && delay is .Took(ms) { delay_words(ms) } else { "" }
-        items.push(Item { words: w.way_title(way), note: delay, ask: .Leave(way.clone()) })
+        let asleep = match w.choice_for(way) { .Some(choice) => w.asleep(choice), .None => "" }
+        let note = if !asleep.is_empty() { "Offline" } else if way is .Device(id) && w.delays.get_view(id) is .Some(delay) && delay is .Took(ms) { delay_words(ms) } else { "" }
+        items.push(Item { words: w.way_title(way), note, ask: .Leave(way.clone()) })
     }
     if !w.takes(.Automatic) && !recent.contains(.Automatic) && exits.chooses_by_itself(w.known.version) && w.suggestion() is .Some(best) {
         items.push(Item { words: w.way_title(.Automatic), note: w.spot_of(best), ask: .Leave(.Automatic) })
@@ -155,7 +156,7 @@ priv fn draw_connection(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn World.way_ink(w: World) -> Ink { if w.picked() is .Direct { .Muted } else if w.trouble() is .Some(_) { .Warning } else { .Accent } }
+pub fn World.way_ink(w: World) -> Ink { if w.picked() is .Direct { .Muted } else if w.trouble() is .Some(_) { .Warning } else { .Accent } }
 
 priv fn draw_way(s: State, t: Theme, switches: bool, mut v: ui.View<Msg>) {
     let w = s.world

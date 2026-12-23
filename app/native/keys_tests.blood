@@ -799,3 +799,56 @@ test "the wheel scrolls exit nodes over the map, the switches and the order as w
         assert s.exits.list.offset() > before
     }
 }
+
+fn turn_off() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("acts").child("whole").child("straight").child("act") }
+
+test "Turn off is on screen from the moment an exit node is chosen, and so is what Down picks" {
+    let s = on_map(vpn())
+    prefer(mut s, tailscale.Prefs {})
+    s.world.window = grayscale.Viewport { w: 1100.0, h: 720.0 }
+    let w = opened(mut s)
+    assert w.rect_of(turn_off()) is .None
+    told(mut s, .Exits(.Use(.Country("SE"))))
+    w.invalidate()
+    for _ in 0..3 { wait(mut w, mut s) }
+    let r = w.rect_of(turn_off()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert r.w > 40.0 && r.x + r.w <= 1100.0
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert s.exits.rows[s.exits.at ?? 99] is .Straight
+    s.jobs.clear()
+    click(mut w, mut s, r.x + r.w * 0.5, r.y + r.h * 0.5)
+    assert asked(s).any { job => job is .UseExit { choice, .. } && choice is .Direct }
+}
+
+test "Overview can stop an exit node that is still being turned on" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs {})
+    s.screen = .Overview
+    let menu = grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("header").child("title").child("exit")
+    let w = opened(mut s)
+    focused(mut w, mut s, menu.child("button"))
+    told(mut s, .Ask(.Leave(.Country("SE"))))
+    s.jobs.clear()
+    w.invalidate()
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == menu
+    for _ in 0..3 { wait(mut w, mut s) }
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert asked(s).any { job => job is .UseExit { choice, .. } && choice is .Direct }
+}
+
+test "nothing on the exit node page changes column when the sidebar folds" {
+    for width in [960.0f32, 1100.0, 1200.0, 1290.0, 1400.0, 1700.0] {
+        let sides: Vec<Vec<u64>> = []
+        for folded in [false, true] {
+            let s = on_map(vpn())
+            prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+            s.world.window = grayscale.Viewport { w: width, h: 1300.0, folded }
+            s.exits.arrange(s.world)
+            let laid = s.exits.plan_at_rest(s.world)
+            sides.push([((slot.x + 10.0) / slot.w).to_u64() for slot in laid.slots])
+        }
+        assert sides[0] == sides[1]
+    }
+}
