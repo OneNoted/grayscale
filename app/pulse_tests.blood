@@ -21,7 +21,7 @@ fn on_screen(screen: grayscale.Screen, move peers: Vec<tailscale.Peer>) -> grays
 
 fn questions(s: grayscale.State) -> Vec<str> { [match job { .TakePulse { of, .. } => std.text.join([target.device.clone() for target in of], " "), _ => "" } for job in asked(s) if job is .TakePulse { .. }] }
 
-fn beat(mut s: grayscale.State) { let beat = s.pulse.beat; told(mut s, .Beat(beat)) }
+fn beat(mut s: grayscale.State) { let number = s.pulse.beat; told(mut s, .Arrived(.Beat(number))) }
 
 fn came_back(mut s: grayscale.State, delay: grayscale.Delay) {
     let jobs = [job.clone() for job in asked(s) if job is .TakePulse { .. }]
@@ -119,7 +119,7 @@ test "nobody is asked when no page shows it, the window is closed or Tailscale i
     let late = s.pulse.beat
     told(mut s, .Seen(false))
     came_back(mut s, .Took(8.0))
-    told(mut s, .Beat(late))
+    told(mut s, .Arrived(.Beat(late)))
     at_second(mut s, 400, tailnet_of(mixed()))
     assert questions(s).is_empty()
     told(mut s, .Seen(true))

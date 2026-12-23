@@ -11,6 +11,7 @@ pub enum Event {
     Called { screen: str }
     Replaced { waits: bool, shows: bool }
     Peeked { id: u64, sight: folders.Sight }
+    Beat { number: u64 }
 }
 
 priv shareable extern service Wake {

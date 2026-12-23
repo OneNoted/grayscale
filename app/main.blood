@@ -16,6 +16,7 @@ fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 priv fn hand_over(mut state: State, lines: Lines, mut halts: Halts, options: Options) {
     for ticket in std.mem.replace(mut state.jobs, []) { lines.send(ticket.clone()) }
     for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
+    if std.mem.replace(mut state.pulse.order, .None) is .Some(order) { let _ = lines.beats.try_send(order) }
     lines.keep_pace(state.pace(options.every_ms))
     lines.keep_carrying(state.is_needed())
 }
@@ -43,6 +44,7 @@ priv fn show(mut state: State, lines: Lines, mut halts: Halts, mut looks: Halts,
         while lines.inbox.try_recv() is .Ok(event) {
             match move event {
                 .Peeked { id, sight } => { let news = hang(id, move sight, mut runner); let _ = runner.send(mut state, ui.app.MAIN, .Peeked(move news), update) }
+                .Beat(number) => state.hear_beat(number)
                 other => { let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move other), update) }
             }
         }

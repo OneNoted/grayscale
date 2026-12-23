@@ -12,7 +12,10 @@ struct Asked { at: i64, moved: i64, bytes: u64, missed: u64 = 0 }
 @derive(Eq)
 struct Rhythm { on: bool = false, sweeps: bool = false, who: str = "" }
 
-struct Pulse { rhythm: Rhythm = Rhythm {}, beat: u64 = 0, waiting: u64 = 0, passed: u64 = 0 }
+@derive(Copy)
+struct Beat { number: u64, ms: u64 }
+
+struct Pulse { rhythm: Rhythm = Rhythm {}, beat: u64 = 0, waiting: u64 = 0, passed: u64 = 0, order: Option<Beat> = .None }
 
 pub const KEPT_PULSES: u64 = 60
 
@@ -90,32 +93,32 @@ priv fn State.rhythm(s: State) -> Rhythm {
     Rhythm { on: true, sweeps: !(s.screen is .Overview), who }
 }
 
-fn State.keep_time(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.keep_time(mut s: State) {
     let wanted = s.rhythm()
     if wanted == s.pulse.rhythm { return }
     let before = std.mem.replace(mut s.pulse.rhythm, wanted.clone())
     if !wanted.on { s.pulse.beat += 1; return }
     if !before.on {
         s.pulse.passed = ROUND_MS
-        s.measure(mut cmds)
-    } else if before.who != wanted.who { s.wait(if wanted.who.is_empty() { ROUND_MS } else { SOON_MS }, mut cmds) }
+        s.measure()
+    } else if before.who != wanted.who { s.wait(if wanted.who.is_empty() { ROUND_MS } else { SOON_MS }) }
     s.sweep()
 }
 
-fn State.hear_beat(mut s: State, beat: u64, mut cmds: ui.Cmds<Msg>) {
+fn State.hear_beat(mut s: State, beat: u64) {
     if beat != s.pulse.beat || !s.pulse.rhythm.on { return }
     s.pulse.passed += s.pulse.waiting
-    s.measure(mut cmds)
+    s.measure()
     s.sweep()
 }
 
-priv fn State.wait(mut s: State, ms: u64, mut cmds: ui.Cmds<Msg>) {
+priv fn State.wait(mut s: State, ms: u64) {
     s.pulse.beat += 1
     s.pulse.waiting = ms
-    cmds.after(std.time.millis(ms.to_i64()), .Beat(s.pulse.beat))
+    s.pulse.order = .Some(Beat { number: s.pulse.beat, ms })
 }
 
-priv fn State.measure(mut s: State, mut cmds: ui.Cmds<Msg>) {
+priv fn State.measure(mut s: State) {
     let who = s.pulse.rhythm.who.clone()
     if s.world.device(who) is .Some(peer) { s.start_job(.TakePulse { of: [target_of(peer)], sweep: false }) }
     if s.pulse.passed >= ROUND_MS {
@@ -131,7 +134,7 @@ priv fn State.measure(mut s: State, mut cmds: ui.Cmds<Msg>) {
             at += A_GROUP
         }
     }
-    s.wait(if who.is_empty() { ROUND_MS } else { BEAT_MS }, mut cmds)
+    s.wait(if who.is_empty() { ROUND_MS } else { BEAT_MS })
 }
 
 fn State.sweep(mut s: State) {
@@ -150,6 +153,27 @@ priv fn World.is_overdue(w: World, peer: tailscale.Peer) -> bool {
     if talking(peer) || is_handheld(peer) || !w.can_measure(peer) { return false }
     let .Some(asked) = w.asked.lookup(peer.id) else { return true }
     w.now.ns < asked.at || w.now.ns - asked.at >= REST_NS
+}
+
+fn keep_beat(mailbox: Mailbox, orders: std.sync.Channel<Beat>, stop: std.sync.WaitFlag) needs { std.sys.Clock, Wake } {
+    let next: Option<(u64, u64)> = .None
+    while !stop.is_set() {
+        let now = std.sys.Clock.now()
+        if next is .Some((number, due)) && now >= due {
+            next = .None
+            mailbox.post(.Beat(number))
+            continue
+        }
+        let heard: Option<Beat> = match next {
+            .Some((_, due)) => match orders.recv_timeout(due - now) {
+                .Ok(order) => .Some(order)
+                .Err(.Closed) => return
+                .Err(_) => .None
+            }
+            .None => .Some(orders.recv() catch { std.sync.ChannelClosed { .. } => { return } })
+        }
+        if heard is .Some(order) { next = .Some((order.number, std.sys.Clock.now() + order.ms * 1_000_000)) }
+    }
 }
 
 priv fn target_of(peer: tailscale.Peer) -> Target { Target { device: peer.id.clone(), address: peer.ips[0].clone() } }
