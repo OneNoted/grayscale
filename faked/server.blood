@@ -118,7 +118,7 @@ priv fn hear(mut c: Client, mut world: World) {
     match c.stage {
         .Asking => {
             let .Some(asked) = read_head(c.inbox.view_of()) else { return }
-            if asked.path.starts_with("/localapi/v0/file-put/") && asked.method == "PUT" {
+            if asked.path.starts_with("/localapi/v0/file-put/") && asked.method == "PUT" && !world.stalled {
                 c.inbox.consume(asked.start)
                 match begin_sending(mut world, asked.path, asked.length) {
                     .Ok(transfer) => c.stage = .Uploading { transfer, remaining: asked.length }
@@ -128,6 +128,11 @@ priv fn hear(mut c: Client, mut world: World) {
                 return
             }
             if c.inbox.len() < asked.start + asked.length { return }
+            if world.stalled {
+                if asked.path.starts_with("/localapi/v0/files/") { say_half(mut c, answer(mut world, asked, [])) }
+                c.stage = .Ignored
+                return
+            }
             if asked.host != "" && asked.host != "local-tailscaled.sock" { say(mut c, refuse(403, "invalid localapi request")); return }
             if asked.path == "/localapi/v0/watch-ipn-bus" {
                 let mask = std.num.parse_u64(query_value(asked.query, "mask")) ?? 0
@@ -161,6 +166,11 @@ priv fn take_upload(mut c: Client, mut world: World) {
 priv fn say(mut c: Client, reply: Reply) {
     c.outbox.push_bytes(encode_reply(reply).view_of())
     c.stage = .Leaving
+}
+
+priv fn say_half(mut c: Client, reply: Reply) {
+    let whole = encode_reply(reply)
+    c.outbox.push_bytes(whole.view_of()[0..whole.len() - reply.body.len() / 2])
 }
 
 priv fn tell(mut c: Client, announcements: Vec<Announcement>) {

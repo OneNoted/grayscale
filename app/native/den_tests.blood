@@ -7,7 +7,11 @@ pub fn Den.at(folder: str) -> Den {
 }
 
 pub fn Den.host(den: Den) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
-    faked.run(den.socket, .Home, 20, den.ready, den.stop) ?? ()
+    den.host_as(.Home)
+}
+
+pub fn Den.host_as(den: Den, scene: faked.Scene) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
+    faked.run(den.socket, scene, 20, den.ready, den.stop) ?? ()
 }
 
 pub fn Den.path(den: Den, name: str) -> str { std.path.join(den.folder, name) }

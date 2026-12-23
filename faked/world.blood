@@ -54,6 +54,9 @@ priv struct Announcement { wanted_by: u64, line: str }
 
 priv struct World {
     born: std.time.Timestamp
+    version: str = "1.106.6"
+    operator: bool = true
+    stalled: bool = false
     tick: u64 = 0
     watched_since: Option<u64> = .None
     accounts: Vec<Account> = []

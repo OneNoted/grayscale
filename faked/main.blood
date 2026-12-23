@@ -1,6 +1,6 @@
 namespace faked
 
-priv const USAGE: str = "usage: faked --socket PATH [--scene home|large|signed-out|needs-approval|stopped|unhealthy] [--tick MS]"
+priv const USAGE: str = "usage: faked --socket PATH [--scene home|large|signed-out|needs-approval|stopped|unhealthy|guest|stalled|old] [--tick MS]"
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
