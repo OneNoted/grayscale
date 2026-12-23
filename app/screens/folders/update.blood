@@ -1,6 +1,6 @@
 namespace grayscale.folders
 
-pub fn field() -> ui.Id { grayscale.page_id().child("files-space").child("folders").child("page").child("head").child("title").child("tools").child("find").child("inside").child("line").child("field") }
+pub fn field() -> ui.Id { grayscale.page_id().child("files-space").child("folders").child("page").child("list").child("head").child("title").child("tools").child("find").child("inside").child("line").child("field") }
 
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {
@@ -11,14 +11,19 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Back => return s.climb(if s.rooms.is_empty() { 0 } else { s.rooms.len() - 1 }, w)
         .Climb(to) => return s.climb(to, w)
         .Again => if s.room() is .Some(room) { let path = room.path.clone(); s.furnish(path, .Reading, w); s.begin(.List(path)) }
-        .Press(path) => return s.press(path, w)
-        .PressCurrent => if s.room() is .Some(room) && room.here() is .Some(at) && room.item(at) is .Some(item) { let path = room.path_to(item.name); return s.press(path, w) }
+        .Press(path) => return s.press(path, w, false)
+        .Look(path) => return s.press(path, w, true)
+        .Unpoint => { s.in_room { mut r => r.at = "" }; s.plan(w); return [.Focus(field())] }
+        .PressCurrent => if s.room() is .Some(room) && room.here() is .Some(at) && room.item(at) is .Some(item) { let path = room.path_to(item.name); return s.press(path, w, true) }
         .Step { across, down } => { s.in_room { mut r => r.step(across, down) }; s.plan(w) }
         .Search(query) => { s.in_room { mut r => { r.query = query.clone(); r.searching = true; r.at = "" } }; s.arrange(w); s.in_room { mut r => { let _ = r.list.scroll_to(0) } }; s.plan(w) }
         .Seek => { if s.is_viewing() { return [] }; s.in_room { mut r => r.searching = true }; return [.Focus(field())] }
         .EndSearch => {
             let .Some(room) = s.room() else { return [] }
-            if !room.is_seeking() { return s.climb(s.rooms.len() - 1, w) }
+            if !room.is_seeking() {
+                if room.shown_beside(w) is .Some(_) { return update(mut s, .Unpoint, w) }
+                return s.climb(s.rooms.len() - 1, w)
+            }
             s.in_room { mut r => { r.query = ""; r.searching = false; r.at = "" } }
             s.arrange(w)
             return [.Focus(field())]
@@ -61,12 +66,17 @@ priv fn State.climb(mut s: State, to: u64, w: grayscale.World) -> Vec<grayscale.
     if s.rooms.is_empty() { s.look(w, true) } else { [.FocusSoon(field())] }
 }
 
-priv fn State.press(mut s: State, path: Vec<str>, w: grayscale.World) -> Vec<grayscale.Ask> {
+priv fn State.press(mut s: State, path: Vec<str>, w: grayscale.World, closer: bool) -> Vec<grayscale.Ask> {
     let .Some(room) = s.room() else { return [] }
     if path.len() != room.path.len() + 1 || path.slice(0, room.path.len()) != room.path { return [] }
     let .Some(choice) = room.choice_named(path[path.len() - 1]) else { return [] }
     let .Some(item) = room.item(choice) else { return [] }
     if item.kind is .Folder { return s.enter(path, w) }
+    if !closer && room.has_beside(w) && room.at != item.name {
+        s.in_room { mut r => r.point(choice) }
+        s.plan(w)
+        return [.Focus(field())]
+    }
     let series: Vec<u64> = if room.is_picture(choice) { [i for i in room.folders..room.folders + room.pictures] } else { [choice] }
     let subjects: Vec<Subject> = []
     for i in series { if room.item(i) is .Some(item) { subjects.push(subject_of(room, item, s.album.is_unclear(key_of(.Shared(room.path_to(item.name)))))) } }

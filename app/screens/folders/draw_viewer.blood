@@ -10,10 +10,10 @@ priv fn tile_spot(s: State, subject: Subject, w: grayscale.World, page: f32) -> 
     if !(subject.source is .Shared(_)) { return .None }
     let .Some(choice) = room.choice_named(subject.name) else { return .None }
     if !room.is_picture(choice) { return .None }
-    let y = HEAD + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
-    if y + room.tile < HEAD || y > w.page_height() { return .None }
+    let y = head_height(w) + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
+    if y + room.tile < head_height(w) || y > w.page_height() { return .None }
     let column = ((choice - room.folders) % room.across).to_f32()
-    .Some(Spot { x: (page - w.column()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.tile })
+    .Some(Spot { x: (page - w.room_width()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.tile })
 }
 
 pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
