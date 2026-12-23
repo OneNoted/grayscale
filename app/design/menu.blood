@@ -33,7 +33,7 @@ pub fn Theme.value_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, va
         v.text_box("words", value.words, .Hug, .Fixed(value.kind.line()), v.style(ui.Style { font: value.kind.font(), color: .Some(ink) }))
         t.icon(mut v, "arrow", .ChevronDown, if value.kind is .Title { 18.0 } else { 14.0 }, ink)
     }
-    takes_ring(mut v)
+    takes_ring(mut v, t.rolls)
 }
 
 pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, width: f32, items: Vec<Item>) {

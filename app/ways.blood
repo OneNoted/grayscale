@@ -107,7 +107,7 @@ pub fn World.way_of(w: World, choice: tailscale.ExitChoice) -> Way {
 pub fn World.way_title(w: World, way: Way) -> str {
     match way {
         .Straight => "Straight to the internet"
-        .Automatic => "Automatic"
+        .Automatic => "Tailscale’s pick"
         .Device(id) => match w.device(id) { .Some(peer) => peer.name.clone(), .None => id.clone() }
         .Country(code) => match w.best_server(code, "") { .Some(server) => country_of(server), .None => code.clone() }
         .City { country, city } => match w.best_server(country, city) { .Some(server) => place_words(server), .None => city.clone() }
@@ -123,7 +123,7 @@ pub fn place_words(peer: tailscale.Peer) -> str {
     if place.city.is_empty() || place.city == place.country { place.country.clone() } else if place.country.is_empty() { place.city.clone() } else { "${place.city}, ${place.country}" }
 }
 
-pub fn World.short_name_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { country_of(peer) } else { peer.name.clone() } }
+pub fn World.spot_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { city_of(peer) } else { peer.name.clone() } }
 
 pub fn World.long_name_of(w: World, peer: tailscale.Peer) -> str { if w.server(peer.id) is .Some(_) { place_words(peer) } else { peer.name.clone() } }
 
@@ -131,34 +131,32 @@ pub fn World.via(w: World) -> str {
     let picked = w.picked()
     if picked is .Direct { return "" }
     match w.picked_node() {
-        .Some(node) => w.short_name_of(node)
-        .None => if picked is .Automatic { "the closest" } else { "a missing exit node" }
+        .Some(node) => w.spot_of(node)
+        .None => if picked is .Automatic { "Tailscale’s pick" } else { "a missing exit node" }
     }
 }
 
 pub fn World.uses_vpn(w: World) -> bool { w.picked_node() is .Some(node) && w.server(node.id) is .Some(_) }
 
-pub struct Trouble { pub words: str, pub verb: str, pub way: Way }
+pub struct Trouble { pub cause: str, pub words: str, pub verb: str, pub way: Way }
+
+priv fn stuck(cause: str, verb: str = "Stop using it", move way: Way = .Straight) -> Option<Trouble> {
+    .Some(Trouble { cause: cause.clone(), words: "$cause This device can’t reach the internet.", verb: verb.clone(), way: move way })
+}
 
 pub fn World.trouble(w: World) -> Option<Trouble> {
-    let stop = Trouble { words: "", verb: "Stop using it", way: .Straight }
     let picked = w.picked()
     if picked is .Direct || picked != w.exit_choice() { return .None }
     let .Some(node) = w.exit_node() else {
-        return .Some(Trouble { words: if picked is .Automatic { "Tailscale is still looking for an exit node. This device can’t reach the internet yet." } else { "Your exit node is gone. This device can’t reach the internet." }, ..stop })
+        if !(picked is .Automatic) { return stuck("Your exit node is gone.") }
+        return .Some(Trouble { cause: "Tailscale is still looking for an exit node.", words: "Tailscale is still looking for an exit node. This device can’t reach the internet yet.", verb: "Stop using it", way: .Straight })
     }
     if node.online && node.offers_exit { return .None }
-    if w.server(node.id) is .None {
-        return .Some(Trouble { words: if node.online { "${node.name} is no longer an exit node. This device can’t reach the internet." } else { "${node.name} is offline. This device can’t reach the internet." }, ..stop })
-    }
-    let words = "${city_of(node)} is offline. This device can’t reach the internet."
-    let .Some(place) = node.location else { return .Some(Trouble { words, ..stop }) }
+    if w.server(node.id) is .None { return stuck(if node.online { "${node.name} is no longer an exit node." } else { "${node.name} is offline." }) }
+    let cause = "${city_of(node)} is offline."
+    let .Some(place) = node.location else { return stuck(cause) }
     let (country, city) = (country_key(place), city_key(place))
-    if w.best_server(country, city) is .Some(near) && near.online {
-        return .Some(Trouble { words: "This server in ${city_of(node)} is offline. This device can’t reach the internet.", verb: "Use another one", way: .City { country, city } })
-    }
-    if w.best_server(country, "") is .Some(near) && near.online && near.location is .Some(other) {
-        return .Some(Trouble { words, verb: "Use ${city_of(near)}", way: .City { country, city: city_key(other) } })
-    }
-    .Some(Trouble { words, ..stop })
+    if w.best_server(country, city) is .Some(near) && near.online { return stuck("This server in ${city_of(node)} is offline.", "Use another one", .City { country, city }) }
+    if w.best_server(country, "") is .Some(near) && near.online && near.location is .Some(other) { return stuck(cause, "Use ${city_of(near)}", .City { country, city: city_key(other) }) }
+    stuck(cause)
 }

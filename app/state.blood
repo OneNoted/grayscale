@@ -269,6 +269,7 @@ priv fn State.forget(mut s: State) {
     s.world = World {
         now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
         traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone(), at_login: old.at_login, east: old.east
+        relays: old.relays.clone(), nearest: old.nearest
         running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
     }
     s.jobs.retain { ticket => !ticket.job.is_tied() }
@@ -349,7 +350,10 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world, s.shows(.Files)), mut cmds)
         .Folders(inner) => s.folders.settle(inner)
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
-        .Network(inner) => s.network.settle(inner.clone(), s.world.now)
+        .Network(inner) => {
+            if inner is .Checked(report) { s.world.take_bearings(report) }
+            s.network.settle(inner.clone(), s.world.now)
+        }
         .Surveyed(surveyed) => s.see(surveyed)
         .Rang(heard) => s.bell.deaf = !heard
         .Titled(words) => s.keep_title(job, words)
@@ -476,6 +480,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Later { ms, ask: next } => cmds.after(std.time.millis(ms), .Ask(next.get()))
         .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
         .Network(msg) => s.grant_all(network.update(mut s.network, move msg), mut cmds)
+        .Places(msg) => s.grant_all(exits.update(mut s.exits, move msg, s.world), mut cmds)
         .Fine(finding) => {
             s.world.watch.findings.retain { other => other.id != finding.id }
             s.world.forget_surveys()
@@ -509,7 +514,7 @@ priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.files.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.folders.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
-    s.grant_all(s.network.look(s.world, if s.shows(.Network) { .Open } else if s.shows(.Overview) { .Glance } else { .Away }), mut cmds)
+    s.grant_all(s.network.look(s.world, if s.shows(.Network) { .Open } else if s.shows(.Overview) || s.shows(.Exits) { .Glance } else { .Away }), mut cmds)
     s.read_pages()
     s.survey(s.world.is_survey_due(if s.shows(.Serve) || s.shows(.Exposure) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
 }

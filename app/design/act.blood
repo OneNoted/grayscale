@@ -21,14 +21,14 @@ priv fn Theme.act_in<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: 
     takes_ring(mut v, t.rolls)
 }
 
-pub fn Theme.opener<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, open: bool, move msg: Msg) {
+pub fn Theme.opener<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, open: bool, reach: f32, move msg: Msg) {
     let id = v.scope_id().child(key)
-    let ink = ui.Color.mix_srgb(t.c.accent, t.c.text, if v.is_hovered(id) { 0.45 } else { 0.0 })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 10.0, align: .Center, style: v.style(t.bare(id)) }) { mut v =>
+    let ink = if v.is_hovered(id) || open { t.c.text } else { t.c.muted }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(TABLE_ROW), gap: 3.0, align: .Center, pad: ui.Insets { left: REACH, right: reach }, style: v.style(t.bare(id)) }) { mut v =>
         v.on_click(move msg)
         v.describe(if open { ui.EXPANDED } else { 0 }, words)
-        v.text_box("words", words, .Hug, .Fixed(Type.Label.line()), v.style(ui.Style { font: Type.Label.font(), color: .Some(ink) }))
-        t.icon(mut v, "arrow", if open { .ChevronUp } else { .ChevronDown }, 16.0, t.c.muted)
+        v.text_box("words", words, .Hug, .Fixed(Type.Fact.line()), v.style(ui.Style { font: Type.Fact.font(), color: .Some(ink) }))
+        t.icon(mut v, "arrow", if open { .ChevronUp } else { .ChevronDown }, 13.0, ink)
     }
     takes_ring(mut v, t.rolls)
 }

@@ -2,7 +2,7 @@ namespace grayscale.exits
 
 priv const LONGEST: u64 = 100
 
-pub fn field() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("find").child("inside").child("line").child("field") }
+pub fn field() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("find").child("search").child("field") }
 
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {
@@ -10,26 +10,28 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Search(query) => {
             s.query = if s.spent && query.len() > s.query.len() && query.starts_with(s.query) { query[s.query.len()..query.len()].clone() } else { query.clone() }
             s.spent = false
-            s.searching = true
             s.at = .None
             s.arrange(w)
             let _ = s.list.scroll_to(0)
         }
-        .Seek => { s.searching = true; return [.Focus(field())] }
+        .Seek => return [.Focus(field())]
+        .Sort(order) => { s.order = order; s.arrange(w); return [.Focus(field())] }
+        .Point(town) => s.pointed = move town
         .Close => {
             s.query = ""
             s.spent = false
-            s.searching = false
             s.at = .None
             s.arrange(w)
             return [.Focus(field())]
         }
         .Use(way) => { s.spent = true; return [.Leave(move way), .Focus(field())] }
         .Toggle(place) => { s.toggle(place, w); return [.Focus(field())] }
-        .Step(by) => s.step(by)
-        .Spread(open) => if s.at is .Some(at) && s.rows[at] is .Place(place) && !place.more.is_empty() && place.open != open {
-            let key = place.key.clone()
-            s.toggle(key, w)
+        .Step(by) => s.step(by, w)
+        .Spread(open) => if s.at is .Some(at) {
+            if s.rows[at] is .Place(place) && !place.more.is_empty() && place.open != open {
+                let key = place.key.clone()
+                s.toggle(key, w)
+            } else if s.plan_at_rest(w).beside(s.rows, at, open) is .Some(to) { s.at = .Some(to); s.show(to, w) }
         }
         .Press(row) => return s.press(row, w)
         .PressCurrent => if s.at is .Some(at) && at < s.rows.len() { return s.press(s.rows[at].clone(), w) }
@@ -55,6 +57,7 @@ priv fn State.toggle(mut s: State, place: str, w: grayscale.World) {
 
 priv fn State.press(mut s: State, row: Row, w: grayscale.World) -> Vec<grayscale.Ask> {
     let ask: grayscale.Ask = match row {
+        .Trouble => if w.trouble() is .Some(trouble) { .Leave(trouble.way.clone()) } else { return [] }
         .Straight => .Leave(.Straight)
         .Automatic => .Leave(.Automatic)
         .Suggested(device) => .UseExit(.Device(device.clone()))
@@ -64,30 +67,33 @@ priv fn State.press(mut s: State, row: Row, w: grayscale.World) -> Vec<grayscale
         .NoVpn => .OpenPage(MULLVAD)
         .NoNodes => .OpenPage(HOW)
         .NearYou => if w.prefs() is .Some(prefs) { .Change(.AllowLan(!prefs.allow_lan)) } else { return [] }
-        .Offer => if w.prefs() is .Some(prefs) && can_offer(prefs) { .Change(.RunExitNode(!prefs.runs_exit_node)) } else { return [] }
-        .Trouble | .Heading { .. } | .Gap | .Nothing | .More(_) | .End => return []
+        .TellMe => .Wish(.Topic { topic: .Exit, on: !w.wishes.exit })
+        .Offer(_) => if w.prefs() is .Some(prefs) && can_offer(prefs) { .Change(.RunExitNode(!prefs.runs_exit_node)) } else { return [] }
+        .Heading { .. } | .Nothing | .More(_) => return []
     }
     s.spent = true
     [move ask, .Focus(field())]
 }
 
-priv fn State.step(mut s: State, by: i64) {
+priv fn State.step(mut s: State, by: i64, w: grayscale.World) {
     let last = s.rows.len().to_i64() - 1
     let to = match s.at { .Some(at) => at.to_i64() + by, .None => if by > 0 { 0 } else { last } }
-    while to >= 0 && to <= last && !s.rows[to.to_u64()].is_choice() { to += by }
+    let one: i64 = if by > 0 { 1 } else { -1 }
+    if s.at is .Some(_) { to = std.num.clamp(to, 0, std.num.max(last, 0)) }
+    while to >= 0 && to <= last && !s.rows[to.to_u64()].is_choice() { to += one }
     if to < 0 || to > last { return }
     s.at = .Some(to.to_u64())
-    s.show(to.to_u64())
+    s.show(to.to_u64(), w)
 }
 
-priv fn State.show(mut s: State, row: u64) {
-    let top: i64 = 0
-    for i in 0..row { top += ui.engine.units(s.rows[i].height()) }
-    let height = ui.engine.units(s.rows[row].height())
-    let offset = s.list.offset()
-    if row < 3 { let _ = s.list.scroll_to(0) }
-    else if top < offset { let _ = s.list.scroll_to(top) }
-    else if top + height > offset + s.list.view { let _ = s.list.scroll_to(top + height - s.list.view) }
+priv fn State.show(mut s: State, row: u64, w: grayscale.World) {
+    let .Some(slot) = s.plan_at_rest(w).slot(row) else { return }
+    if slot.h == 0.0 { return }
+    let view = list_height(w)
+    let offset = ui.engine.points(s.list.offset())
+    if slot.y + slot.h <= view { let _ = s.list.scroll_to(0) }
+    else if slot.y - HEADING < offset { let _ = s.list.scroll_to(ui.engine.units(slot.y - HEADING)) }
+    else if slot.y + slot.h + 8.0 > offset + view { let _ = s.list.scroll_to(ui.engine.units(slot.y + slot.h + 8.0 - view)) }
 }
 
 pub fn State.visit(mut s: State, w: grayscale.World, habits: Vec<grayscale.Habit>) {
@@ -97,7 +103,7 @@ pub fn State.visit(mut s: State, w: grayscale.World, habits: Vec<grayscale.Habit
     s.measured = []
     s.query = ""
     s.spent = false
-    s.searching = false
+    s.pointed = ""
     s.at = .None
 }
 

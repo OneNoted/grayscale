@@ -1,0 +1,73 @@
+namespace grayscale.exits
+
+pub const UNDER_MAP: f32 = 22.0
+priv const ROOM_TO_SEARCH: f32 = 250.0
+priv const ROUNDS: u64 = 60
+
+@derive(Copy, Show)
+pub struct Chart { pub cell: f32, pub left: f32, pub top: f32, pub w: f32, pub h: f32, pub dots: f32, pub scale: f32 }
+
+pub fn chart(width: f32, tallest: f32, scale: f32) -> Chart {
+    let (rows, columns) = (LAND_ROWS.to_f32(), LAND_COLUMNS.to_f32())
+    let h = std.f32.min(width * rows / columns, tallest)
+    let dots = std.f32.max(std.f32.floor(std.f32.min(width / columns, h / rows) * scale + 0.01), 1.0)
+    let cell = dots / scale
+    Chart { cell, left: std.f32.floor((width - cell * columns) * 0.5 * scale) / scale, top: std.f32.floor((h - cell * rows) * 0.5 * scale) / scale, w: width, h, dots, scale }
+}
+
+pub fn chart_for(w: grayscale.World, room: grayscale.Room) -> Chart { chart(room.width, room.height * 0.46, std.f32.max(w.window.scale, 1.0)) }
+
+pub fn Chart.point(c: Chart, spot: (f32, f32)) -> ui.canvas.Pt { ui.canvas.Pt.new(c.left + spot.0 * c.cell, c.top + spot.1 * c.cell) }
+
+pub fn Chart.mark(c: Chart) -> f32 { std.f32.clamp(c.cell * 0.95, 5.0, 8.0) }
+
+pub fn State.has_map(s: State, w: grayscale.World, room: grayscale.Room) -> bool {
+    if !s.towns.any({ town => town.at is .Some(_) }) { return false }
+    s.query.is_empty() || room.height - head_height(w) - chart_for(w, room).h >= ROOM_TO_SEARCH
+}
+
+pub fn State.map_height(s: State, w: grayscale.World, room: grayscale.Room) -> f32 { if s.has_map(w, room) { chart_for(w, room).h + UNDER_MAP } else { 0.0 } }
+
+pub fn State.settle_spots(mut s: State, w: grayscale.World) {
+    let c = chart_for(w, w.room_at_rest())
+    let places = [town.at ?? (-1.0f32, -1.0f32) for town in s.towns]
+    if s.cell == c.cell && s.places == places { return }
+    s.spots = spread(places, (c.mark() + 1.0) / c.cell)
+    s.places = move places
+    s.cell = c.cell
+}
+
+pub fn spread(places: [(f32, f32)], apart: f32) -> Vec<(f32, f32)> {
+    let spots = places.to_vec()
+    for _ in 0..ROUNDS {
+        let moved = false
+        for i in 0..spots.len() {
+            if places[i].0 < 0.0 { continue }
+            for k in i + 1..spots.len() {
+                if places[k].0 < 0.0 { continue }
+                let (x, y) = (spots[k].0 - spots[i].0, spots[k].1 - spots[i].1)
+                let away = std.f32.sqrt(x * x + y * y)
+                if away >= apart - 0.01 { continue }
+                let lean = (i * 7 + k * 3).to_f32()
+                let (turn_x, turn_y) = if away < 0.05 { (std.f32.cos(lean), std.f32.sin(lean)) } else { (x / away, y / away) }
+                let push = (apart - away) * 0.5
+                spots[i] = (spots[i].0 - turn_x * push, spots[i].1 - turn_y * push)
+                spots[k] = (spots[k].0 + turn_x * push, spots[k].1 + turn_y * push)
+                moved = true
+            }
+        }
+        if !moved { break }
+    }
+    move spots
+}
+
+pub fn State.town_under(s: State, c: Chart, x: f32, y: f32) -> str {
+    let best = ""
+    let nearest: f32 = 26.0
+    for i in 0..std.num.min(s.towns.len(), s.spots.len()) {
+        if s.towns[i].at is .None { continue }
+        let away = c.point(s.spots[i]).dist(ui.canvas.Pt.new(x, y))
+        if away < nearest { nearest = away; best = s.towns[i].key() }
+    }
+    best
+}

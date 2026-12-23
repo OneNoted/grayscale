@@ -1,60 +1,62 @@
 namespace grayscale.exits
 
-pub fn draw_slot(s: State, row: Row, at: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.col(row.key(at), ui.Box { h: .Fixed(row.height()) }) { mut v => draw_row(s, row, at, w, t, mut v) }
-}
-
-priv fn draw_row(s: State, row: Row, at: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let here = s.at is .Some(chosen) && chosen == at
+priv fn draw_row(s: State, row: Row, slot: Slot, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let node = w.picked_node()
+    let width = slot.w - grayscale.EDGE * 2.0
+    let base = grayscale.Row { name: "", name_type: .Label, height: slot.h, width, here }
     match row {
-        .Trouble => draw_trouble(w, t, mut v)
-        .Straight => {
-            let icon: grayscale.Icon = match w.known.this { .Some(this) => grayscale.system_icon(this), .None => .Laptop }
-            t.row(mut v, "row", grayscale.Row { icon: .Some(icon), name: "Straight to the internet", fact: "No exit node", chosen: w.picked() is .Direct, here }, .Some(.Use(.Straight))) { _v => () }
-        }
+        .Trouble | .Straight => {}
+        .Heading { part, count, .. } => draw_heading(s, part, count, w, t, mut v)
         .Automatic => {
             let chosen = w.picked() is .Automatic
-            let closest = if chosen { node } else { w.suggestion() }
-            let fact = match closest { .Some(peer) => "Tailscale picks the closest, now ${w.short_name_of(peer)}", .None => "Tailscale picks the closest" }
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Automatic", fact, chosen, here }, .Some(.Use(.Automatic))) { _v => () }
+            let best = if chosen { node } else { w.suggestion() }
+            let (fact, value) = match best { .Some(peer) => (w.spot_of(peer), far_words(peer, w)), .None => ("", "") }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: w.way_title(.Automatic), fact, value, chosen, ..base.clone() }, .Some(.Use(.Automatic))) { _v => () }
         }
         .Suggested(device) => if w.node(device) is .Some(peer) {
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Suggested", fact: w.long_name_of(peer), here }, .Some(.Press(row.clone()))) { _v => () }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: w.spot_of(peer), fact: "Tailscale suggests it", value: far_words(peer, w), ..base.clone() }, .Some(.Press(row.clone()))) { _v => () }
         }
-        .Heading { words, measures, .. } => v.col("heading", ui.Box { h: .Fill, justify: .End }) { mut v =>
-            t.section(mut v, "part", words, { mut v =>
-                if measures { t.act(mut v, "measure", if is_measuring(s, w) { "Stop measuring" } else { "Measure delays" }, .Part, .Measure) }
-            }) { _v => () }
+        .Device { id, inner } => if w.device(id) is .Some(peer) {
+            t.row(mut v, "row", grayscale.Row {
+                icon: if inner { .None } else { .Some(grayscale.system_icon(peer)) }, inset: if inner { grayscale.INDENT } else { 0.0 }, name: peer.name.clone()
+                fact: if inner { "" } else if peer.location is .Some(_) { grayscale.place_words(peer) } else if peer.tags.is_empty() && !w.is_mine(peer) { w.owner_name(peer) } else { grayscale.system_name(peer.os) }
+                value: if peer.online { delay_of(peer, w) } else { grayscale.seen(w.now, peer) }
+                chosen: w.picked() is .Device(chosen) && chosen == peer.id, phase: if peer.online { .Ready } else { .Off }, ..base
+            }, .Some(.Use(.Device(peer.id.clone())))) { _v => () }
         }
-        .Device { id, inner } => if w.device(id) is .Some(peer) { draw_device(peer, inner, here, w, t, mut v) }
-        .Place(place) => draw_place(place, row, node, here, w, t, mut v)
+        .Place(place) => if place.key.is_empty() || place.key == "nearest" {
+            let value = if place.online { away_words(place.away) } else { "Offline" }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(if place.key.is_empty() { .Clock } else { .Compass }), name: place.title.clone(), fact: place.fact.clone(), value, chosen: w.takes(place.way), phase: if place.online { .Ready } else { .Off }, ..base.clone() }, .Some(.Press(row.clone()))) { _v => () }
+        } else {
+            if slot.h > grayscale.TABLE_ROW { v.spacer("lift", .Fixed(1.0), .Fixed((slot.h - grayscale.TABLE_ROW) * 0.5)) }
+            draw_place(place, row, slot, here, w, t, mut v)
+        }
         .Server(id) => if w.server(id) is .Some(peer) {
             let chosen = node is .Some(used) && used.id == peer.id
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Globe), name: peer.name.clone(), fact: grayscale.place_words(peer), chosen, here, phase: if peer.online { .Ready } else { .Off }, value: if peer.online { "" } else { "Offline" } }, .Some(.Press(row.clone()))) { _v => () }
+            t.row(mut v, "row", grayscale.Row { name: peer.name.clone(), fact: grayscale.city_of(peer), chosen, phase: if peer.online { .Ready } else { .Off }, value: if peer.online { "" } else { "Offline" }, ..base.clone() }, .Some(.Press(row.clone()))) { _v => () }
         }
-        .NoVpn => draw_link("Mullvad VPN", if w.known.has_mullvad { "No servers to choose from right now" } else { "Not set up for this device" }, "Set up", .Globe, row, here, t, mut v)
-        .NoNodes => draw_link("No exit nodes yet", "Any of your devices can become one", "How to set one up", .Exit, row, here, t, mut v)
+        .NoVpn => draw_link("Mullvad", if w.known.has_mullvad { "No servers right now" } else { "Not set up here" }, "Set up", .Globe, row, base, t, mut v)
+        .NoNodes => draw_link("No exit nodes yet", "Any device can be one", "How to", .Exit, row, base, t, mut v)
         .Nothing => t.blank(mut v, "nothing", "No results for “${s.query}”", "Try a country, a city or the name of a device.") { _v => () }
         .More(count) => t.remark(mut v, "more", "And $count more. Search to find them.")
         .NearYou => draw_near(row, here, w, t, mut v)
-        .Offer => draw_offer(row, here, w, t, mut v)
-        .Gap | .End => {}
+        .TellMe => draw_switch(grayscale.Setting { name: "Tell me if it stops working", here }, w.wishes.exit, .Ready, row, t, mut v) { _v => () }
+        .Offer(on) => draw_offer(row, on, base, w, t, mut v)
     }
 }
 
-priv fn draw_link(name: str, fact: str, verb: str, icon: grayscale.Icon, row: Row, here: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.row(mut v, "row", grayscale.Row { icon: .Some(icon), name: name.clone(), tint: .Secondary, fact: fact.clone(), acts: .Pointed, here }, .Some(.Press(row.clone()))) { mut v => t.act(mut v, "open", verb, .Label, .Press(row.clone())) }
-}
-
-priv fn draw_trouble(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let .Some(trouble) = w.trouble() else { return }
-    v.row("trouble", ui.Box { h: .Fixed(grayscale.ROW), gap: grayscale.GAP, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
-        t.icon(mut v, "icon", .Warning, 20.0, t.c.warning)
-        t.line(mut v, "words", trouble.words, .Small, .Text)
-        t.act(mut v, "fix", trouble.verb, .Label, .Use(trouble.way.clone()))
+priv fn draw_heading(s: State, part: Part, count: str, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.heading(mut v, "part", part.title(), count) { mut v =>
+        if part is .Own && own_nodes(w).len() > FEW && s.query.is_empty() { t.act(mut v, "measure", if is_measuring(s, w) { "Stop measuring" } else { "Measure delays" }, .Part, .Measure) }
+        if part is .Vpn && s.query.is_empty() && w.nearest_relay() is .Some(_) {
+            t.value(mut v, "order", grayscale.Value { words: s.order.title(), name: "Order" }, .Right, 176.0, [grayscale.Item { words: order.title(), chosen: s.order == order, ask: .Places(.Sort(order)) } for order in ORDERS])
+        }
     }
 }
+
+priv fn far_words(peer: tailscale.Peer, w: grayscale.World) -> str { if w.server(peer.id) is .Some(_) { away_words(away(w, peer)) } else { delay_of(peer, w) } }
+
+priv fn away_words(away: Option<f64>) -> str { match away { .Some(km) => grayscale.distance_words(km), .None => "" } }
 
 priv fn delay_of(peer: tailscale.Peer, w: grayscale.World) -> str {
     match w.delays.get_view(peer.id) {
@@ -63,50 +65,78 @@ priv fn delay_of(peer: tailscale.Peer, w: grayscale.World) -> str {
     }
 }
 
-priv fn draw_device(peer: tailscale.Peer, inner: bool, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.row(mut v, "row", grayscale.Row {
-        icon: if inner { .None } else { .Some(grayscale.system_icon(peer)) }, inset: if inner { grayscale.INDENT } else { 0.0 }, name: peer.name.clone()
-        fact: if inner || w.is_mine(peer) || !peer.tags.is_empty() { "" } else { w.owner_name(peer) }
-        value: if peer.online { delay_of(peer, w) } else { grayscale.seen(w.now, peer) }
-        chosen: w.picked() is .Device(id) && id == peer.id, phase: if peer.online { .Ready } else { .Off }, here
-    }, .Some(.Use(.Device(peer.id.clone())))) { _v => () }
+priv fn draw_link(name: str, fact: str, verb: str, icon: grayscale.Icon, row: Row, base: grayscale.Row, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.row(mut v, "row", grayscale.Row { icon: .Some(icon), name: name.clone(), tint: .Secondary, fact: fact.clone(), acts: .Always, room: 64.0, ..base.clone() }, .Some(.Press(row.clone()))) { mut v => t.act(mut v, "open", verb, .Label, .Press(row.clone())) }
 }
 
-priv fn draw_place(place: Place, row: Row, node: Option<view tailscale.Peer>, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_place(place: Place, row: Row, slot: Slot, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let node = w.picked_node()
     let used = w.picked() is .Device(_) && node is .Some(peer) && grayscale.is_in(peer, place.country, place.city) && w.server(peer.id) is .Some(_) == place.vpn
-    let fact = if used && place.city.is_empty() && node is .Some(peer) { grayscale.city_of(peer) } else { place.fact.clone() }
     let more = !place.more.is_empty()
-    let value = if !place.online { "Offline" } else if place.vpn { "" } else if w.device(place.best) is .Some(peer) { delay_of(peer, w) } else { "" }
-    let ink: grayscale.Ink = if used { .Accent } else { .Muted }
-    t.row(mut v, "row", grayscale.Row {
-        icon: if place.inner { .None } else { .Some(.Globe) }, ink, inset: if place.inner { grayscale.INDENT } else { 0.0 }
-        name: place.title.clone(), tint: if used { .Accent } else { .Text }, fact, value, here
-        chosen: used && !place.open, phase: if place.online { .Ready } else { .Off }
-        acts: if !more { .Never } else if place.open { .Always } else { .Pointed }
-    }, .Some(.Press(row.clone()))) { mut v => t.opener(mut v, "more", if place.open { "Close" } else { place.more.clone() }, place.open, .Toggle(place.key.clone())) }
+    let checked = used && !place.open
+    let value = if !place.online { "Offline" } else if place.vpn { away_words(place.away) } else if w.device(place.best) is .Some(peer) { delay_of(peer, w) } else { "" }
+    let ink: grayscale.Ink = if !place.online || !place.vpn { .Muted } else { match grayscale.reach_of(place.away) { .Near => .Success, .Middle | .Unknown => .Secondary, .Far => .Muted } }
+    let own = !place.vpn && !place.inner
+    let inset: f32 = if place.inner { if place.vpn { 16.0 } else { grayscale.INDENT } } else if own { grayscale.INDENT } else { 0.0 }
+    let fact = if used && place.city.is_empty() && node is .Some(peer) && grayscale.city_of(peer) != place.title { grayscale.city_of(peer) } else { place.fact.clone() }
+    let kind: grayscale.Type = if place.inner { .Small } else { .Label }
+    if checked && v.measure_text("${place.title}$fact$value", kind.font()) + 56.0 > slot.w - grayscale.EDGE * 2.0 { value = "" }
+    let taken = inset + (if checked { 26.0 } else { 0.0 }) + (if value.is_empty() { 0.0 } else { v.measure_text(value, grayscale.Type.Fact.font()) + 10.0 })
+    let left = slot.w - grayscale.EDGE * 2.0 - taken
+    let whole = v.measure_text(place.title, kind.font()) + 1.0
+    let count = if more && !fact.is_empty() && whole + v.measure_text(fact, grayscale.Type.Fact.font()) + 26.0 > left { fact.split(" ")[0].clone() } else { fact.clone() }
+    let reach = std.f32.clamp(left - whole - v.measure_text(count, grayscale.Type.Fact.font()) - 26.0, 4.0, 16.0)
+    let beside = v.measure_text(count, grayscale.Type.Fact.font()) + (if more { 22.0 + reach } else { 11.0 })
+    let told = if count.is_empty() && !more { 0.0 } else if more { beside } else { std.f32.min(beside, left - whole) }
+    if told < std.f32.min(beside, 44.0) && !more { told = 0.0 }
+    let name = grayscale.shortened(mut v, place.title, kind.font(), left - told)
+    let spoken = std.text.join([word.clone() for word in [place.title.clone(), fact.clone(), value.clone()] if !word.is_empty()], ", ")
+    t.table_entry(mut v, "row", grayscale.TableRow { spoken: spoken.clone(), here, off: !place.online }, .Press(row.clone())) { mut v =>
+        if own { v.row("sign", ui.Box { w: .Fixed(inset) }) { mut v => t.icon(mut v, "icon", .Globe, 20.0, t.c.muted) } }
+        else if inset > 0.0 { v.spacer("inset", .Fixed(inset), .Fixed(1.0)) }
+        t.word(mut v, "name", name, kind, if used { .Accent } else if !place.online || place.inner { .Secondary } else { .Text })
+        if more {
+            v.spacer("air", .Fixed(10.0 - grayscale.REACH), .Fixed(1.0))
+            t.opener(mut v, "more", if count.is_empty() { place.more } else { count }, place.open, reach, .Toggle(place.key.clone()))
+        } else if told > 0.0 {
+            v.spacer("air", .Fixed(10.0), .Fixed(1.0))
+            v.text_box("fact", fact, .Fixed(told - 10.0), .Fixed(20.0), v.style(t.type_style(.Fact, .Muted)))
+        }
+        v.space()
+        if !value.is_empty() { t.word(mut v, "value", value, .Fact, ink) }
+        if checked {
+            v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
+            t.icon(mut v, "check", .Check, 18.0, t.c.accent)
+        }
+    }
+    if checked { v.describe(ui.SELECTED, spoken) }
 }
 
-priv fn draw_switch(name: str, fact: str, ink: grayscale.Ink, on: bool, phase: grayscale.Phase, row: Row, here: bool, t: grayscale.Theme, mut v: ui.View<Msg>, more: |mut ui.View<Msg>| -> ()) {
+priv fn draw_switch(about: grayscale.Setting, on: bool, phase: grayscale.Phase, row: Row, t: grayscale.Theme, mut v: ui.View<Msg>, more: |mut ui.View<Msg>| -> ()) {
     let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
-    t.row(mut v, "row", grayscale.Row { name: name.clone(), fact: fact.clone(), fact_ink: ink, acts: .Always, phase, here }, .Some(.Press(row.clone()))) { mut v =>
+    let spoken = "${about.name}, ${if on { "on" } else { "off" }}"
+    t.setting(mut v, "row", about, if phase is .Off { .None } else { .Some(.Press(row.clone())) }) { mut v =>
         more(mut v)
-        v.row("air", ui.Box { w: .Hug, pad: ui.Insets { left: grayscale.REACH, right: grayscale.REACH } }) { mut v => t.switch_track(mut v, "switch", slide, phase, ui.Id.none()) }
+        t.switch_track(mut v, "switch", slide, phase, ui.Id.none())
     }
-    v.describe((if on { ui.CHECKED } else { 0 }) | (if phase is .Off { ui.DISABLED } else { 0 }), "${name}, ${if on { "on" } else { "off" }}")
+    v.describe((if on { ui.CHECKED } else { 0 }) | (if phase is .Off { ui.DISABLED } else { 0 }), spoken)
 }
 
 priv fn draw_near(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
     let leaks = w.uses_vpn()
-    draw_switch("Reach printers and devices near you", if leaks { "DNS requests may leak past Mullvad" } else { "" }, if prefs.allow_lan { .Warning } else { .Muted }, prefs.allow_lan, .Ready, row, here, t, mut v) { _v => () }
+    let about = grayscale.Setting { name: "Reach your local network", words: if leaks { "DNS requests may leak past Mullvad." } else { "Printers and such at home keep working." }, ink: if leaks && prefs.allow_lan { .Warning } else { .Muted }, here }
+    draw_switch(about, prefs.allow_lan, .Ready, row, t, mut v) { _v => () }
 }
 
-priv fn draw_offer(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_offer(row: Row, on: bool, base: grayscale.Row, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
-    let waits = prefs.runs_exit_node && !is_approved(w)
-    let can = can_offer(prefs)
-    let fact = if waits { "Waiting for an admin" } else if can { "" } else { "Not while you use one yourself" }
-    draw_switch("Let others use this device as an exit node", fact, if waits { .Warning } else { .Muted }, prefs.runs_exit_node, if can { .Ready } else { .Off }, row, here, t, mut v) { mut v =>
-        if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(admin_page(w)))) }
+    if !on {
+        let can = can_offer(prefs)
+        t.row(mut v, "row", grayscale.Row { icon: .Some(.Add), name: "Offer this computer", tint: .Secondary, fact: if can { "" } else { "Not while you use one" }, phase: if can { .Ready } else { .Off }, ..base.clone() }, .Some(.Press(row.clone()))) { _v => () }
+        return
     }
+    let waits = !is_approved(w)
+    let about = grayscale.Setting { name: "This computer", words: if waits { "Waiting for an admin" } else { "Others can use it as their exit node" }, ink: if waits { .Warning } else { .Muted }, here: base.here }
+    draw_switch(about, true, .Ready, row, t, mut v) { mut v => if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(admin_page(w)))) } }
 }

@@ -9,13 +9,13 @@ pub fn now(w: grayscale.World) -> Now {
     let choice = w.exit_choice()
     if choice is .Direct { return Now { title: "None in use", words: "Your internet traffic leaves straight from this device.", ink: .Muted, choice: false } }
     if w.trouble() is .Some(trouble) {
-        let title = match w.exit_node() { .Some(node) => w.short_name_of(node), .None => if choice is .Automatic { "Choosing" } else { "Unknown exit node" } }
+        let title = match w.exit_node() { .Some(node) => w.spot_of(node), .None => if choice is .Automatic { "Choosing" } else { "Unknown exit node" } }
         return Now { title, words: trouble.words.clone(), ink: .Warning, choice: true }
     }
     let .Some(node) = w.exit_node() else { return Now { title: "Choosing", words: "", ink: .Warning, choice: true } }
     let place = grayscale.place_words(node)
     let words = if place.is_empty() { "Your internet traffic leaves from ${node.name}, a device in your tailnet." } else { "Your internet traffic leaves from ${place}." }
-    Now { title: w.short_name_of(node), words: if choice is .Automatic { "${words} Tailscale chose it." } else { words }, ink: .Accent, choice: true }
+    Now { title: w.spot_of(node), words: if choice is .Automatic { "${words} Tailscale chose it." } else { words }, ink: .Accent, choice: true }
 }
 
 pub fn can_offer(prefs: tailscale.Prefs) -> bool { prefs.runs_exit_node || prefs.exit is .Direct }
@@ -23,3 +23,17 @@ pub fn can_offer(prefs: tailscale.Prefs) -> bool { prefs.runs_exit_node || prefs
 pub fn is_approved(w: grayscale.World) -> bool { w.known.this is .Some(this) && this.offers_exit }
 
 pub fn admin_page(w: grayscale.World) -> str { match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN } }
+
+pub struct Head { pub title: str, pub short: str = "", pub words: str, pub ink: grayscale.Ink = .Muted }
+
+pub fn headline(w: grayscale.World) -> Head {
+    let choice = w.exit_choice()
+    if choice is .Direct { return Head { title: "No exit node in use", words: "Your internet traffic leaves straight from this computer, so websites see your own address." } }
+    if w.trouble() is .Some(trouble) { return Head { title: "You can’t reach the internet", short: "No internet", words: trouble.cause.clone(), ink: .Warning } }
+    let .Some(node) = w.exit_node() else { return Head { title: "Choosing an exit node", words: "" } }
+    let lasts = match w.exit_since { .Some(at) => " On for ${grayscale.span((w.now.ns - at.ns) / 1_000_000_000)}.", .None => "" }
+    let picked = if choice is .Automatic { " Tailscale chose it." } else { "" }
+    if w.server(node.id) is .Some(_) { return Head { title: "You’re in ${grayscale.place_words(node)}", short: "You’re in ${grayscale.city_of(node)}", words: "Websites see a Mullvad address instead of yours.$picked$lasts" } }
+    let delay = w.delay(node)
+    Head { title: "You go out through ${node.name}", short: "Through ${node.name}", words: "Websites see its address instead of yours.$picked${if delay.is_empty() { "" } else { " It’s $delay away." }}$lasts" }
+}

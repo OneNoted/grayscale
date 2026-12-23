@@ -17,7 +17,7 @@ pub fn Theme.setting<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, s: Sett
         }
         control(mut v)
     }
-    if live { holds(mut v, id) }
+    if live { holds(mut v, id, t.rolls) }
 }
 
 pub fn Theme.switch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, on: bool, move msg: Msg) {

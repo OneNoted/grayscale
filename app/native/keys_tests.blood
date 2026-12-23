@@ -374,13 +374,20 @@ test "typing on the exit node screen searches it, and Enter goes there" {
     press(mut w, mut s, .Backspace, ui.Mods {})
     assert s.exits.query == "f"
     press(mut w, mut s, .Escape, ui.Mods {})
-    assert s.exits.query.is_empty() && !s.exits.is_seeking()
+    assert s.exits.query.is_empty() && w.focused() == grayscale.exits.field()
 }
+
+fn exit_page() -> ui.Id { grayscale.page_id().child("exits").child("page").child("rows").child("place").child("list").child("all") }
+
+fn exit_row(key: str) -> ui.Id { exit_page().child(key).child("row") }
+
+fn exit_map() -> ui.Id { exit_page().child("map").child("world") }
 
 test "clicking an exit node uses it, and typing still searches afterwards" {
     let s = vpn()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 206.0)
+    let row = w.rect_of(exit_row("device/n4")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    click(mut w, mut s, row.x + 120.0, row.y + 20.0)
     assert asked(s) == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
     wait(mut w, mut s)
     typed_text(mut w, mut s, "s")
@@ -426,7 +433,7 @@ test "the wheel scrolls exit nodes anywhere on the page, and settings with it on
     for x in [500.0f32, 700.0, 950.0] {
         let before = s.exits.list.offset()
         feed(mut w, mut s, .Move { x, y: 300.0 })
-        feed(mut w, mut s, .Wheel { x, y: 300.0, dy: 40.0 })
+        feed(mut w, mut s, .Wheel { x, y: 300.0, dy: 10.0 })
         assert s.exits.list.offset() > before
     }
     let t = connected()
@@ -646,7 +653,7 @@ test "the actions of a device are reached with the keyboard, and Escape goes bac
 }
 
 test "the first frame after the window changes size is already laid out for it" {
-    for screen in [grayscale.Screen.Overview, .Devices, .Network] {
+    for screen in [grayscale.Screen.Overview, .Devices, .Exits, .Network] {
         let s = crowd()
         told(mut s, .Ask(.Go(screen)))
         let w = opened(mut s)
@@ -694,4 +701,81 @@ test "a check explains itself under the pointer, and a problem without being ask
     feed(mut w, mut s, .Move { x: 10.0, y: 700.0 })
     for _ in 0..3 { wait(mut w, mut s) }
     assert w.rect_of(why) is .None
+}
+
+fn middle(w: ui.Scene<grayscale.Msg>, id: ui.Id) -> (f32, f32) {
+    let r = w.rect_of(id) ?? ui.Rect.new(-900.0, -900.0, 0.0, 0.0)
+    (r.x + r.w * 0.5, r.y + r.h * 0.5)
+}
+
+test "pointing at a city on the map names it, clicking goes there, and a sleeping one is left alone" {
+    let s = on_map(vpn())
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1300.0 }
+    s.exits.arrange(s.world)
+    let w = ui.Scene.open<grayscale.Msg>(1024, 1400.0, 1300.0)
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+    let world = w.rect_of(exit_map()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    let c = grayscale.exits.chart_for(s.world, s.world.room_at_rest())
+    assert world.w == c.w && world.h == c.h
+    for (name, goes) in [("Malmö", true), ("Stockholm", false), ("Seattle", true)] {
+        let i = s.exits.towns.find_index({ town => town.name == name }) ?? 99
+        let at = c.point(s.exits.spots[i])
+        s.jobs.clear()
+        s.world.running.clear()
+        feed(mut w, mut s, .Move { x: world.x + at.x + 1.0, y: world.y + at.y - 1.0 })
+        assert s.exits.pointed == s.exits.towns[i].key()
+        let card = w.rect_of(exit_map().child("card-place").child("card")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+        assert card.w > 60.0 && card.x >= world.x && card.x + card.w <= world.x + world.w + 0.5 && card.y >= world.y && card.y + card.h <= world.y + world.h
+        click(mut w, mut s, world.x + at.x + 1.0, world.y + at.y - 1.0)
+        assert !asked(s).is_empty() == goes
+        assert !goes || asked(s)[0] is .UseExit { .. }
+    }
+    feed(mut w, mut s, .Move { x: 20.0, y: 1200.0 })
+    assert s.exits.pointed.is_empty()
+}
+
+test "a click that just misses the arrow of a country opens it, and never moves the internet traffic" {
+    let s = on_map(vpn())
+    let w = opened(mut s)
+    let key = "place/true/SE"
+    let more = w.rect_of(exit_row(key).child("more")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert more.h == grayscale.TABLE_ROW
+    for (x, y) in [(more.x + 1.0, more.y + 2.0), (more.x + more.w - 1.0, more.y + more.h - 2.0)] {
+        let before = s.exits.open.len()
+        click(mut w, mut s, x, y)
+        for _ in 0..3 { wait(mut w, mut s) }
+        assert s.exits.open.len() != before
+    }
+    assert !asked(s).any { job => job is .UseExit { .. } }
+}
+
+test "the exit node page draws nothing while nothing happens" {
+    let s = on_map(vpn())
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-mma-wg-001") })
+    s.exits.arrange(s.world)
+    let w = opened(mut s)
+    focused(mut w, mut s, ui.Id.none())
+    for _ in 0..6 { wait(mut w, mut s) }
+    for _ in 0..4 { assert ticked(mut w, mut s) is .Idle }
+}
+
+test "the wheel scrolls exit nodes over the map, the switches and the order as well" {
+    for where_ in ["map", "switch", "order"] {
+        let s = on_map(vpn())
+        prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+        s.world.window = grayscale.Viewport { w: 1100.0, h: 720.0 }
+        s.exits.arrange(s.world)
+        let w = opened(mut s)
+        if where_ == "order" {
+            told(mut s, .Exits(.Scroll(160.0)))
+            w.invalidate()
+            wait(mut w, mut s)
+        }
+        let (x, y) = middle(w, match where_ { "map" => exit_map(), "switch" => exit_row("tell"), _ => exit_page().child("heading/Part.Vpn").child("part").child("order").child("button") })
+        assert x > 0.0 && y > 0.0 && y < 720.0
+        let before = s.exits.list.offset()
+        feed(mut w, mut s, .Move { x, y })
+        feed(mut w, mut s, .Wheel { x, y, dy: 8.0 })
+        assert s.exits.list.offset() > before
+    }
 }

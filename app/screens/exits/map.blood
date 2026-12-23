@@ -1,0 +1,132 @@
+namespace grayscale.exits
+
+priv const GLIDES: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.0 } }
+priv const A_CANVAS: u64 = 100
+priv const RUNS: u64 = 85
+
+@derive(Copy)
+priv struct Run { row: u64, from: u64, to: u64 }
+
+priv fn runs() -> Vec<Run> {
+    let all: Vec<Run> = []
+    for row in 0..LAND_ROWS {
+        let from: Option<u64> = .None
+        for column in 0..=LAND_COLUMNS {
+            if is_land(row, column) { if from is .None { from = .Some(column) }; continue }
+            if from is .Some(start) { all.push(Run { row, from: start, to: column }); from = .None }
+        }
+    }
+    move all
+}
+
+@overflow(wrap)
+priv fn stamp(c: Chart, ink: ui.Color) -> u64 {
+    let sum: u64 = 17
+    for part in [c.cell, c.left, c.top, c.w, c.scale, ink.r, ink.g, ink.b, ink.a] { sum = sum * 1_099_511_628_211 + std.f32.to_bits(part).to_u64() }
+    sum
+}
+
+priv fn draw_land(t: grayscale.Theme, c: Chart, mut v: ui.View<Msg>) {
+    let ink = ui.Color.mix_srgb(t.c.canvas, t.c.track, if t.scheme is .Dark { 0.72 } else { 0.8 })
+    v.col_rev("land", stamp(c, ink), ui.Box.fixed(c.w, c.h)) { mut v =>
+        let all = runs()
+        let dot = std.f32.max(std.f32.floor(c.dots * 0.46 + 0.5), 1.0)
+        let cut = if dot < 3.0 { 0.0 } else { std.f32.floor((dot + 1.0) * 0.25) }
+        let inset = std.f32.floor((c.dots - dot) * 0.5) / c.scale
+        v.stack("dots", ui.Box.fixed(c.w, c.h)) { mut v =>
+            for part in 0..(all.len() + RUNS - 1) / RUNS {
+                v.canvas_static("part-$part", ui.Size { w: c.w, h: c.h }) { mut ctx =>
+                    for i in part * RUNS..std.num.min(all.len(), (part + 1) * RUNS) {
+                        let run = all[i]
+                        for (across, down, faint) in [(0.0f32, cut, false), (cut, 0.0f32, false), (0.0f32, 0.0f32, true)] {
+                            if faint && dot != 3.0 { continue }
+                            let x = c.left + run.from.to_f32() * c.cell + inset + across / c.scale
+                            let y = c.top + run.row.to_f32() * c.cell + inset + dot * 0.5 / c.scale
+                            let wide = (dot - across * 2.0) / c.scale
+                            let end = x + (run.to - run.from - 1).to_f32() * c.cell + wide
+                            ctx.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(end, y), ui.canvas.StrokeStyle { width: (dot - down * 2.0) / c.scale, ink: if faint { ink.with_alpha(ink.a * 0.5) } else { ink }, caps: ui.CAP_DASH, dash_period: c.cell, dash_duty: wide / c.cell })
+                            if cut == 0.0 { break }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, height: f32, over: Option<Place>, mut v: ui.View<Msg>) {
+    let c = chart_for(w, room)
+    let style = v.style(ui.Style { clip_children: height < c.h + UNDER_MAP - 0.5, opacity: ui.clamp01(height / (c.h + UNDER_MAP)) })
+    v.col("map", ui.Box { w: .Fixed(room.width + grayscale.EDGE * 2.0), h: .Fixed(height), pad: ui.Insets.xy(grayscale.EDGE, 0.0), style }) { mut v =>
+        v.stack("world", ui.Box.fixed(c.w, c.h)) { mut v =>
+            draw_land(t, c, mut v)
+            let lit = lit_at(s, c, mut v)
+            draw_lit(lit, 28.0, (if w.trouble() is .Some(_) { t.c.warning } else { t.c.accent }).with_alpha(if t.scheme is .Dark { 0.22 } else { 0.35 }), "halo", c, mut v)
+            draw_towns(s, t, c, over, mut v)
+            draw_lit(lit, 12.0, if w.trouble() is .Some(_) { t.c.warning } else { t.c.text }, "used", c, mut v)
+            for i in 0..s.towns.len() { if s.towns[i].at is .Some(_) && s.towns[i].key() == s.pointed { draw_card(s.towns[i], c.point(s.spots[i]), t, c, mut v) } }
+        }
+        v.on_input { move e => match e.kind {
+            .Move => { let under = s.town_under(c, e.x, e.y); if under == s.pointed { .Pass } else { .Send(.Point(under)) } }
+            .Leave => if s.pointed.is_empty() { .Pass } else { .Send(.Point("")) }
+            .Wheel { dy, .. } => .Send(.Scroll(dy))
+            .Down { button: .Left, .. } => { let under = s.town_under(c, e.x, e.y); match s.towns.find_index({ town => town.online && town.key() == under }) { .Some(i) => .Send(.Use(s.towns[i].way.clone())), .None => .Pass } }
+            _ => .Pass
+        } }
+        v.decorative()
+    }
+}
+
+priv fn lit_at(s: State, c: Chart, mut v: ui.View<Msg>) -> Option<(ui.canvas.Pt, f32)> {
+    let used = s.towns.find_index { town => town.used && town.at is .Some(_) }
+    let lit = v.spring("lit", if used is .Some(_) { 1.0 } else { 0.0 }, grayscale.GROW)
+    let .Some(i) = used else { return .None }
+    let goal = c.point(s.spots[i])
+    .Some((ui.canvas.Pt.new(v.spring("lit-x", goal.x / c.w, GLIDES) * c.w, v.spring("lit-y", goal.y / c.h, GLIDES) * c.h), lit))
+}
+
+priv fn draw_lit(lit: Option<(ui.canvas.Pt, f32)>, width: f32, ink: ui.Color, key: str, c: Chart, mut v: ui.View<Msg>) {
+    let .Some((at, grown)) = lit else { return }
+    v.canvas_static(key, ui.Size { w: c.w, h: c.h }) { mut ctx => ctx.line(at, at, ui.canvas.StrokeStyle { width: width * grown, ink, caps: ui.CAP_ROUND }) }
+}
+
+priv fn draw_towns(s: State, t: grayscale.Theme, c: Chart, over: Option<Place>, mut v: ui.View<Msg>) {
+    let found = [place.clone() for row in s.rows if row is .Place(place) && place.vpn && !place.inner]
+    let seeking = !s.query.is_empty()
+    for part in 0..(s.towns.len() + A_CANVAS - 1) / A_CANVAS {
+        v.canvas_static("towns-$part", ui.Size { w: c.w, h: c.h }) { mut ctx =>
+            for i in part * A_CANVAS..std.num.min(s.towns.len(), (part + 1) * A_CANVAS) {
+                let town = s.towns[i]
+                if town.at is .None || town.used { continue }
+                let at = c.point(s.spots[i])
+                let ink = match grayscale.reach_of(town.away) { .Near => t.c.success, .Middle | .Unknown => t.c.accent, .Far => t.c.edge }
+                let faint = !town.online || (seeking && !found.any({ place => town.lies_in(place) }))
+                let raised = town.key() == s.pointed || (over is .Some(place) && town.lies_in(place))
+                let size = c.mark()
+                if raised { ctx.line(at, at, ui.canvas.StrokeStyle { width: size + 11.0, ink: ink.with_alpha(0.28), caps: ui.CAP_ROUND }) }
+                ctx.line(at, at, ui.canvas.StrokeStyle { width: size + 2.0 + (if raised { 2.0 } else { 0.0 }), ink: t.c.canvas, caps: ui.CAP_ROUND })
+                ctx.line(at, at, ui.canvas.StrokeStyle { width: size + (if raised { 2.0 } else { 0.0 }), ink: if faint && !raised { ink.with_alpha(0.28) } else { ink }, caps: ui.CAP_ROUND })
+            }
+        }
+    }
+}
+
+priv fn draw_card(town: Town, at: ui.canvas.Pt, t: grayscale.Theme, c: Chart, mut v: ui.View<Msg>) {
+    let facts: Vec<str> = []
+    if town.country != town.name { facts.push(town.country.clone()) }
+    if town.used { facts.push("in use") } else if !town.online { facts.push("offline") }
+    if town.away is .Some(km) { facts.push(grayscale.distance_words(km)) }
+    let fact = std.text.join(facts, ", ")
+    let name = v.measure_text(town.name, grayscale.Type.Part.font()) + 1.0
+    let wide = name + v.measure_text(fact, grayscale.Type.Fact.font()) + 36.0
+    let left = std.f32.clamp(at.x - wide * 0.5, 0.0, std.f32.max(c.w - wide, 0.0))
+    let top = if at.y + 54.0 <= c.h { at.y + 16.0 } else { at.y - 16.0 - 38.0 }
+    v.col("card-place", ui.Box { pad: ui.Insets { left, top } }) { mut v =>
+        let style = v.style(ui.Style { blocks_input: false, fade_enter: true, transition: .Curve(grayscale.ENTER), ..t.raised_style() })
+        v.row("card", ui.Box { w: .Fixed(wide), h: .Fixed(38.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0), style }) { mut v =>
+            v.text_box("name", town.name, .Fixed(name), .Fixed(20.0), v.style(t.type_style(.Part, .Text)))
+            t.line(mut v, "fact", fact, .Fact, .Muted)
+        }
+        v.decorative()
+    }
+}

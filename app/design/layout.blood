@@ -13,6 +13,10 @@ pub fn World.room<Msg>(w: World, mut v: ui.View<Msg>) -> Room {
     Room { width: std.f32.clamp(w.window.w - bar - 2.0 * pad, 1.0, WIDEST), pad, height: w.page_height() }
 }
 
+pub fn World.room_at_rest(w: World) -> Room {
+    Room { width: std.f32.clamp(w.page_width() - 2.0 * w.page_pad(), 1.0, WIDEST), pad: w.page_pad(), height: w.page_height() }
+}
+
 pub fn columns(width: f32, least: f32, gap: f32, most: u64) -> u64 {
     std.num.clamp(((width + gap) / (least + gap)).to_u64(), 1, most)
 }
@@ -97,7 +101,7 @@ pub fn table_widths(width: f32, cols: [Column]) -> Vec<f32> {
     move cells
 }
 
-pub struct TableRow { pub spoken: str, pub picked: bool = false, pub menu: Option<Ask> = .None, pub gap: f32 = 0.0 }
+pub struct TableRow { pub spoken: str, pub picked: bool = false, pub here: bool = false, pub off: bool = false, pub menu: Option<Ask> = .None, pub gap: f32 = 0.0 }
 
 @inline
 pub fn Theme.table_row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, spoken: str, picked: bool, move press: Msg, cells: |mut ui.View<Msg>| -> ()) {
@@ -110,12 +114,12 @@ pub fn Theme.table_entry<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, ent
     let side = id.child("main").child("side")
     let style = v.style(ui.Style {
         radius: RADIUS_ROW, corners: .Squircle, focus_for: id
-        bg: .Some(if entry.picked { t.c.selected } else if t.held == side || t.held == side.child("buttons") || t.open == side { t.c.hover } else { ui.Color.clear() })
-        hover_bg: .Some(if entry.picked { t.c.selected } else { t.c.hover }), pressed_bg: .Some(if entry.picked { t.c.selected } else { t.c.pressed })
+        bg: .Some(if entry.picked { t.c.selected } else if entry.here || t.held == side || t.held == side.child("buttons") || t.open == side { t.c.hover } else { ui.Color.clear() })
+        hover_bg: .Some(if entry.picked { t.c.selected } else if entry.off && !entry.here { ui.Color.clear() } else { t.c.hover }), pressed_bg: .Some(if entry.picked { t.c.selected } else if entry.off { ui.Color.clear() } else { t.c.pressed })
     })
     v.row(key, ui.Box { h: .Fixed(TABLE_ROW), align: .Center, gap: entry.gap, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>
-        v.on_click(move press)
-        v.describe(ui.SELECTABLE | (if entry.picked { ui.SELECTED } else { 0 }), entry.spoken)
+        if !entry.off { v.on_click(move press) }
+        v.describe(ui.SELECTABLE | (if entry.picked { ui.SELECTED } else { 0 }) | (if entry.off { ui.DISABLED } else { 0 }), entry.spoken)
         cells(mut v)
     }
     v.on_input { move e => match e.kind {

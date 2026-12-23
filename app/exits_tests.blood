@@ -25,7 +25,7 @@ fn lines(s: grayscale.State) -> Vec<str> {
         .Straight => "straight"
         .Automatic => "automatic"
         .Suggested(id) => "suggested ${id}"
-        .Heading { words, .. } => "# ${words}"
+        .Heading { part, .. } => "# ${part.title()}"
         .Device { id, .. } => match s.world.device(id) { .Some(peer) => peer.name.clone(), .None => id.clone() }
         .Place(place) => if place.fact.is_empty() { place.title.clone() } else { "${place.title}: ${place.fact}" }
         .Server(id) => match s.world.server(id) { .Some(peer) => peer.name.clone(), .None => id.clone() }
@@ -34,10 +34,10 @@ fn lines(s: grayscale.State) -> Vec<str> {
         .Nothing => "nothing"
         .More(count) => "$count more"
         .NearYou => "near you"
-        .Offer => "offer"
-        .Gap | .End => ""
+        .TellMe => "tell me"
+        .Offer(on) => if on { "offered" } else { "offer" }
     } for row in s.exits.rows]
-    [line.clone() for line in all if !line.is_empty()]
+    all
 }
 
 fn servers() -> Vec<tailscale.Peer> {
@@ -75,11 +75,11 @@ fn settled(mut s: grayscale.State, choice: tailscale.ExitChoice) {
 
 test "exit nodes are grouped by country, and by device when nobody knows where they are" {
     let s = travelled(0)
-    assert lines(s) == ["straight", "# In your tailnet", "amsterdam-exit", "# By country", "Japan: Tokyo", "Sweden: 2 cities", "no vpn"]
+    assert lines(s) == ["# Quick choices", "no vpn", "# Your own devices", "amsterdam-exit", "jp-tyo-1", "Sweden: 2 cities"]
     told(mut s, .Exits(.Toggle("false/Sweden")))
-    assert lines(s).len() == 7
+    assert lines(s).len() == 6
     told(mut s, .Exits(.Toggle("false/SW")))
-    assert lines(s)[5..9].to_vec() == ["Sweden: 2 cities", "Gothenburg: se-got-1", "Stockholm", "no vpn"]
+    assert lines(s)[5..8].to_vec() == ["Sweden: 2 cities", "Gothenburg: se-got-1", "Stockholm"]
     told(mut s, .Exits(.Toggle("false/SW/Stockholm")))
     assert lines(s)[7..10].to_vec() == ["Stockholm", "se-sto-1", "se-sto-2"]
 }
@@ -95,7 +95,7 @@ test "using a country picks its best online exit node" {
 
 test "a person’s own devices come before Mullvad, and no server name is shown" {
     let s = vpn()
-    assert lines(s) == ["straight", "# In your tailnet", "amsterdam-exit", "# Mullvad VPN", "Finland: Helsinki", "Serbia: Belgrade", "Sweden: 3 cities", "USA: 2 cities"]
+    assert lines(s) == ["# Quick choices", "# Your own devices", "amsterdam-exit", "# Mullvad", "Finland: Helsinki", "Serbia: Belgrade", "Sweden: 3 cities", "USA: 2 cities"]
     told(mut s, .Exits(.Toggle("true/SE")))
     assert lines(s)[6..10].to_vec() == ["Sweden: 3 cities", "Gothenburg", "Malmö", "Stockholm"]
     for line in lines(s) { assert !line.contains("-wg-") }
@@ -105,18 +105,18 @@ test "search finds countries and cities by the first letters, by code and withou
     let s = vpn()
     for query in ["got", "goth", "GÖT", "gothenburg sweden"] {
         told(mut s, .Exits(.Search(query.clone())))
-        assert lines(s) == ["# Mullvad VPN", "Gothenburg: Sweden"]
+        assert lines(s) == ["# Mullvad", "Gothenburg: Sweden"]
     }
     told(mut s, .Exits(.Search("malmo")))
-    assert lines(s) == ["# Mullvad VPN", "Malmö: Sweden"]
+    assert lines(s) == ["# Mullvad", "Malmö: Sweden"]
     told(mut s, .Exits(.Search("sweden")))
-    assert lines(s) == ["# Mullvad VPN", "Sweden: 3 cities", "Gothenburg", "Malmö", "Stockholm"]
+    assert lines(s) == ["# Mullvad", "Sweden: 3 cities", "Gothenburg", "Malmö", "Stockholm"]
     told(mut s, .Exits(.Search("se")))
-    assert lines(s)[0..2].to_vec() == ["# Mullvad VPN", "Sweden: 3 cities"]
+    assert lines(s)[0..2].to_vec() == ["# Mullvad", "Sweden: 3 cities"]
     assert lines(s).contains("Serbia: Belgrade") && lines(s).contains("Seattle: USA")
     assert !lines(s).contains("Los Angeles: USA")
     told(mut s, .Exits(.Search("us-lax-wg")))
-    assert lines(s) == ["# Mullvad VPN", "us-lax-wg-001"]
+    assert lines(s) == ["# Mullvad", "us-lax-wg-001"]
     told(mut s, .Exits(.Search("atlantis")))
     assert lines(s) == ["nothing"]
 }
@@ -132,7 +132,7 @@ test "the check moves at once, and goes back when Tailscale refuses" {
     let s = vpn()
     choose(mut s, .Country("FI"))
     assert s.world.takes(.Country("FI"))
-    assert s.world.via() == "Finland"
+    assert s.world.via() == "Helsinki"
     finished(mut s, .UseExit { choice: .Device("fi-hel-wg-001"), before: .Direct }, .Failed("Tailscale isn’t answering."))
     assert s.world.takes(.Straight)
     assert s.toast is .Some(toast) && toast.ink is .Danger
@@ -152,7 +152,7 @@ test "a suggestion comes first, and nothing is offered without one" {
     let s = vpn()
     assert !lines(s).contains("automatic")
     told(mut s, .Arrived(.Suggested("fi-hel-wg-001")))
-    assert lines(s)[0..2].to_vec() == ["straight", "automatic"]
+    assert lines(s)[0..2].to_vec() == ["# Quick choices", "automatic"]
     told(mut s, .Arrived(.Suggested("")))
     assert !lines(s).contains("automatic")
     prefer(mut s, tailscale.Prefs { exit: .Automatic })
@@ -199,7 +199,9 @@ test "the last places used are remembered for each account, and gone ones are le
 test "arrow keys walk past headings, open a country and scroll a long list" {
     let s = travelled(600)
     told(mut s, .Exits(.Step(1)))
-    assert s.exits.rows[s.exits.at ?? 99] is .Straight
+    assert s.exits.rows[s.exits.at ?? 99] is .NoVpn
+    told(mut s, .Exits(.Step(1)))
+    assert s.exits.rows[s.exits.at ?? 99] is .Device { .. }
     told(mut s, .Exits(.Step(1)))
     assert s.exits.rows[s.exits.at ?? 99] is .Device { .. }
     told(mut s, .Exits(.Step(1)))
@@ -212,11 +214,11 @@ test "arrow keys walk past headings, open a country and scroll a long list" {
     told(mut s, .Exits(.Spread(false)))
     assert s.exits.rows.len() == before
     told(mut s, .Exits(.Spread(true)))
-    let shown = s.exits.list.shown()
-    assert shown.end - shown.first < 24
     told(mut s, .Exits(.Close))
     told(mut s, .Exits(.Step(-1)))
-    assert s.exits.list.shown().end >= s.exits.rows.len() - 1
+    let .Some(last) = s.exits.plan_at_rest(s.world).slot(s.exits.at ?? 0) else { assert false; return }
+    let offset = ui.engine.points(s.exits.list.offset())
+    assert offset > 0.0 && last.y >= offset && last.y + last.h <= offset + grayscale.exits.list_height(s.world)
 }
 
 test "automatic choice is offered from Tailscale 1.86" {
@@ -288,7 +290,7 @@ test "this device is never offered to itself as an exit node" {
     let s = grayscale.State { screen: .Exits }
     synced(mut s, move status)
     told(mut s, .Arrived(.Suggested("n1")))
-    assert lines(s) == ["straight", "no nodes", "no vpn"]
+    assert lines(s) == ["# Quick choices", "no vpn", "# Your own devices", "no nodes"]
     assert !commands(mut s).contains("Use workbench as exit node")
 }
 
@@ -329,10 +331,10 @@ test "the places used last come before the long list, and stay put while choosin
     let s = vpn()
     choose(mut s, .City { country: "SE", city: "GOT" })
     settled(mut s, .Device("se-got-wg-002"))
-    assert !lines(s).contains("# Last used")
+    assert !lines(s).contains("Gothenburg: Sweden")
     told(mut s, .Ask(.Go(.Exits)))
-    let at = lines(s).view_of().find_index({ line => line == "# Last used" }) ?? 0
-    assert at > 0 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "# Options"
+    let at = lines(s).view_of().find_index({ line => line == "# Quick choices" }) ?? 9
+    assert at == 1 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "# Your own devices"
     let before = lines(s)
     choose(mut s, .Country("FI"))
     settled(mut s, .Device("fi-hel-wg-001"))
@@ -342,14 +344,14 @@ test "the places used last come before the long list, and stay put while choosin
 test "the quick switch offers what is in use, what was used and what is closest" {
     let s = vpn()
     s.world.suggested = "fi-hel-wg-001"
-    assert [item.words.clone() for item in s.ways_out()] == ["Straight to the internet", "Automatic", "Choose an exit node…"]
+    assert [item.words.clone() for item in s.ways_out()] == ["Straight to the internet", "Tailscale’s pick", "Choose an exit node…"]
     for way in [grayscale.Way.Device("n4"), .Country("SE")] {
         choose(mut s, way.clone())
         let .Some(choice) = s.world.choice_for(way) else { assert false; return }
         settled(mut s, choice)
     }
     let items = s.ways_out()
-    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Automatic"]
+    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Tailscale’s pick"]
     assert [item.words.clone() for item in items if item.chosen] == ["Sweden"]
 }
 
@@ -366,8 +368,8 @@ test "the options come before the long list of Mullvad" {
     let s = vpn()
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })
     let all = lines(s)
-    let options = all.find_index({ line => line == "# Options" }) ?? 99
-    assert all[options + 1..options + 4].to_vec() == ["near you", "offer", "# Mullvad VPN"]
+    let options = all.find_index({ line => line == "# While it’s on" }) ?? 99
+    assert all[options - 1] == "offer" && all[options + 1..options + 4].to_vec() == ["near you", "tell me", "# Mullvad"]
 }
 
 test "a country opens and closes in place, and scrolling ends the motion" {
@@ -386,12 +388,12 @@ test "a country opens and closes in place, and scrolling ends the motion" {
 test "a choice stays on its row when the list moves under it" {
     let s = travelled(0)
     prefer(mut s, tailscale.Prefs {})
-    let at = s.exits.rows.find_index({ row => row is .Offer }) ?? 0
+    let at = s.exits.rows.find_index({ row => row is .Offer(_) }) ?? 0
     s.exits.at = .Some(at)
     let offer = s.exits.rows[at].clone()
     told(mut s, .Arrived(.Suggested("n4")))
-    assert !(s.exits.rows[at] is .Offer)
-    assert s.exits.rows[s.exits.at ?? 0] is .Offer
+    assert !(s.exits.rows[at] is .Offer(_))
+    assert s.exits.rows[s.exits.at ?? 0] is .Offer(_)
     s.jobs.clear()
     told(mut s, .Exits(.Press(move offer)))
     assert asked(s) == [grayscale.Job.Change { edit: .RunExitNode(true), undo: .Some(.RunExitNode(false)) }]
@@ -411,5 +413,142 @@ test "Ctrl F searches the exit nodes while they are on screen" {
     told(mut s, .Ask(.Go(.Exits)))
     told(mut s, .Ask(.FindDevice))
     assert s.screen is .Exits
-    assert s.exits.searching
+    assert s.devices.query.is_empty()
+}
+
+fn on_map(s: grayscale.State) -> grayscale.State {
+    let t = s.clone()
+    t.world.relays = [tailscale.Region { id: 3, code: "hel", name: "Helsinki", latitude: 60.17, longitude: 24.94 }]
+    t.world.nearest = 3
+    for server in mut t.world.known.servers {
+        let place = server.location.clone() ?? tailscale.Location {}
+        let (north, east): (f64, f64) = match place.city_code { "GOT" => (57.7, 12.0), "MMA" => (55.6, 13.0), "STO" => (59.3, 18.1), "BEG" => (44.8, 20.5), "SEA" => (47.6, -122.3), "LAX" => (34.1, -118.2), _ => (60.17, 24.94) }
+        server.location = .Some(tailscale.Location { latitude: north, longitude: east, ..place })
+    }
+    t.exits.arrange(t.world)
+    move t
+}
+
+test "a distance is rounded, and nobody hears one without a relay to measure from" {
+    let words = [grayscale.distance_words(km) for km in [0.0f64, 74.0, 412.0, 974.0, 1_160.0, 6_612.0, 16_730.0, 1_004.0]]
+    assert words == ["under 50 km", "50 km", "400 km", "950 km", "1,200 km", "6,600 km", "16,700 km", "1,000 km"]
+    let km = grayscale.kilometres(60.17, 24.94, 40.71, -74.01)
+    assert km > 6_550.0 && km < 6_650.0
+    let s = vpn()
+    assert s.exits.towns.all { town => town.away is .None && town.at is .None }
+    assert s.exits.map_height(s.world, s.world.room_at_rest()) == 0.0
+    let near = on_map(s)
+    assert near.exits.towns.all { town => town.away is .Some(_) && town.at is .Some(_) }
+    assert near.exits.map_height(near.world, near.world.room_at_rest()) > 200.0
+}
+
+test "distances start at Tailscale’s own relay, because a check through an exit node sees another one" {
+    let s = on_map(vpn())
+    s.world.relays.push(tailscale.Region { id: 9, code: "nyc", name: "New York", latitude: 40.71, longitude: -74.01 })
+    s.world.nearest = 9
+    assert s.world.nearest_relay() is .Some(relay) && relay.code == "nyc"
+    let this = s.world.known.this.clone() ?? device("n1", "workbench", true)
+    this.home_region = "hel"
+    s.world.known.this = .Some(this)
+    assert s.world.nearest_relay() is .Some(relay) && relay.code == "hel"
+}
+
+test "the nearest city is a quick choice only while Tailscale suggests nothing" {
+    let s = on_map(vpn())
+    assert lines(s)[1] == "Nearest: Helsinki"
+    told(mut s, .Arrived(.Suggested("rs-beg-wg-001")))
+    assert lines(s)[1] == "automatic" && !lines(s).contains("Nearest: Helsinki")
+}
+
+test "countries can be put in order of distance, and the choice stays on its row" {
+    let s = on_map(vpn())
+    told(mut s, .Exits(.Step(-1)))
+    assert s.exits.rows[s.exits.at ?? 0] is .Place(place) && place.title == "USA"
+    told(mut s, .Exits(.Sort(.Near)))
+    let first = lines(s).find_index({ line => line == "# Mullvad" }) ?? 0
+    assert lines(s)[first + 1..first + 5].to_vec() == ["Finland: Helsinki", "Sweden: 3 cities", "Serbia: Belgrade", "USA: 2 cities"]
+    assert s.exits.rows[s.exits.at ?? 0] is .Place(place) && place.title == "USA"
+}
+
+test "going straight out is one step from any exit node, first with the arrows and always in the header" {
+    let s = vpn()
+    assert !lines(s).contains("straight")
+    for exit in [tailscale.ExitChoice.Device("se-got-wg-002"), .Automatic, .Device("nobody"), .Device("n4")] {
+        prefer(mut s, tailscale.Prefs { exit: exit.clone() })
+        s.exits.at = .None
+        told(mut s, .Exits(.Search("sweden")))
+        assert lines(s).contains("straight")
+        told(mut s, .Exits(.Close))
+        told(mut s, .Exits(.Step(1)))
+        assert s.exits.rows[s.exits.at ?? 99] is .Straight
+        s.jobs.clear()
+        s.world.running.clear()
+        told(mut s, .Exits(.PressCurrent))
+        assert asked(s) == [grayscale.Job.UseExit { choice: .Direct, before: exit.clone() }]
+        s.world.running.clear()
+    }
+}
+
+test "the title says where you are, and that nothing gets out when it doesn’t" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs {})
+    assert grayscale.exits.headline(s.world).title == "No exit node in use"
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    assert grayscale.exits.headline(s.world).title == "You’re in Gothenburg, Sweden"
+    s.world.exit_since = .None
+    assert !grayscale.exits.headline(s.world).words.contains("On for")
+    s.world.exit_since = .Some(std.time.Timestamp { ns: s.world.now.ns - 720_000_000_000 })
+    assert grayscale.exits.headline(s.world).words == "Websites see a Mullvad address instead of yours. On for 12 minutes."
+    for server in mut s.world.known.servers { server.online = false }
+    let head = grayscale.exits.headline(s.world)
+    assert head.title == "You can’t reach the internet" && head.ink is .Warning && head.words == "Gothenburg is offline."
+    prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
+    s.world.delays.insert("n4", .Took(11.0))
+    assert grayscale.exits.headline(s.world).title == "You go out through amsterdam-exit"
+    assert grayscale.exits.headline(s.world).words.contains("It’s 11 ms away.")
+}
+
+test "every row has a place of its own, at any width" {
+    let s = on_map(vpn())
+    prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+    told(mut s, .Exits(.Toggle("true/SE")))
+    for width in [420.0f32, 608.0, 804.0, 1104.0, 1600.0] {
+        let laid = grayscale.exits.plan(s.exits.rows, width, 300.0)
+        assert laid.slots.len() == s.exits.rows.len()
+        for a in laid.slots {
+            assert a.x >= 0.0 && a.x + a.w <= width + grayscale.EDGE * 2.0 + 0.5 && a.y >= 300.0 && a.y + a.h <= laid.height
+            for b in laid.slots { assert a.row == b.row || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01 || a.x + a.w - grayscale.EDGE <= b.x + grayscale.EDGE || b.x + b.w - grayscale.EDGE <= a.x + grayscale.EDGE }
+        }
+    }
+}
+
+test "Right opens a country, then walks to the column beside it, and Left comes back" {
+    let s = on_map(vpn())
+    s.world.window.w = 1400.0
+    prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+    let at = s.exits.rows.find_index({ row => row is .Device { .. } }) ?? 0
+    s.exits.at = .Some(at)
+    told(mut s, .Exits(.Spread(true)))
+    assert s.exits.rows[s.exits.at ?? 0] is .NearYou
+    told(mut s, .Exits(.Spread(false)))
+    assert s.exits.at == .Some(at)
+}
+
+test "a city is picked by the nearest dot, also where cities crowd, and at the edge of the map" {
+    let near = [(75.4f32, 9.6f32), (75.4, 9.6), (75.6, 9.7), (-1.0, -1.0), (76.0, 9.6), (149.0, 40.0)]
+    let spots = grayscale.exits.spread(near, 1.1)
+    assert spots[3] == (-1.0f32, -1.0f32) && spots[5] == near[5]
+    for i in 0..spots.len() {
+        if i == 3 { continue }
+        let moved = std.f32.sqrt((spots[i].0 - near[i].0) * (spots[i].0 - near[i].0) + (spots[i].1 - near[i].1) * (spots[i].1 - near[i].1))
+        assert moved < 2.0
+        for k in i + 1..spots.len() { assert k == 3 || std.f32.sqrt((spots[i].0 - spots[k].0) * (spots[i].0 - spots[k].0) + (spots[i].1 - spots[k].1) * (spots[i].1 - spots[k].1)) > 1.0 }
+    }
+    let s = on_map(vpn())
+    let c = grayscale.exits.chart_for(s.world, s.world.room_at_rest())
+    for i in 0..s.exits.towns.len() {
+        let at = c.point(s.exits.spots[i])
+        assert s.exits.town_under(c, at.x, at.y) == s.exits.towns[i].key()
+    }
+    assert s.exits.town_under(c, 5.0, c.h - 5.0).is_empty()
 }

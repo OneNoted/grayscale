@@ -43,7 +43,7 @@ test "each city is one town with its best server" {
     ]
     let s = sweden(servers)
     assert town_words(s) == ["Gothenburg, Sweden, 2 by got-2", "Malmö, Sweden, 1 by mma-1, asleep", "Stockholm, Sweden, 1 by sto-1"]
-    assert s.exits.towns.all { town => town.delay is .None && town.code == "SE" }
+    assert s.exits.towns.all { town => town.away is .None && town.code == "SE" }
     let lost_place = servers.clone()
     lost_place[0].location = .Some(tailscale.Location { latitude: 400.0, ..servers[0].location.clone() ?? tailscale.Location {} })
     assert town_words(sweden(lost_place))[2] == "Stockholm, Sweden, 1 by sto-1, nowhere"

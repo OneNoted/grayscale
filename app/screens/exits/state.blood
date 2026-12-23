@@ -13,10 +13,21 @@ pub struct Place {
     pub best: str
     pub online: bool
     pub vpn: bool
+    pub away: Option<f64> = .None
     pub more: str = ""
     pub open: bool = false
     pub inner: bool = false
 }
+
+@derive(Copy, Eq, Show)
+pub enum Order { Name, Near }
+
+pub const ORDERS: [Order; 2] = [.Name, .Near]
+
+pub fn Order.title(o: Order) -> str { match o { .Name => "By name", .Near => "Nearest first" } }
+
+@derive(Copy, Eq, Show)
+pub enum Part { Quick, Own, While, Vpn }
 
 @derive(Eq)
 pub enum Row {
@@ -24,8 +35,7 @@ pub enum Row {
     Straight
     Automatic
     Suggested { device: str }
-    Heading { words: str, measures: bool, tight: bool }
-    Gap
+    Heading { part: Part, count: str, wide: bool }
     Device { id: str, inner: bool }
     Place { place: Place }
     Server { id: str }
@@ -34,17 +44,21 @@ pub enum Row {
     Nothing
     More { count: u64 }
     NearYou
-    Offer
-    End
+    TellMe
+    Offer { on: bool }
 }
 
 pub struct State {
     pub query: str = ""
-    pub searching: bool = false
     pub spent: bool = false
+    pub order: Order = .Name
     pub open: Vec<str> = []
     pub rows: Vec<Row> = []
     pub towns: Vec<Town> = []
+    pub spots: Vec<(f32, f32)> = []
+    places: Vec<(f32, f32)> = []
+    cell: f32 = 0.0
+    pub pointed: str = ""
     pub at: Option<u64> = .None
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
     pub waiting: Vec<Job> = []
@@ -54,6 +68,7 @@ pub struct State {
     pub folds: f32 = 0.0
 }
 
+@derive(Eq)
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Search { query: str }
@@ -66,17 +81,25 @@ pub enum Msg {
     Press { row: Row }
     PressCurrent
     Scroll { dy: f32 }
+    Sort { order: Order }
+    Point { town: str }
     Measure
 }
 
-pub fn Row.is_choice(row: Row) -> bool { !(row is .Trouble | .Heading { .. } | .Gap | .Nothing | .More(_) | .End) }
+pub fn Part.title(part: Part) -> str {
+    match part { .Quick => "Quick choices", .Own => "Your own devices", .While => "While it’s on", .Vpn => "Mullvad" }
+}
+
+pub fn Row.is_choice(row: Row) -> bool { !(row is .Heading { .. } | .Nothing | .More(_)) }
+
+pub fn Row.is_inner(row: Row) -> bool { (row is .Device { inner, .. } && inner) || (row is .Place(place) && place.inner) }
 
 pub fn Row.key(row: Row, at: u64) -> str {
     match row {
         .Trouble => "trouble"
         .Straight => "straight"
         .Automatic | .Suggested(_) => "automatic"
-        .Heading { words, .. } => "heading/${words}"
+        .Heading { part, .. } => "heading/${std.text.show(part)}"
         .Device { id, .. } => "device/${id}"
         .Place(place) => if place.key.is_empty() { "recent/${place.country}/${place.city}" } else { "place/${place.key}" }
         .Server(id) => "server/${id}"
@@ -84,18 +107,8 @@ pub fn Row.key(row: Row, at: u64) -> str {
         .NoNodes => "no-nodes"
         .Nothing => "nothing"
         .NearYou => "near"
-        .Offer => "offer"
-        .End => "end"
-        .Gap | .More(_) => "row-${at}"
-    }
-}
-
-pub fn Row.height(row: Row) -> f32 {
-    match row {
-        .Heading { tight, .. } => if tight { 28.0 } else { 56.0 }
-        .Gap => 28.0
-        .Nothing => 160.0
-        .End => 40.0
-        _ => grayscale.ROW
+        .TellMe => "tell"
+        .Offer(_) => "offer"
+        .More(_) => "row-${at}"
     }
 }

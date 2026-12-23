@@ -90,7 +90,7 @@ pub fn State.ways_out(s: State) -> Vec<Item> {
     let items = [Item { words: w.way_title(.Straight), chosen: w.takes(.Straight), ask: .Leave(.Straight) }].to_vec()
     if !w.takes(.Straight) {
         let way = w.way_in_use(s.habits)
-        items.push(Item { words: w.way_title(way), note: if way is .Automatic && w.exit_node() is .Some(node) { w.short_name_of(node) } else { "" }, chosen: true, ask: .Leave(move way) })
+        items.push(Item { words: w.way_title(way), note: if way is .Automatic && w.exit_node() is .Some(node) { w.spot_of(node) } else { "" }, chosen: true, ask: .Leave(move way) })
     }
     let recent = w.recent(s.habits)
     for way in recent {
@@ -98,7 +98,7 @@ pub fn State.ways_out(s: State) -> Vec<Item> {
         items.push(Item { words: w.way_title(way), note: delay, ask: .Leave(way.clone()) })
     }
     if !w.takes(.Automatic) && !recent.contains(.Automatic) && exits.chooses_by_itself(w.known.version) && w.suggestion() is .Some(best) {
-        items.push(Item { words: "Automatic", note: w.short_name_of(best), ask: .Leave(.Automatic) })
+        items.push(Item { words: w.way_title(.Automatic), note: w.spot_of(best), ask: .Leave(.Automatic) })
     }
     if items.len() < 3 { items.push(Item { words: "Choose an exit node…", ask: .Go(.Exits) }) }
     move items

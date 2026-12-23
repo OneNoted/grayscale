@@ -1,0 +1,53 @@
+namespace grayscale
+
+priv const EARTH_KM: f64 = 6371.0
+priv const RADIANS: f64 = 0.017453292519943295
+priv const NEAR_KM: f64 = 2000.0
+priv const MIDDLE_KM: f64 = 7000.0
+
+pub fn World.take_bearings(mut w: World, report: tailscale.NetworkReport) {
+    w.relays = [relay.derp.clone() for relay in report.latencies]
+    w.nearest = match report.nearest { .Some(relay) => relay.id, .None => 0 }
+    if report.nearest is .Some(relay) && !w.relays.any({ other => other.id == relay.id }) { w.relays.push(relay.clone()) }
+}
+
+pub fn World.nearest_relay(w: World) -> Option<view tailscale.Region> {
+    let home = match w.known.this { .Some(this) => this.home_region.clone(), .None => "" }
+    for i in 0..w.relays.len() { if !home.is_empty() && w.relays[i].code == home && w.relays[i].has_place() { return .Some(w.relays[i]) } }
+    for i in 0..w.relays.len() { if w.relays[i].id == w.nearest && w.relays[i].has_place() { return .Some(w.relays[i]) } }
+    .None
+}
+
+priv fn tailscale.Region.has_place(r: tailscale.Region) -> bool { is_place(r.latitude, r.longitude) }
+
+pub fn is_place(north: f64, east: f64) -> bool { !(north == 0.0 && east == 0.0) && north >= -90.0 && north <= 90.0 && east >= -180.0 && east <= 180.0 }
+
+pub fn World.kilometres_to(w: World, place: tailscale.Location) -> Option<f64> {
+    let .Some(relay) = w.nearest_relay() else { return .None }
+    if !is_place(place.latitude, place.longitude) { return .None }
+    .Some(kilometres(relay.latitude, relay.longitude, place.latitude, place.longitude))
+}
+
+pub fn kilometres(north: f64, east: f64, to_north: f64, to_east: f64) -> f64 {
+    let up = std.f64.sin((to_north - north) * RADIANS * 0.5)
+    let across = std.f64.sin((to_east - east) * RADIANS * 0.5)
+    let part = up * up + std.f64.cos(north * RADIANS) * std.f64.cos(to_north * RADIANS) * across * across
+    2.0 * EARTH_KM * std.f64.asin(std.f64.sqrt(std.f64.min(part, 1.0)))
+}
+
+pub fn distance_words(km: f64) -> str {
+    if km < 50.0 { return "under 50 km" }
+    let step: f64 = if km < 1000.0 { 50.0 } else { 100.0 }
+    let whole = ((km / step + 0.5).to_u64() * step.to_u64())
+    if whole < 1000 { return "$whole km" }
+    let rest = std.text.show(whole % 1000)
+    "${whole / 1000},${"000"[0..3 - rest.len()]}$rest km"
+}
+
+@derive(Copy, Eq, Show)
+pub enum Reach { Unknown, Near, Middle, Far }
+
+pub fn reach_of(km: Option<f64>) -> Reach {
+    let .Some(away) = km else { return .Unknown }
+    if away < NEAR_KM { .Near } else if away < MIDDLE_KM { .Middle } else { .Far }
+}

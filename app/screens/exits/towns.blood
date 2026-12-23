@@ -10,8 +10,14 @@ pub struct Town {
     pub servers: u64
     pub online: bool
     pub used: bool
-    pub delay: Option<f64>
+    pub away: Option<f64>
     pub at: Option<(f32, f32)>
+}
+
+pub fn Town.key(t: Town) -> str { "${t.code}/${t.name}" }
+
+pub fn Town.lies_in(t: Town, place: Place) -> bool {
+    place.vpn && t.code == place.country && (place.city.is_empty() || (t.way is .City { city, .. } && city == place.city))
 }
 
 fn towns(w: grayscale.World, countries: Vec<Country>) -> Vec<Town> {
@@ -25,11 +31,21 @@ fn towns(w: grayscale.World, countries: Vec<Country>) -> Vec<Town> {
             list.push(Town {
                 name: city.name.clone(), country: country.name.clone(), code: country.key.clone()
                 way: .City { country: country.key.clone(), city: city.key.clone() }, best: best.id.clone()
-                servers: city.nodes.len(), online: best.online, at
+                servers: city.nodes.len(), online: best.online, at, away: away(w, best)
                 used: w.picked_node() is .Some(node) && city.nodes.any({ i => servers[i].id == node.id })
-                delay: if w.delays.get_view(best.id) is .Some(.Took(ms)) { .Some(ms) } else { .None }
             })
         }
     }
     move list
+}
+
+pub fn away(w: grayscale.World, peer: tailscale.Peer) -> Option<f64> { match peer.location { .Some(place) => w.kilometres_to(place), .None => .None } }
+
+pub fn State.nearest(s: State) -> Option<Town> {
+    let best: Option<u64> = .None
+    let least = std.f64.MAX
+    for i in 0..s.towns.len() {
+        if s.towns[i].online && s.towns[i].away is .Some(km) && km < least { least = km; best = .Some(i) }
+    }
+    match best { .Some(i) => .Some(s.towns[i].clone()), .None => .None }
 }

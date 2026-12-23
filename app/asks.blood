@@ -45,6 +45,7 @@ pub enum Ask {
     Later { ms: i64, ask: Box<Ask> }
     Serve { msg: serve.Msg }
     Network { msg: network.Msg }
+    Places { msg: exits.Msg }
     Fine { finding: Finding }
     Wish { wish: Wish }
     Quit

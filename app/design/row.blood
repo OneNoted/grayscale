@@ -29,6 +29,7 @@ pub struct Row {
     pub picked: bool = false
     pub lit: bool = false
     pub tall: bool = false
+    pub height: f32 = ROW
     pub phase: Phase = .Ready
     pub progress: Option<Progress> = .None
     pub still: bool = false
@@ -59,7 +60,7 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
         bg: .Some(r.ground(t, lit)), pressed_bg: if live && !r.picked { .Some(t.c.pressed) } else { .None }
         animate: r.moves, fade_enter: r.moves, fade_exit: r.moves, snap_children: true
     })
-    v.stack(key, ui.Box { h: .Fixed(if r.tall { TALL } else { ROW }), style }) { mut v =>
+    v.stack(key, ui.Box { h: .Fixed(if r.tall { TALL } else { r.height }), style }) { mut v =>
         if live { v.on_click(move press ?? Msg.asking(.Hold(side))) }
         v.describe((if r.chosen || r.picked { ui.SELECTED } else { 0 }) | (if r.phase is .Off { ui.DISABLED } else { 0 }), r.spoken())
         v.row("main", ui.Box { h: .Fill, gap: GAP, align: .Center, pad: ui.Insets { left: EDGE + r.inset } }) { mut v =>
@@ -105,7 +106,9 @@ priv fn Theme.row_sign<Msg>(t: Theme, mut v: ui.View<Msg>, r: Row) {
 priv fn Theme.row_words<Msg>(t: Theme, mut v: ui.View<Msg>, r: Row) {
     let value = if r.value.is_empty() { 0.0 } else { v.measure_text(r.value, r.value_type.font()) + GAP }
     let fact = if r.fact.is_empty() { 0.0 } else { std.f32.min(v.measure_text(r.fact, r.fact_type.font()), 120.0) + 10.0 }
-    let room = std.f32.max(r.width_in(t) - r.lead() - std.f32.max(value, if r.acts is .Never { 0.0 } else { r.room }) - fact, 80.0)
+    let space = r.width_in(t) - r.lead() - std.f32.max(value, if r.acts is .Never { 0.0 } else { r.room })
+    let spare = std.f32.max(space - v.measure_text(r.name, r.name_type.font()) - 1.0, std.f32.min(fact, 50.0))
+    let room = std.f32.max(space - std.f32.min(fact, spare), 80.0)
     let ink: Ink = if r.chosen { .Accent } else if r.phase is .Off { .Secondary } else { r.tint }
     let name = shortened(mut v, r.name, r.name_type.font(), room)
     v.row("words", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>

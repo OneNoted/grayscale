@@ -51,6 +51,8 @@ pub struct World {
     asked: Map<str, Asked> = Map.new()
     pub pulses: Map<str, Vec<f32>> = Map.new()
     pub up_since: Option<std.time.Timestamp> = .None
+    pub relays: Vec<tailscale.Region> = []
+    pub nearest: u64 = 0
     pub exit_since: Option<std.time.Timestamp> = .None
     exit_was: Option<str> = .None
     exit_seen: i64 = 0

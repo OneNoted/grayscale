@@ -1,0 +1,142 @@
+namespace grayscale.exits
+
+pub const LINE: f32 = 44.0
+priv const HEADING: f32 = 30.0
+priv const APART: f32 = 30.0
+priv const BETWEEN: f32 = 36.0
+priv const COLUMN: f32 = 280.0
+priv const COUNTRY: f32 = 232.0
+priv const BESIDE: f32 = 36.0
+priv const SHORT: u64 = 8
+priv const WRAPS: f32 = 326.0
+
+@derive(Copy, Eq, Show)
+pub struct Slot { pub row: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+@derive(Copy)
+pub struct Gap { pub at: u64 = 0, pub skip: u64 = 0, pub height: f32 = 0.0 }
+
+pub struct Plan {
+    pub slots: Vec<Slot> = []
+    pub panel: Option<ui.Rect> = .None
+    pub gap: Option<ui.Rect> = .None
+    pub height: f32 = 0.0
+}
+
+pub fn Row.height(row: Row, wide: bool, width: f32 = grayscale.WIDEST) -> f32 {
+    match row {
+        .Trouble | .Straight => 0.0
+        .Heading { .. } => HEADING
+        .NearYou => if width < WRAPS { grayscale.TALL + 20.0 } else { grayscale.TALL }
+        .Offer(true) => grayscale.TALL
+        .Nothing => 180.0
+        _ => if wide { grayscale.TABLE_ROW } else { LINE }
+    }
+}
+
+priv fn Plan.put(mut p: Plan, rows: [Row], i: u64, x: f32, y: f32, w: f32, wide: bool, gap: Gap) -> f32 {
+    if i >= gap.at && i < gap.at + gap.skip { return y }
+    let h = rows[i].height(wide, w)
+    p.slots.push(Slot { row: i, x, y, w, h })
+    if gap.at != i + 1 { return y + h }
+    p.gap = .Some(ui.Rect.new(x, y + h, w, gap.height))
+    y + h + gap.height
+}
+
+pub fn plan(rows: [Row], width: f32, top: f32, gap: Gap = Gap {}) -> Plan {
+    let p = Plan {}
+    let starts = [i for i in 0..rows.len() if rows[i] is .Heading { .. } | .Nothing]
+    let count = grayscale.columns(width, COLUMN, BETWEEN, 3)
+    let column = grayscale.column_width(width, count, BETWEEN)
+    let tops = Vec.filled(count, top)
+    for s in 0..starts.len() {
+        let end = if s + 1 < starts.len() { starts[s + 1] } else { rows.len() }
+        let .Heading { part, wide, .. } = rows[starts[s]] else { continue }
+        if wide { continue }
+        let k: u64 = 0
+        for other in 1..count { if tops[other] < tops[k] { k = other } }
+        let y = if tops[k] > top { tops[k] + APART } else { top }
+        let inset: f32 = if part is .While { 20.0 } else { 0.0 }
+        let (x, w, from) = (k.to_f32() * (column + BETWEEN) + inset, column + grayscale.EDGE * 2.0 - inset * 2.0, y)
+        if part is .While { y += 14.0 }
+        for i in starts[s]..end { y = p.put(rows, i, x, y, w, false, gap) }
+        if part is .While {
+            y += 10.0
+            p.panel = .Some(ui.Rect.new(x - inset + grayscale.EDGE, from, column, y - from))
+        }
+        tops[k] = y
+    }
+    let y = top
+    for each in tops { y = std.f32.max(y, each) }
+    for s in 0..starts.len() {
+        let end = if s + 1 < starts.len() { starts[s + 1] } else { rows.len() }
+        if rows[starts[s]] is .Heading { wide, .. } && !wide { continue }
+        if y > top { y += APART }
+        y = p.put(rows, starts[s], 0.0, y, width + grayscale.EDGE * 2.0, true, gap) + 4.0
+        y = p.spread(rows, starts[s] + 1, end, width, y, gap)
+    }
+    p.height = y + 32.0
+    move p
+}
+
+priv fn Plan.spread(mut p: Plan, rows: [Row], from: u64, end: u64, width: f32, top: f32, gap: Gap) -> f32 {
+    let many = [1u64 for i in from..end if !rows[i].is_inner() && !(rows[i] is .More(_))].len()
+    let count = grayscale.columns(width, COUNTRY, BESIDE, 5)
+    let column = grayscale.column_width(width, count, BESIDE)
+    let each = std.num.max((many + count - 1) / count, std.num.min(many, SHORT))
+    let tops = Vec.filled(count, top)
+    let (seen, k): (u64, u64) = (0, 0)
+    for i in from..end {
+        if rows[i] is .More(_) { continue }
+        if !rows[i].is_inner() { k = seen / each; seen += 1 }
+        tops[k] = p.put(rows, i, k.to_f32() * (column + BESIDE), tops[k], column + grayscale.EDGE * 2.0, true, gap)
+    }
+    let y = top
+    for one in tops { y = std.f32.max(y, one) }
+    for i in from..end { if rows[i] is .More(_) { y = p.put(rows, i, 0.0, y, width + grayscale.EDGE * 2.0, true, gap) } }
+    y
+}
+
+pub fn Plan.slot(p: Plan, row: u64) -> Option<Slot> {
+    for slot in p.slots { if slot.row == row { return .Some(slot) } }
+    .None
+}
+
+pub fn Plan.beside(p: Plan, rows: [Row], row: u64, right: bool) -> Option<u64> {
+    let .Some(from) = p.slot(row) else { return .None }
+    let best: Option<u64> = .None
+    let least = std.f32.MAX
+    for slot in p.slots {
+        if !rows[slot.row].is_choice() || (if right { slot.x <= from.x + 40.0 } else { slot.x >= from.x - 40.0 }) { continue }
+        let (across, down) = (std.f32.abs(slot.x - from.x), std.f32.abs(slot.y + slot.h * 0.5 - from.y - from.h * 0.5))
+        if down > 200.0 || across + down * 2.0 >= least { continue }
+        least = across + down * 2.0
+        best = .Some(slot.row)
+    }
+    best
+}
+
+pub struct Fold { pub at: u64, pub rows: Vec<Row>, pub open: bool, pub from: f32 }
+
+pub fn fold_between(before: Vec<Row>, after: Vec<Row>, place: str, from: f32) -> Option<Fold> {
+    let .Some(owner) = after.find_index({ row => row is .Place(shown) && shown.key == place }) else { return .None }
+    let open = after.len() > before.len()
+    let (short, long) = if open { (before.clone(), after.clone()) } else { (after.clone(), before.clone()) }
+    let count = long.len() - short.len()
+    if count == 0 { return .None }
+    for i in owner + 1..short.len() { if short[i].key(0) != long[i + count].key(0) { return .None } }
+    .Some(Fold { at: owner + 1, rows: long[owner + 1..owner + 1 + count].to_vec(), open, from })
+}
+
+pub fn State.gap(s: State, landed: f32) -> Option<(Gap, f32)> {
+    let .Some(fold) = s.fold else { return .None }
+    if landed == s.folds { return .None }
+    let grown = std.f32.max(landed - s.folds + (if fold.open { 1.0 } else { 0.0 }), 0.0)
+    let owner = s.rows[fold.at - 1]
+    let wide = false
+    for i in 0..fold.at { if s.rows[i] is .Heading { wide: spans, .. } { wide = spans } }
+    let whole: f32 = 0.0
+    for row in fold.rows { whole += row.height(wide) }
+    if !(owner is .Place(_)) { return .None }
+    .Some((Gap { at: fold.at, skip: if fold.open { fold.rows.len() } else { 0 }, height: whole * grown }, grown))
+}
