@@ -26,6 +26,7 @@ pub struct Watch {
 }
 
 priv const APART_NS: i64 = 60_000_000_000
+priv const HOUR_NS: i64 = 3_600_000_000_000
 priv const APART_WATCHED_NS: i64 = 4_000_000_000
 
 fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Fs } {
@@ -77,9 +78,16 @@ fn World.is_survey_due(w: World, watched: bool) -> bool {
 
 fn World.forget_surveys(mut w: World) { w.running.retain { ticket => !(ticket.job is .Survey(_)) } }
 
+fn State.is_update_due(s: State) -> bool {
+    if !(s.world.known.backend is .Running) || s.settings.update is .Asking { return false }
+    let wait = if s.settings.update is .Answered(.Unchecked(_)) { HOUR_NS } else { DAY_NS }
+    s.settings.update is .Unasked || s.world.now.ns - s.update_asked >= wait
+}
+
 fn State.survey(mut s: State, due: bool) {
     if !due { return }
-    if s.settings.update is .Unasked && s.world.known.backend is .Running {
+    if s.is_update_due() {
+        s.update_asked = s.world.now.ns
         settings.begin(mut s.settings, .Check)
         s.start_job(.Settings(.Check))
     }

@@ -68,7 +68,7 @@ priv fn draw_findings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
             let news = news(w, finding)
             t.row(mut v, "finding ${finding.id}", grayscale.Row {
                 icon: .Some(news.icon), ink: news.ink, name: news.title.clone(), fact: news.fact.clone(), acts: .Pointed, moves: true
-            }, .Some(.Ask(news.ask.clone()))) { mut v =>
+            }, .Some(.Ask(place(w, news.ask)))) { mut v =>
                 t.act(mut v, "go", news.verb, .Label, .Ask(news.ask.clone()))
                 t.quiet_act(mut v, "fine", "That’s fine", .Label, .Ask(.Fine(finding.clone())))
             }

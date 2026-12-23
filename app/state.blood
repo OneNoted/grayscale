@@ -36,6 +36,7 @@ pub struct State {
     pub habits: Vec<Habit> = []
     meant: Option<Way> = .None
     pub proc: str = ""
+    update_asked: i64 = 0
     opener: ui.Id = ui.Id.none()
     holds: u64 = 0
     opening: str = ""

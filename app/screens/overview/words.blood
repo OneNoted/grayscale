@@ -33,6 +33,14 @@ pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
     }
 }
 
+pub fn place(w: grayscale.World, ask: grayscale.Ask) -> grayscale.Ask {
+    match ask {
+        .Serve(_) | .Run(_) => .Go(.Exposure)
+        .SignIn => match w.known.this { .Some(this) => .Reveal(this.id.clone()), .None => .Go(.Devices) }
+        _ => ask.clone()
+    }
+}
+
 pub fn tunnel_name(tunnel: exposure.Tunnel) -> str {
     if tunnel.kind is .Ssh { if tunnel.through.is_empty() { "SSH tunnel" } else { "SSH tunnel to ${tunnel.through}" } } else { tunnel.kind.name() }
 }

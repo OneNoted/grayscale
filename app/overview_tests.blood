@@ -118,6 +118,38 @@ test "a flat stretch of the graph is one line, and a small graph has half the po
     assert grayscale.pairs(flat, true) == [7.0, 0.0, 2.5]
 }
 
+test "clicking a finding goes to it, and only its word changes anything" {
+    let w = connected().world
+    assert grayscale.overview.place(w, .Serve(.Unpublish(page("http://127.0.0.1:3000", true)))) == .Go(.Exposure)
+    assert grayscale.overview.place(w, .Run(.DropShare(tailscale.Share { name: "app", path: "/srv/app" }))) == .Go(.Exposure)
+    assert grayscale.overview.place(w, .SignIn) == .Reveal("n1")
+    assert grayscale.overview.place(w, .Go(.Network)) == .Go(.Network)
+}
+
+test "an update is asked for once a day, and an hour after a failure" {
+    let s = grayscale.State {}
+    synced(mut s, network(.Running))
+    let check = grayscale.Job.Settings(.Check)
+    assert asked(s).contains(check)
+    finished(mut s, check.clone(), .Settings(.Unchecked("offline")))
+    for (hours, wanted) in [(0i64, false), (1, true)] {
+        s.jobs.clear()
+        s.world.forget_surveys()
+        s.world.now.ns += hours * HOUR_NS
+        s.world.watch.at = 0
+        told(mut s, .Ask(.Go(.Overview)))
+        assert asked(s).contains(check) == wanted
+    }
+    finished(mut s, check.clone(), .Settings(.Checked(.NoneKnown)))
+    for (hours, wanted) in [(2i64, false), (24, true)] {
+        s.jobs.clear()
+        s.world.forget_surveys()
+        s.world.now.ns += hours * HOUR_NS
+        told(mut s, .Ask(.Go(.Overview)))
+        assert asked(s).contains(check) == wanted
+    }
+}
+
 test "the title is the news" {
     let s = connected()
     assert grayscale.overview.title(s.world) == "3 devices online"

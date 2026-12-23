@@ -78,7 +78,7 @@ pub fn Reading.target(r: Reading) -> Option<tailscale.ServeTarget> {
 
 pub fn Reading.words(r: Reading) -> str {
     match r {
-        .App(url) => if url.starts_with("http://127.0.0.1:") { "The app on port ${url.replace("http://127.0.0.1:", "")} opens at" } else { "What runs at ${place_of(url)} opens at" }
+        .App(url) => if url.starts_with("http://127.0.0.1:") && is_number(url.replace("http://127.0.0.1:", "")) { "The app on port ${url.replace("http://127.0.0.1:", "")} opens at" } else { "What runs at ${place_of(url)} opens at" }
         .Folder(path) => "The files in ${if path == "/" { "/" } else { grayscale.files.file_name(path) }} open at"
         .Text(_) => "This text opens at"
         .Nothing | .Wrong(_) => ""

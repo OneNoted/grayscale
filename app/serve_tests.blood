@@ -49,8 +49,8 @@ test "one field understands a port, an address, a folder and text" {
 }
 
 test "it says in words what it understood" {
-    let said = [grayscale.serve.read(words, "/home/mira").words() for words in ["5173", "nas:8080", "~/Pictures/holiday photos", "Back on Monday"]]
-    assert said == ["The app on port 5173 opens at", "What runs at nas:8080 opens at", "The files in holiday photos open at", "This text opens at"]
+    let said = [grayscale.serve.read(words, "/home/mira").words() for words in ["5173", "http://127.0.0.1:5173/app", "nas:8080", "~/Pictures/holiday photos", "Back on Monday"]]
+    assert said == ["The app on port 5173 opens at", "What runs at localhost:5173/app opens at", "What runs at nas:8080 opens at", "The files in holiday photos open at", "This text opens at"]
 }
 
 test "the port outside is one nobody uses, so nothing is replaced or made public by accident" {
