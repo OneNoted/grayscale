@@ -157,12 +157,14 @@ priv fn draw_recent(s: State, w: grayscale.World, t: grayscale.Theme, width: f32
                 if width > 420.0 && grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: 96.0, h: 24.0 }, samples) }
                 t.dot(mut v, "dot", peer.online)
             }
+            grayscale.takes_ring(mut v)
         }
         if w.devices().len() > RECENT + 1 {
             t.row(mut v, "all", 40.0, false, .Ask(.Go(.Devices))) { mut v =>
                 t.line(mut v, "label", "See all ${w.devices().len()} devices", .Label, .Accent)
                 t.icon(mut v, "icon", .ChevronRight, 16.0, t.c.accent)
             }
+            grayscale.takes_ring(mut v)
         }
     }
 }

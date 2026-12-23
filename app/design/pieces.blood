@@ -20,7 +20,7 @@ pub fn Theme.row<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, height: f32, chos
         radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.xy(12.0, 0.0)
         bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() })
         hover_bg: .Some(if chosen { t.c.selected } else { t.c.hover })
-        pressed_bg: .Some(if chosen { t.c.selected } else { t.c.pressed })
+        pressed_bg: .Some(if chosen { t.c.selected } else { t.c.pressed }), focus_for: v.scope_id().child(key)
     })
     v.row(key, ui.Box { h: .Fixed(height), gap: 12.0, align: .Center, style }) { mut v =>
         v.on_click(move msg)

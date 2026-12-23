@@ -82,7 +82,7 @@ priv fn draw_delay(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme,
             .Took(ms) => t.word(mut v, "delay", grayscale.delay_words(ms), .Small, .Secondary)
             .Silent => t.word(mut v, "delay", "No answer", .Small, .Muted)
         }
-        .None => t.icon_button(mut v, "ping", grayscale.IconButton { icon: .Ping, name: "Ping", w: 28.0, h: 28.0 }, .Ask(.Exits(move job)))
+        .None => t.icon_button(mut v, "ping", grayscale.IconButton { icon: .Ping, name: "Ping", w: 28.0, h: 28.0, listed: true }, .Ask(.Exits(move job)))
     }
 }
 
@@ -91,7 +91,7 @@ priv fn draw_button(choice: tailscale.ExitChoice, ready: bool, used: bool, w: gr
     let busy = w.running.any { job => job is .UseExit { choice: other, .. } && other == wanted }
     let phase = if busy { grayscale.Phase.Busy } else if ready || used { grayscale.Phase.Ready } else { grayscale.Phase.Off }
     v.col("action", ui.Box { w: .Fixed(if busy { 72.0 } else { 52.0 }) }) { mut v =>
-        t.button(mut v, "use", if used { "Stop" } else { "Use" }, grayscale.Button { compact: true, wide: true, phase }, .Ask(.UseExit(move wanted)))
+        t.button(mut v, "use", if used { "Stop" } else { "Use" }, grayscale.Button { compact: true, wide: true, listed: true, phase }, .Ask(.UseExit(move wanted)))
     }
 }
 

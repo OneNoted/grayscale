@@ -22,13 +22,14 @@ priv fn draw_sidebar(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn Theme.find_button(t: Theme, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets { left: 10.0, right: 6.0 }, ..t.button_style(.Quiet, .Ready) })
+    let style = v.style(ui.Style { pad: ui.Insets { left: 10.0, right: 6.0 }, focus_for: v.scope_id().child("find"), ..t.button_style(.Quiet, .Ready) })
     v.row("find", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style }) { mut v =>
         v.on_click(.Ask(.OpenPalette))
         t.icon(mut v, "icon", .Search, 16.0, t.c.secondary)
         t.line(mut v, "label", "Search", .Label, .Secondary)
         t.keycap(mut v, "key", "Ctrl K")
     }
+    takes_ring(mut v)
 }
 
 priv fn Screen.count(s: Screen, w: World) -> str {
@@ -47,6 +48,7 @@ priv fn draw_link(s: State, screen: Screen, mut v: ui.View<Msg>) {
         t.line(mut v, "title", screen.title(), .Label, if chosen { .Text } else { .Secondary })
         t.word(mut v, "count", screen.count(s.world), .Caption, .Muted)
     }
+    takes_ring(mut v)
 }
 
 priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning(_) || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
@@ -70,12 +72,13 @@ priv fn draw_account(s: State, mut v: ui.View<Msg>) {
     let chosen = s.screen is .Accounts
     v.row("account", ui.Box { h: .Fixed(48.0), gap: 4.0, align: .Center }) { mut v =>
         let base = t.button_style(.Plain, .Ready)
-        let style = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0), bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() }), ..base })
+        let style = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0), focus_for: v.scope_id().child("open"), bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() }), ..base })
         v.row("open", ui.Box { w: .Fill, h: .Fixed(48.0), gap: 8.0, align: .Center, style }) { mut v =>
             v.on_click(.Ask(.Go(.Accounts)))
             v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), "Accounts")
             draw_person(s.world, t, mut v)
         }
+        takes_ring(mut v)
         let next = s.choice.next()
         t.icon_button(mut v, "theme", IconButton { icon: s.choice.icon(), name: next.invitation(), tip: .Above }, .Ask(.Paint(next)))
     }

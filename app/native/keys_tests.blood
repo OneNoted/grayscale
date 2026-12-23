@@ -135,3 +135,33 @@ test "Down and Enter use an exit node from the keyboard" {
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.jobs == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
 }
+
+test "the control with the keyboard has a ring around it" {
+    let s = connected()
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    s.screen = .Settings
+    let w = opened(mut s)
+    for _ in 0..12 {
+        press(mut w, mut s, .Tab, ui.Mods {})
+        wait(mut w, mut s)
+        assert !w.focused().is_none()
+        assert w.slab.shown.focus_anchor != ui.NO_NODE
+    }
+}
+
+test "the wheel scrolls exit nodes with the pointer on a button, and settings with it on a switch" {
+    let s = travelled(300)
+    told(mut s, .Exits(.Toggle("Germany")))
+    let w = opened(mut s)
+    for x in [400.0f32, 690.0] {
+        let before = s.exits.list.offset()
+        feed(mut w, mut s, .Wheel { x, y: 400.0, dy: 200.0 })
+        assert s.exits.list.offset() > before
+    }
+    let t = connected()
+    told(mut t, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    t.screen = .Settings
+    let page = opened(mut t)
+    feed(mut page, mut t, .Wheel { x: 1030.0, y: 237.0, dy: 200.0 })
+    assert page.scroll_of(grayscale.page_id().child("settings").child("scroll")) > 0.0
+}
