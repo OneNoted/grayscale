@@ -16,7 +16,7 @@ test "automatic choice, a hand-picked exit node and undo reach the daemon" {
             provide { tailscale.Daemon.Unix(socket.clone()) } {
                 let s = grayscale.State {}
                 synced(mut s, tailscale.status()?)
-                told(mut s, .Arrived(.Prefs(tailscale.prefs()?)))
+                prefer(mut s, tailscale.prefs()?)
                 told(mut s, .Ask(.BrowseExits))
                 assert s.screen is .Exits
                 carry_out(mut s)?

@@ -22,7 +22,7 @@ pub fn carry_on(mut s: grayscale.State, settings: str) needs { tailscale.Daemon,
         for bytes in steps { told(mut s, .Arrived(.Files(.Moved { id: load.id, bytes, tick: std.sys.Clock.now() }))) }
         told(mut s, .Arrived(.Files(.Ended { id: load.id, ending: move ending })))
     }
-    while !s.jobs.is_empty() {
+    while !asked(s).is_empty() {
         for job in std.mem.replace(mut s.jobs, []) {
             let answer = job.perform(settings)
             told(mut s, .Arrived(.Finished { job: job.clone(), answer: move answer }))

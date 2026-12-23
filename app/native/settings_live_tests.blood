@@ -16,7 +16,7 @@ test "every setting saves, and a refusal goes back with the daemon’s reason" {
             provide { tailscale.Daemon.Unix(socket.clone()) } {
                 let s = grayscale.State {}
                 synced(mut s, tailscale.status()?)
-                told(mut s, .Arrived(.Prefs(tailscale.prefs()?)))
+                prefer(mut s, tailscale.prefs()?)
                 let edits: Vec<tailscale.Edit> = [
                     .AcceptRoutes(false), .MagicDns(false), .ShieldsUp(true), .ShieldsUp(false), .Ssh(true), .WebClient(true), .AllowLan(true)
                     .HostName("north-star"), .Subnets(["10.9.0.0/16"]), .AutoUpdate(.Install), .Operator("maya"), .RunExitNode(true)

@@ -6,7 +6,7 @@ fn account(id: str, tailnet: str) -> tailscale.Account {
 
 fn member() -> grayscale.State {
     let s = connected()
-    told(mut s, .Arrived(.Accounts(.Known { all: [account("a", "example.com"), account("b", "Paper Kite")], current: "a" })))
+    belong(mut s, .Known { all: [account("a", "example.com"), account("b", "Paper Kite")], current: "a" })
     move s
 }
 
@@ -21,7 +21,7 @@ test "switching hides the old devices until the new ones arrive" {
     assert s.world.journey() == grayscale.Journey.Switching("Paper Kite")
     synced(mut s, network(.Running))
     assert s.world.journey() is .Switching(_)
-    told(mut s, .Arrived(.Finished { job: .Accounts(switch.clone()), answer: .Accounts(.Switched) }))
+    finished(mut s, .Accounts(switch.clone()), .Accounts(.Switched))
     synced(mut s, network(.Running))
     assert s.world.journey() is .Switching(_)
     synced(mut s, elsewhere())
@@ -33,7 +33,7 @@ test "a refused switch returns to the account in use" {
     let s = member()
     let switch = grayscale.accounts.switching(s.world.others()[0])
     told(mut s, .Ask(.Accounts(switch.clone())))
-    told(mut s, .Arrived(.Finished { job: .Accounts(switch.clone()), answer: .Failed("Tailscale refused: profile not found.") }))
+    finished(mut s, .Accounts(switch.clone()), .Failed("Tailscale refused: profile not found."))
     assert s.world.journey() is .Connected
     assert s.world.devices().len() == 5
     assert s.toast is .Some(_)
@@ -47,11 +47,11 @@ test "signing out asks first, and Cancel changes nothing" {
     let ask = question.ask.get()
     told(mut s, .Ask(.Dismiss))
     assert s.overlay is .None
-    assert s.jobs.is_empty()
+    assert asked(s).is_empty()
     told(mut s, .Accounts(.Ask(grayscale.accounts.ask_to_sign_out(s.world))))
     told(mut s, .Ask(ask))
     assert s.overlay is .None
-    assert s.jobs == [grayscale.Job.Accounts(.SignOut)]
+    assert asked(s) == [grayscale.Job.Accounts(.SignOut)]
 }
 
 test "the palette can switch account" {

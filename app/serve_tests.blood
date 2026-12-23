@@ -13,7 +13,7 @@ fn serving(entries: Vec<tailscale.Served>) -> grayscale.State {
     status.https = true
     status.funnel_ports = [tailscale.PortSpan { first: 443, last: 443 }, tailscale.PortSpan { first: 8443, last: 8443 }]
     synced(mut s, move status)
-    told(mut s, .Arrived(.Finished { job: .Serve(.Read), answer: .Serve(.Shares(entries.clone())) }))
+    finished(mut s, .Serve(.Read), .Serve(.Shares(entries.clone())))
     s.jobs = []
     move s
 }
@@ -37,7 +37,7 @@ fn target(words: str) -> Option<tailscale.ServeTarget> {
     match form(s).check(s.world, []) { .Ok(entry) => .Some(entry.target.clone()), .Err(_) => .None }
 }
 
-fn changes(s: grayscale.State) -> Vec<grayscale.Job> { [job.clone() for job in s.jobs if job is .Serve(.Change { .. })] }
+fn changes(s: grayscale.State) -> Vec<grayscale.Job> { [job.clone() for job in asked(s) if job is .Serve(.Change { .. })] }
 
 test "the address follows what is typed" {
     let s = serving([])
@@ -117,7 +117,7 @@ test "a conflict refreshes the list and keeps what was typed" {
     filled(mut s, "3000", "/mine", "443")
     told(mut s, .Serve(.Submit))
     let change = grayscale.serve.Change.Add(shared(443, "/mine", false))
-    told(mut s, .Arrived(.Finished { job: .Serve(.Change { seen: [], change: change.clone() }), answer: .Serve(.Refused { change, refusal: .Moved([shared(443, "/theirs", false)]) }) }))
+    finished(mut s, .Serve(.Change { seen: [], change: change.clone() }), .Serve(.Refused { change, refusal: .Moved([shared(443, "/theirs", false)]) }))
     assert s.serve.entries().len() == 1
     assert form(s).path == "/mine"
     assert form(s).app == "3000"
@@ -133,7 +133,7 @@ test "removing offers Undo" {
     let s = serving([entry.clone()])
     told(mut s, .Serve(.Remove(entry.clone())))
     let job = changes(s)[0].clone()
-    told(mut s, .Arrived(.Finished { job, answer: .Serve(.Changed { change: .Remove(entry.clone()), entries: [] }) }))
+    finished(mut s, job, .Serve(.Changed { change: .Remove(entry.clone()), entries: [] }))
     let .Some(toast) = s.toast else { assert false; return }
     let .Some(offer) = toast.offer else { assert false; return }
     assert offer.label == "Undo"

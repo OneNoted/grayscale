@@ -6,7 +6,7 @@ fn why(text: str, known: Vec<str>) -> str {
 
 fn configured() -> grayscale.State {
     let s = connected()
-    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench", magic_dns: true, subnets: ["10.1.0.0/16"] })))
+    prefer(mut s, tailscale.Prefs { host_name: "workbench", magic_dns: true, subnets: ["10.1.0.0/16"] })
     move s
 }
 
@@ -30,7 +30,7 @@ test "a wrong network stays in the field and asks nothing of the daemon" {
     let s = configured()
     told(mut s, .Settings(.Route("192.168.1.7/24")))
     told(mut s, .Settings(.AddRoute))
-    assert s.jobs.is_empty()
+    assert asked(s).is_empty()
     assert s.settings.route == "192.168.1.7/24"
     assert !s.settings.route_error.is_empty()
     told(mut s, .Settings(.Route("192.168.1.0/24")))
@@ -42,9 +42,9 @@ test "a switch turns at once, ignores a second press and goes back when refused"
     told(mut s, .Ask(.Change(.ShieldsUp(true))))
     assert prefs(s).shields_up
     told(mut s, .Ask(.Change(.ShieldsUp(false))))
-    assert s.jobs.len() == 1
-    let job = s.jobs[0].clone()
-    told(mut s, .Arrived(.Finished { job, answer: .Failed("Tailscale refused: Funnel is on.") }))
+    assert asked(s).len() == 1
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Failed("Tailscale refused: Funnel is on."))
     assert !prefs(s).shields_up
     let .Some(toast) = s.toast else { assert false; return }
     assert toast.words == "Tailscale refused: Funnel is on."
@@ -55,8 +55,8 @@ test "two different settings can change at the same time" {
     told(mut s, .Ask(.Change(.Ssh(true))))
     told(mut s, .Ask(.Change(.MagicDns(false))))
     assert prefs(s).ssh && !prefs(s).magic_dns
-    let job = s.jobs[0].clone()
-    told(mut s, .Arrived(.Finished { job, answer: .Forbidden }))
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Forbidden)
     assert !prefs(s).ssh && !prefs(s).magic_dns
     assert s.overlay is .Operator
 }
@@ -65,8 +65,8 @@ test "removing a network can be undone" {
     let s = configured()
     told(mut s, .Settings(.DropRoute("10.1.0.0/16")))
     assert prefs(s).subnets.is_empty()
-    let job = s.jobs[0].clone()
-    told(mut s, .Arrived(.Finished { job, answer: .Changed(tailscale.Prefs {}) }))
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Changed(tailscale.Prefs {}))
     let .Some(toast) = s.toast else { assert false; return }
     assert toast.words == "Stopped sharing 10.1.0.0/16."
     assert toast.undo == .Some(grayscale.Ask.Change(.Subnets(["10.1.0.0/16"])))
@@ -76,23 +76,23 @@ test "a name is checked before it is sent" {
     let s = configured()
     told(mut s, .Settings(.Name("north*star")))
     told(mut s, .Settings(.SaveName))
-    assert s.jobs.is_empty()
+    assert asked(s).is_empty()
     assert !s.settings.name_error.is_empty()
     told(mut s, .Settings(.Name("north-star")))
     told(mut s, .Settings(.SaveName))
-    assert s.jobs.len() == 1
+    assert asked(s).len() == 1
 }
 
 test "changing the operator asks first" {
     let s = configured()
     told(mut s, .Settings(.Operator("theo")))
     told(mut s, .Settings(.SaveOperator))
-    assert s.jobs.is_empty()
+    assert asked(s).is_empty()
     let .Confirm(question) = s.overlay else { assert false; return }
     let ask = question.ask.get()
     told(mut s, .Ask(ask))
     assert s.overlay is .None
-    assert s.jobs.len() == 1
+    assert asked(s).len() == 1
 }
 
 test "no known update is never called up to date" {
@@ -106,11 +106,11 @@ test "reduced motion holds whatever the desktop says" {
     assert !s.calm
     told(mut s, .Ask(.Move(.Reduced)))
     assert s.calm
-    told(mut s, .Arrived(.Finished { job: .ReadDesktop, answer: .Desktop { scheme: .Dark, calm: false } }))
+    finished(mut s, .ReadDesktop, .Desktop { scheme: .Dark, calm: false })
     assert s.calm
     told(mut s, .Ask(.Move(.Desktop)))
     assert !s.calm
-    told(mut s, .Arrived(.Finished { job: .ReadDesktop, answer: .Desktop { scheme: .Dark, calm: true } }))
+    finished(mut s, .ReadDesktop, .Desktop { scheme: .Dark, calm: true })
     assert s.calm
 }
 
@@ -118,13 +118,13 @@ test "adding a network empties the field, and removing another keeps what is typ
     let s = configured()
     told(mut s, .Settings(.Route("192.168.1.0/24")))
     told(mut s, .Settings(.AddRoute))
-    let job = s.jobs[0].clone()
-    told(mut s, .Arrived(.Finished { job, answer: .Changed(tailscale.Prefs { subnets: ["10.1.0.0/16", "192.168.1.0/24"] }) }))
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Changed(tailscale.Prefs { subnets: ["10.1.0.0/16", "192.168.1.0/24"] }))
     assert s.settings.route.is_empty()
     s.jobs = []
     told(mut s, .Settings(.Route("172.16.")))
     told(mut s, .Settings(.DropRoute("10.1.0.0/16")))
-    let removal = s.jobs[0].clone()
-    told(mut s, .Arrived(.Finished { job: removal, answer: .Changed(tailscale.Prefs { subnets: ["192.168.1.0/24"] }) }))
+    let removal = asked(s)[0].clone()
+    finished(mut s, removal, .Changed(tailscale.Prefs { subnets: ["192.168.1.0/24"] }))
     assert s.settings.route == "172.16."
 }

@@ -95,20 +95,20 @@ test "automatic choice is offered from Tailscale 1.86" {
 
 test "undo returns to automatic choice" {
     let s = travelled(0)
-    told(mut s, .Arrived(.Prefs(tailscale.Prefs { exit: .Automatic })))
+    prefer(mut s, tailscale.Prefs { exit: .Automatic })
     told(mut s, .Ask(.UseExit(.Device("t4"))))
-    assert s.jobs == [grayscale.Job.UseExit { choice: .Device("t4"), before: .Automatic }]
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("t4"), before: .Automatic }]
 }
 
 test "pinging all asks one exit node at a time" {
     let s = travelled(0)
     told(mut s, .Exits(.Measure))
-    assert s.jobs.len() == 1
-    let first = s.jobs[0].clone()
+    assert asked(s).len() == 1
+    let first = asked(s)[0].clone()
     s.jobs = []
-    told(mut s, .Arrived(.Finished { job: first, answer: .Exits(.Measured { device: "n4", delay: .Took(12.0) }) }))
+    finished(mut s, first, .Exits(.Measured { device: "n4", delay: .Took(12.0) }))
     assert s.world.delays.get_view("n4") is .Some(delay) && delay == grayscale.Delay.Took(12.0)
-    assert s.jobs.len() == 1
+    assert asked(s).len() == 1
 }
 
 test "the last row stays reachable below the lost contact banner" {

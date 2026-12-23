@@ -34,7 +34,7 @@ test "each daemon state leads to its own step" {
 test "the switch turns at once and stays while stale news arrives" {
     let s = connected()
     told(mut s, .Ask(.Connect(false)))
-    assert s.jobs.contains(.Connect(false))
+    assert asked(s).contains(.Connect(false))
     assert !s.world.is_on()
     synced(mut s, network(.Running))
     assert !s.world.is_on()
@@ -46,12 +46,12 @@ test "the switch turns at once and stays while stale news arrives" {
 test "a refused switch goes back and explains why" {
     let s = connected()
     told(mut s, .Ask(.Connect(false)))
-    told(mut s, .Arrived(.Finished { job: .Connect(false), answer: .Forbidden }))
+    finished(mut s, .Connect(false), .Forbidden)
     assert s.world.is_on()
     assert s.overlay is .Operator
     told(mut s, .Ask(.Dismiss))
     told(mut s, .Ask(.Connect(false)))
-    told(mut s, .Arrived(.Finished { job: .Connect(false), answer: .Failed("Tailscale isn’t answering.") }))
+    finished(mut s, .Connect(false), .Failed("Tailscale isn’t answering."))
     assert s.world.is_on()
     let .Some(toast) = s.toast else { assert false; return }
     assert toast.words == "Tailscale isn’t answering."
@@ -61,13 +61,13 @@ test "pressing the switch twice asks the daemon once" {
     let s = connected()
     told(mut s, .Ask(.Connect(false)))
     told(mut s, .Ask(.Connect(false)))
-    assert [job.clone() for job in s.jobs if job is .Connect(_)].len() == 1
+    assert [job.clone() for job in asked(s) if job is .Connect(_)].len() == 1
 }
 
 test "changing exit node can be undone" {
     let s = connected()
     told(mut s, .Ask(.UseExit(.Device("n4"))))
-    told(mut s, .Arrived(.Finished { job: .UseExit { choice: .Device("n4"), before: .Direct }, answer: .Done }))
+    finished(mut s, .UseExit { choice: .Device("n4"), before: .Direct }, .Done)
     let .Some(toast) = s.toast else { assert false; return }
     assert toast.words == "Internet traffic now goes through amsterdam-exit."
     let .Some(undo) = toast.undo else { assert false; return }
@@ -82,7 +82,7 @@ test "signing in opens the browser once the address arrives" {
     let waiting = tailscale.Status { backend: .NeedsLogin, auth_url: "https://login.example.com/a/1" }
     synced(mut s, waiting.clone())
     synced(mut s, move waiting)
-    assert s.jobs == [grayscale.Job.OpenPage("https://login.example.com/a/1")]
+    assert asked(s) == [grayscale.Job.OpenPage("https://login.example.com/a/1")]
 }
 
 test "traffic is measured between two answers" {
@@ -103,7 +103,7 @@ test "news in the background leaves the palette and a question open, and a choic
         s.jobs.clear()
         s.world.running.clear()
         synced(mut s, network(.Running))
-        assert !s.jobs.is_empty()
+        assert !asked(s).is_empty()
         assert s.overlay is .Palette(_)
         told(mut s, .Ask(grayscale.accounts.ask_to_sign_out(s.world)))
         synced(mut s, network(.Running))

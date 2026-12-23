@@ -40,3 +40,13 @@ pub fn connected() -> grayscale.State {
 }
 
 pub fn names(s: grayscale.State) -> Vec<str> { [s.world.devices()[i].name.clone() for i in s.devices.rows] }
+
+pub fn asked(s: grayscale.State) -> Vec<grayscale.Job> { s.jobs.clone() }
+
+pub fn finished(mut s: grayscale.State, job: grayscale.Job, move answer: grayscale.Answer) {
+    told(mut s, .Arrived(.Finished { job: job.clone(), answer: move answer }))
+}
+
+pub fn prefer(mut s: grayscale.State, move prefs: tailscale.Prefs) { told(mut s, .Arrived(.Prefs(move prefs))) }
+
+pub fn belong(mut s: grayscale.State, move accounts: grayscale.Accounts) { told(mut s, .Arrived(.Accounts(move accounts))) }

@@ -4,31 +4,31 @@ fn report() -> tailscale.NetworkReport {
     tailscale.NetworkReport { udp: true, ipv4: "203.0.113.7:41641", hard_nat: .No, port_mapping: .Yes, captive_portal: .No }
 }
 
-fn finished(mut s: grayscale.State, move answer: grayscale.network.Answer) {
-    told(mut s, .Arrived(.Finished { job: .Network(.Check("tailscale")), answer: .Network(move answer) }))
+fn reported(mut s: grayscale.State, move answer: grayscale.network.Answer) {
+    finished(mut s, .Network(.Check("tailscale")), .Network(move answer))
 }
 
 test "opening Network runs one check" {
     let s = connected()
     told(mut s, .Ask(.Go(.Network)))
     assert s.network.check is .Running
-    assert s.jobs.contains(.Network(.Check("tailscale")))
-    assert s.jobs.contains(.Network(.ReadLock))
-    finished(mut s, .Checked(report()))
+    assert asked(s).contains(.Network(.Check("tailscale")))
+    assert asked(s).contains(.Network(.ReadLock))
+    reported(mut s, .Checked(report()))
     assert s.network.check is .Done
     s.jobs = []
     synced(mut s, network(.Running))
-    assert !s.jobs.contains(.Network(.Check("tailscale")))
+    assert !asked(s).contains(.Network(.Check("tailscale")))
 }
 
 test "a failed check says why and keeps the last result" {
     let s = connected()
     told(mut s, .Ask(.Network(.Check)))
     assert s.screen is .Network
-    finished(mut s, .Checked(report()))
+    reported(mut s, .Checked(report()))
     told(mut s, .Network(.Check))
     assert s.network.check is .Running
-    finished(mut s, .Unchecked("The check stopped before it finished."))
+    reported(mut s, .Unchecked("The check stopped before it finished."))
     assert s.network.check is .Failed(why) && why == "The check stopped before it finished."
     assert s.network.report is .Some(_)
 }
