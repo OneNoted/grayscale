@@ -35,7 +35,7 @@ priv fn step(j: Journey, w: World) -> Step {
         .Barred => Step { title: "Grayscale needs permission", words: "Only the operator of this device can control Tailscale. Run this command once in a terminal to become the operator. Grayscale continues by itself." }
         .Broken(what) => Step { title: "Grayscale can’t read Tailscale", words: "${what} Try again. If it keeps happening, update Tailscale." }
         .SignedOut => Step { title: "Sign in to Tailscale", words: "Your browser opens so you can sign in. After that, this device joins your network." }
-        .Browser(_) => Step { title: "Finish signing in", words: "Continue in your browser. Grayscale notices when you’re done." }
+        .Browser(_) => Step { title: "Finish signing in", words: "Continue in your browser. This page updates by itself." }
         .Approval => Step { title: "Waiting for approval", words: "An admin of ${if w.known.tailnet.is_empty() { "your network" } else { w.known.tailnet.clone() }} has to approve this device before it can connect." }
         .Stopped => Step { title: "Tailscale is off", words: "This device can’t reach the others in your network, and they can’t reach it." }
         .Starting => Step { title: "Connecting", words: "Joining your network. This usually takes a few seconds." }
@@ -49,8 +49,8 @@ pub fn draw_journey(w: World, j: Journey, t: Theme, mut v: ui.View<Ask>) {
         v.col("inner", ui.Box { max_w: 440.0, gap: 12.0, align: .Center }) { mut v =>
             t.mark(mut v, "mark", 72.0, j.glow())
             v.spacer("air", .Fixed(1.0), .Fixed(8.0))
-            t.centred(mut v, "title", words.title, .Title, .Text)
-            t.centred(mut v, "words", words.words, .Body, .Secondary)
+            t.centred(mut v, "title", words.title, 440.0, .Title, .Text)
+            t.centred(mut v, "words", words.words, 440.0, .Body, .Secondary)
             v.col("step", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { top: 12.0 } }) { mut v => draw_step(w, j, t, mut v) }
         }
     }

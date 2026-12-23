@@ -1,0 +1,124 @@
+namespace tailscale.tests
+
+test "disconnecting and connecting changes what the daemon reports" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                assert tailscale.status()?.backend is .Running
+                assert !tailscale.edit(.Running(false))?.running
+                assert tailscale.status()?.backend is .Stopped
+                assert tailscale.edit(.Running(true))?.running
+                assert tailscale.status()?.backend is .Running
+            }
+        }
+    }
+}
+
+test "every switch is written and read back" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let before = tailscale.prefs()?
+                for on in [!before.allow_lan, before.allow_lan] { assert tailscale.edit(.AllowLan(on))?.allow_lan == on }
+                for on in [!before.accept_routes, before.accept_routes] { assert tailscale.edit(.AcceptRoutes(on))?.accept_routes == on }
+                for on in [!before.magic_dns, before.magic_dns] { assert tailscale.edit(.MagicDns(on))?.magic_dns == on }
+                for on in [!before.shields_up, before.shields_up] { assert tailscale.edit(.ShieldsUp(on))?.shields_up == on }
+                for on in [!before.ssh, before.ssh] { assert tailscale.edit(.Ssh(on))?.ssh == on }
+                for on in [!before.web_client, before.web_client] { assert tailscale.edit(.WebClient(on))?.web_client == on }
+                assert tailscale.prefs()? == before
+                assert tailscale.edit(.HostName("north \"star\""))?.host_name == "north \"star\""
+                assert tailscale.edit(.Operator("maya"))?.operator == "maya"
+                for mode in [tailscale.AutoUpdate.Install, tailscale.AutoUpdate.Off, tailscale.AutoUpdate.Notify] {
+                    assert tailscale.edit(.AutoUpdate(mode))?.auto_update == mode
+                }
+            }
+        }
+    }
+}
+
+test "an exit node can be chosen, picked automatically and cleared" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let .Some(best) = tailscale.suggested_exit_node()? else { assert false; return }
+                assert best.name == "harbour-fra"
+                let .Some(place) = best.location else { assert false; return }
+                assert place.country_code == "DE"
+                assert place.city == "Frankfurt"
+                assert tailscale.edit(.Exit(.Device("n000020CNTRL")))?.exit == tailscale.ExitChoice.Device("n000020CNTRL")
+                let chosen = [peer.name.clone() for peer in tailscale.status()?.peers if peer.exit_node]
+                assert chosen == ["harbour-tyo"]
+                assert tailscale.edit(.Exit(.Automatic))?.exit is .Automatic
+                let picked = [peer.name.clone() for peer in tailscale.status()?.peers if peer.exit_node]
+                assert picked == ["harbour-fra"]
+                assert tailscale.edit(.Exit(.Direct))?.exit is .Direct
+                let left = [peer.name.clone() for peer in tailscale.status()?.peers if peer.exit_node]
+                assert left.is_empty()
+            }
+        }
+    }
+}
+
+test "running as an exit node keeps the advertised subnets" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let subnets: Vec<str> = ["10.1.0.0/16", "10.2.0.0/16"]
+                assert tailscale.edit(.Subnets(subnets.clone()))?.subnets == subnets
+                let offering = tailscale.edit(.RunExitNode(true))?
+                assert offering.runs_exit_node
+                assert offering.subnets == subnets
+                let moved = tailscale.edit(.Subnets(["10.3.0.0/16"]))?
+                assert moved.runs_exit_node
+                assert moved.subnets == ["10.3.0.0/16"]
+                let done = tailscale.edit(.RunExitNode(false))?
+                assert !done.runs_exit_node
+                assert done.subnets == ["10.3.0.0/16"]
+            }
+        }
+    }
+}
+
+test "a refused edit says why and changes nothing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let before = tailscale.edit(.RunExitNode(true))?
+                let outcome = try tailscale.edit(.Exit(.Device("n000018CNTRL")))
+                let .Err(error) = move outcome else { assert false; return }
+                assert error == tailscale.ApiError.Refused { status: 400, message: "Cannot advertise an exit node and use an exit node at the same time." }
+                assert tailscale.prefs()? == before
+            }
+        }
+    }
+}

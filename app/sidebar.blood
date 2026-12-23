@@ -33,7 +33,7 @@ priv fn Theme.find_button(t: Theme, mut v: ui.View<Msg>) {
 
 priv fn Screen.count(s: Screen, w: World) -> str {
     match s {
-        .Devices => if w.devices().is_empty() { "" } else { "${w.online_count()}/${w.devices().len()}" }
+        .Devices => if w.devices().is_empty() || w.journey().has_page() { "" } else { "${w.online_count()}/${w.devices().len()}" }
         .Overview => ""
     }
 }

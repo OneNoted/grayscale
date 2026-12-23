@@ -1,0 +1,36 @@
+namespace tailscale
+
+@derive(Copy, Eq, Show)
+pub enum Severity { High, Medium, Low }
+
+@derive(Eq, Show)
+pub struct Remedy { pub label: str, pub url: str }
+
+@derive(Eq, Show)
+pub struct Warning {
+    pub code: str
+    pub severity: Severity = .Medium
+    pub title: str = ""
+    pub text: str = ""
+    pub blocks_traffic: bool = false
+    pub remedy: Option<Remedy> = .None
+}
+
+priv fn read_warnings(c: std.json.Cursor) -> Vec<Warning> fails { std.json.Bad } {
+    let warnings: Vec<Warning> = []
+    let .Some(entries) = c.opt_field("Warnings")? else { return move warnings }
+    while entries.next_field()? is .Some(entry) {
+        let warning = Warning {
+            code: entry.key_str()?
+            severity: match entry.value.str_or("Severity", "")? { "high" => .High, "low" => .Low, _ => .Medium }
+            title: entry.value.str_or("Title", "")?
+            text: entry.value.str_or("Text", "")?
+            blocks_traffic: entry.value.bool_or("ImpactsConnectivity", false)?
+        }
+        if entry.value.opt_field("PrimaryAction")? is .Some(action) {
+            warning.remedy = .Some(Remedy { label: action.str_or("Label", "")?, url: action.str_or("URL", "")? })
+        }
+        warnings.push(move warning)
+    }
+    move warnings
+}

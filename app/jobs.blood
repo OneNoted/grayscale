@@ -23,9 +23,9 @@ pub enum Answer {
 
 pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
     match job {
-        .Connect(on) => change("{\"WantRunning\":${on},\"WantRunningSet\":true}")
-        .UseExit { device, .. } => change("{\"ExitNodeID\":${std.json.encode(device)},\"ExitNodeIDSet\":true}")
-        .SignIn => tell(tailscale.Request { method: .Post, path: "login-interactive" })
+        .Connect(on) => change(.Running(on))
+        .UseExit { device, .. } => change(.Exit(if device.is_empty() { .Direct } else { .Device(device.clone()) }))
+        .SignIn => try { tailscale.sign_in()?; Answer.Done } catch { error => refusal(error) }
         .Ping { address, .. } => ping(address)
         .StartService => start_service()
         .OpenPage(url) => open_page(url)
@@ -34,36 +34,33 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
     }
 }
 
-priv fn change(prefs: str) -> Answer needs { tailscale.Daemon } {
-    tell(tailscale.Request { method: .Patch, path: "prefs", body: std.bytes.of_str(prefs) })
+priv fn change(edit: tailscale.Edit) -> Answer needs { tailscale.Daemon } {
+    try { let _ = tailscale.edit(edit)?; Answer.Done } catch { error => refusal(error) }
 }
 
-priv fn tell(request: tailscale.Request) -> Answer needs { tailscale.Daemon } {
-    try { let _ = tailscale.Daemon.call(request)?; Answer.Done } catch { error => refusal(error) }
-}
-
-priv fn refusal(error: tailscale.ApiError) -> Answer {
+pub fn refusal(error: tailscale.ApiError) -> Answer {
     match error {
         .Forbidden(_) => .Forbidden
         .Offline => .Failed("Tailscale isn’t answering. Check that its service is running.")
+        .TimedOut => .Failed("Tailscale took too long to answer. Try again.")
+        .Conflict => .Failed("Something else changed these settings at the same time. Try again.")
         .Refused { message, .. } => .Failed("Tailscale refused: ${message}.")
         .Garbled(what) => .Failed("Grayscale couldn’t read ${what} from Tailscale.")
     }
 }
 
 priv fn ping(address: str) -> Answer needs { tailscale.Daemon } {
-    let reply = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "ping?ip=${address}&type=disco" }) catch {
-        error => { return refusal(error) }
+    try { pong_words(tailscale.ping(address, .Disco, 5_000)?) } catch {
+        tailscale.NoAnswer { reason } => Answer.Failed("${reason}. The device may be asleep or offline.")
+        error => refusal(error)
     }
-    pong_from(reply.body) catch { std.json.Bad { .. } => .Failed("Grayscale couldn’t read the ping reply from Tailscale.") }
 }
 
-pub fn pong_from(body: [u8]) -> Answer fails { std.json.Bad } {
-    let c = std.json.Cursor.new(body)
-    let trouble = c.str_or("Err", "")?
-    if !trouble.is_empty() { return .Failed("No reply. ${trouble}.") }
-    let millis = c.f64_or("LatencySeconds", 0.0)? * 1000.0
-    let code = c.str_or("DERPRegionCode", "")?
-    let path = if code.is_empty() { "direct" } else { "relayed through ${place(code)}" }
-    .Pong("${std.text.fmt_f64_fixed(millis, if millis < 10.0 { 1 } else { 0 })} ms, ${path}")
+pub fn pong_words(pong: tailscale.Pong) -> Answer {
+    let path = match pong.path {
+        .Direct(_) | .Tunnel => "direct"
+        .PeerRelay(_) => "through a relay in your tailnet"
+        .Derp(code) => "relayed through ${place(code)}"
+    }
+    .Pong("${std.text.fmt_f64_fixed(pong.latency_ms, if pong.latency_ms < 10.0 { 1 } else { 0 })} ms, ${path}")
 }

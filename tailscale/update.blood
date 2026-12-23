@@ -1,0 +1,18 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub enum Update {
+    NoneKnown
+    Available { version: str, urgent: bool }
+}
+
+pub fn check_for_update() -> Update needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "update/check" })?.body
+    try { read_update(std.json.Cursor.new(body))? } catch { std.json.Bad { .. } => fail .Garbled("an update check") }
+}
+
+priv fn read_update(c: std.json.Cursor) -> Update fails { std.json.Bad } {
+    let version = c.str_or("LatestVersion", "")?
+    if c.bool_or("RunningLatest", false)? || version.is_empty() { return .NoneKnown }
+    .Available { version, urgent: c.bool_or("UrgentSecurityUpdate", false)? }
+}

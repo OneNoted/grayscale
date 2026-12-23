@@ -1,0 +1,189 @@
+namespace faked
+
+@derive(Copy)
+priv enum Stage {
+    Asking
+    Uploading { transfer: u64, remaining: u64 }
+    Watching { mask: u64 }
+    Ignored
+    Leaving
+}
+
+priv linear struct Client {
+    fd: std.os.Fd
+    token: u64
+    inbox: std.bytes.Bytes
+    outbox: std.bytes.Bytes
+    stage: Stage = .Asking
+    gone: bool = false
+}
+
+pub fn run(socket: str, scene: Scene, tick_ms: u64, ready: std.sync.WaitFlag, stop: std.sync.WaitFlag)
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
+{
+    let listener = listen(socket)?
+    ready.notify_all()
+    serve(move listener, new_world(scene, std.sys.Clock.wall()), tick_ms, stop)?
+    std.sys.Fs.remove(socket)?
+}
+
+priv fn listen(socket: str) -> std.os.Fd needs { std.sys.Unix, std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(socket)? {
+        let answered: Option<std.os.Fd> = try { .Some(std.sys.Unix.connect(socket)?) } catch { std.sys.IoError { .. } => .None }
+        if move answered is .Some(fd) {
+            std.sys.Net.close_quiet(move fd)
+            fail std.sys.io(.Exists, socket)
+        }
+        if !(std.sys.Fs.stat(socket)?.kind is .Other) { fail std.sys.io(.Exists, socket) }
+        std.sys.Fs.remove(socket)?
+    }
+    let listener = std.sys.Unix.listen(socket, 64)?
+    errdefer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    listener
+}
+
+priv fn serve(move listener: std.os.Fd, move world: World, tick_ms: u64, stop: std.sync.WaitFlag)
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError }
+{
+    defer std.sys.Net.close_quiet(move listener)
+    let poller = std.sys.Poll.open()?
+    defer { std.sys.Poll.close(mut poller) ?? () }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let clients = Vec.new_linear<Client>()
+    defer { clients.drain_with { move c => hang_up(move c) } }
+    let events: Vec<std.sys.PollEvent> = []
+    let next_token: u64 = 1
+    let due = std.sys.Clock.now() + tick_ms * 1_000_000
+    while !stop.is_set() {
+        let now = std.sys.Clock.now()
+        if now >= due {
+            advance(mut world)
+            due = now + tick_ms * 1_000_000
+        }
+        while accept_one(listener) is .Some(fd) {
+            clients.push_linear(Client { fd, token: next_token, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() })
+            let last = clients.len_linear() - 1
+            std.sys.Poll.register_fd(mut poller, clients[last].fd.borrow(), std.sys.Token { raw: next_token }, std.sys.Interest.of(.Readable))?
+            next_token += 1
+        }
+        for i in 0..clients.len_linear() { listen_to(mut clients[i], mut world) }
+        for i in 0..clients.len_linear() { tell(mut clients[i], world.announcements) }
+        world.announcements.clear()
+        let i: u64 = 0
+        while i < clients.len_linear() {
+            flush(mut clients[i], mut poller)
+            if clients[i].gone {
+                std.sys.Poll.deregister_fd(mut poller, clients[i].fd.borrow()) ?? ()
+                let c = clients.swap_remove(i) catch { std.NotFound { .. } => break }
+                hang_up(move c)
+            } else { i += 1 }
+        }
+        events.clear()
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(std.num.min(due - std.num.min(now, due), 50_000_000)))?
+    }
+}
+
+priv fn accept_one(listener: std.os.Fd) -> Option<std.os.Fd> needs { std.sys.Unix, std.sys.Net } {
+    let accepted: Option<std.os.Fd> = try {
+        let fd = std.sys.Unix.accept(listener)?
+        errdefer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(fd, true)?
+        .Some(fd)
+    } catch { std.sys.IoError { .. } => .None }
+    move accepted
+}
+
+priv fn hang_up(move c: Client) needs { std.sys.Net } {
+    let Client { fd, .. } = move c
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn listen_to(mut c: Client, mut world: World) needs { std.sys.Net } {
+    while !c.gone {
+        let got: Option<u64> = try { .Some(std.sys.Net.recv_upto(c.fd, mut c.inbox, 65_536)?) } catch {
+            e => if e.kind is .WouldBlock { .None } else { .Some(0) }
+        }
+        let .Some(count) = got else { return }
+        if count == 0 {
+            if c.stage is .Uploading { transfer, .. } { finish_sending(mut world, transfer) }
+            c.gone = true
+            return
+        }
+        hear(mut c, mut world)
+    }
+}
+
+priv fn hear(mut c: Client, mut world: World) {
+    match c.stage {
+        .Asking => {
+            let .Some(asked) = read_head(c.inbox.view_of()) else { return }
+            if asked.path.starts_with("/localapi/v0/file-put/") && asked.method == "PUT" {
+                c.inbox.consume(asked.start)
+                match begin_sending(mut world, asked.path, asked.length) {
+                    .Ok(transfer) => c.stage = .Uploading { transfer, remaining: asked.length }
+                    .Err(reply) => { say(mut c, reply); return }
+                }
+                take_upload(mut c, mut world)
+                return
+            }
+            if c.inbox.len() < asked.start + asked.length { return }
+            if asked.host != "" && asked.host != "local-tailscaled.sock" { say(mut c, refuse(403, "invalid localapi request")); return }
+            if asked.path == "/localapi/v0/watch-ipn-bus" {
+                let mask = std.num.parse_u64(query_value(asked.query, "mask")) ?? 0
+                if mask & 264 != 0 { say(mut c, refuse(400, "the IPN bus subscription bit is no longer supported")); return }
+                c.outbox.push_str("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n")
+                c.outbox.push_str(first_notice(world, mask, "session-${c.token}"))
+                c.stage = .Watching(mask)
+                if world.watched_since is .None { world.watched_since = .Some(world.tick) }
+                return
+            }
+            let reply = answer(mut world, asked, c.inbox.view_of()[asked.start..asked.start + asked.length])
+            if reply.status == SILENCE { c.stage = .Ignored } else { say(mut c, reply) }
+        }
+        .Uploading { .. } => take_upload(mut c, mut world)
+        .Watching(_) | .Ignored | .Leaving => c.inbox.clear()
+    }
+}
+
+priv fn take_upload(mut c: Client, mut world: World) {
+    let .Uploading { transfer, remaining } = c.stage else { return }
+    let got = std.num.min(c.inbox.len(), remaining)
+    c.inbox.clear()
+    world.outgoing[transfer].sent += got
+    c.stage = .Uploading { transfer, remaining: remaining - got }
+    if got == remaining {
+        finish_sending(mut world, transfer)
+        say(mut c, json_reply("{}\n"))
+    }
+}
+
+priv fn say(mut c: Client, reply: Reply) {
+    c.outbox.push_bytes(encode_reply(reply).view_of())
+    c.stage = .Leaving
+}
+
+priv fn tell(mut c: Client, announcements: Vec<Announcement>) {
+    let .Watching(mask) = c.stage else { return }
+    for news in announcements {
+        if news.wanted_by & mask != 0 || news.wanted_by == ANYONE { c.outbox.push_str(news.line) }
+    }
+}
+
+priv fn flush(mut c: Client, mut poller: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let sent: u64 = 0
+    let blocked = false
+    while !blocked && !c.gone && sent < c.outbox.len() {
+        sent += std.sys.Net.send_from(c.fd, c.outbox, sent) catch {
+            e => {
+                if e.kind is .WouldBlock { blocked = true } else { c.gone = true }
+                0
+            }
+        }
+    }
+    c.outbox.consume(sent)
+    if c.outbox.is_empty() && c.stage is .Leaving { c.gone = true }
+    let wanted = std.sys.Interest.of(.Readable)
+    if blocked { wanted = wanted.with(.Writable) }
+    std.sys.Poll.modify_fd(mut poller, c.fd.borrow(), std.sys.Token { raw: c.token }, wanted) ?? ()
+}

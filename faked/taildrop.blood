@@ -1,0 +1,65 @@
+namespace faked
+
+priv fn file_targets(w: World) -> Reply {
+    if !(backend_of(w) is .Running) { return refuse_json(500, "error", "not connected to the tailnet") }
+    let .Some(index) = w.current else { return json_reply("[]") }
+    let account = w.accounts[index]
+    let j = std.json.Writer.new()
+    j.array { mut a =>
+        for device in account.peers {
+            if !can_send_to(account, device) { continue }
+            a.object { mut t =>
+                t.key("Node")
+                node(account, mut t, device)
+                pair(mut t, "PeerAPIURL", "http://${ip_of(device)}:8089")
+            }
+        }
+    }
+    json_reply(j.finish())
+}
+
+priv fn answer_files(mut w: World, method: str, name: str) -> Reply {
+    if name.is_empty() {
+        let j = std.json.Writer.new()
+        j.array { mut a =>
+            for file in w.waiting {
+                a.object { mut f =>
+                    pair(mut f, "Name", file.name)
+                    pair_number(mut f, "Size", file.size)
+                }
+            }
+        }
+        return json_reply(j.finish())
+    }
+    let .Some(index) = w.waiting.find_index { file => file.name == name } else { return refuse(500, "open $name: no such file or directory") }
+    if method == "DELETE" {
+        let _ = w.waiting.remove(index) ?? Waiting { name: "", size: 0 }
+        return Reply { status: 204 }
+    }
+    let body: Vec<u8> = []
+    for i in 0..w.waiting[index].size { body.push((97 + i % 26).to_u8()) }
+    Reply { body }
+}
+
+priv fn begin_sending(mut w: World, path: str, size: u64) -> Result<u64, Reply> {
+    let parts = path.replace("/localapi/v0/file-put/", "").split("/")
+    if parts.len() != 2 { return .Err(refuse(400, "bogus URL")) }
+    if !(backend_of(w) is .Running) { return .Err(refuse(500, "not connected to the tailnet")) }
+    let .Some(index) = w.current else { return .Err(refuse(404, "node not found")) }
+    let account = w.accounts[index]
+    let peer_id = unescaped(parts[0])
+    for device in account.peers {
+        if id_of(device) != peer_id || !can_send_to(account, device) { continue }
+        if !device.online { return .Err(Reply { status: 502 }) }
+        let id = w.outgoing.len()
+        w.outgoing.push(Transfer { id, peer_id, name: parts[1].clone(), size })
+        announce_sending(mut w)
+        return .Ok(id)
+    }
+    .Err(refuse(404, "node not found"))
+}
+
+priv fn finish_sending(mut w: World, id: u64) {
+    w.outgoing[id].finished = true
+    announce_sending(mut w)
+}

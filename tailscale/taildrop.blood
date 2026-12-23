@@ -1,0 +1,118 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct Target { pub id: str, pub name: str, pub os: str = "", pub user_id: u64 = 0, pub online: bool = false }
+
+@derive(Eq, Show)
+pub struct WaitingFile { pub name: str, pub size: u64 }
+
+@derive(Eq, Show)
+pub struct FileError { pub path: str, pub message: str }
+
+pub fn targets() -> Vec<Target> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "file-targets" })?.body
+    try {
+        let c = std.json.Cursor.new(body)
+        let found: Vec<Target> = []
+        while c.next_elem()? is .Some(entry) {
+            let node = entry.field("Node")?
+            let dns_name = node.str_or("Name", "")?
+            let target = Target {
+                id: node.str_or("StableID", "")?
+                name: short_name(dns_name, dns_name)
+                user_id: node.u64_or("User", 0)?
+                online: node.bool_or("Online", false)?
+            }
+            if node.opt_field("Hostinfo")? is .Some(host) { target.os = host.str_or("OS", "")? }
+            found.push(move target)
+        }
+        move found
+    } catch { std.json.Bad { .. } => fail .Garbled("file targets") }
+}
+
+pub fn send_file(target_id: str, path: str, stop: std.sync.WaitFlag, on_progress: |u64, u64|) -> Ending
+    needs { Daemon, std.sys.Fs } fails { ApiError, FileError }
+{
+    let file = std.sys.Fs.open(path, .Read) catch { e => fail file_error(path, e) }
+    defer std.sys.Fs.close_quiet(move file)
+    let size = std.sys.Fs.size(file) catch { e => fail file_error(path, e) }
+    let sent: u64 = 0
+    let problem: Option<FileError> = .None
+    let name = escaped(file_name(path))
+    let ending = Daemon.upload("file-put/${escaped(target_id)}/$name", size, stop) { mut chunk =>
+        let got = std.sys.Fs.read_some(file, mut chunk) catch { e => { problem = .Some(file_error(path, e)); 0 } }
+        if got == 0 && problem is .None { problem = .Some(FileError { path: path.clone(), message: "The file got shorter while it was being sent" }) }
+        sent += got
+        if got > 0 { on_progress(sent, size) }
+        got > 0
+    }?
+    if move problem is .Some(e) { fail move e }
+    ending
+}
+
+pub fn waiting_files() -> Vec<WaitingFile> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "files/" })?.body
+    try {
+        let c = std.json.Cursor.new(body)
+        let found: Vec<WaitingFile> = []
+        if c.kind()? is .Null { return move found }
+        while c.next_elem()? is .Some(file) {
+            found.push(WaitingFile { name: file.str_or("Name", "")?, size: file.u64_or("Size", 0)? })
+        }
+        move found
+    } catch { std.json.Bad { .. } => fail .Garbled("waiting files") }
+}
+
+pub fn delete_waiting(name: str) needs { Daemon } fails { ApiError } {
+    let _ = Daemon.call(Request { method: .Delete, path: "files/${escaped(name)}" })?
+}
+
+pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress: |u64|) -> Option<str>
+    needs { Daemon, std.sys.Fs } fails { ApiError, FileError }
+{
+    if name.is_empty() || name == "." || name == ".." || name.contains("/") {
+        fail FileError { path: name.clone(), message: "This is not a safe file name" }
+    }
+    let (file, path) = create_beside(folder, name)?
+    let complete = false
+    defer {
+        std.sys.Fs.close_quiet(move file)
+        if !complete { std.sys.Fs.remove(path) ?? () }
+    }
+    let saved: u64 = 0
+    let problem: Option<FileError> = .None
+    let ending = Daemon.download("files/${escaped(name)}", stop) { chunk =>
+        std.sys.Fs.write_all(file, chunk) catch { e => { problem = .Some(file_error(path, e)) } }
+        saved += chunk.len()
+        if problem is .None { on_progress(saved) }
+        problem is .None
+    }?
+    if move problem is .Some(e) { fail move e }
+    if ending is .Stopped { return .None }
+    complete = true
+    .Some(path.clone())
+}
+
+priv fn create_beside(folder: str, name: str) -> (std.os.Fd, str) needs { std.sys.Fs } fails { FileError } {
+    let dot = std.text.rfind(name, ".") ?? 0
+    let stem = if dot == 0 { name.clone() } else { name[0..dot].clone() }
+    let ending = if dot == 0 { "" } else { name[dot..name.len()].clone() }
+    for copy in 0..1000 {
+        let mark = if copy == 0 { "" } else { " ($copy)" }
+        let path = std.path.join(folder, "$stem$mark$ending")
+        let made: Option<std.os.Fd> = try { .Some(std.sys.Fs.open(path, .CreateNew)?) } catch {
+            e => if e.kind is .Exists { .None } else { fail file_error(path, e) }
+        }
+        match move made { .Some(file) => return (move file, move path), .None => () }
+    }
+    fail FileError { path: std.path.join(folder, name), message: "Too many files here have this name" }
+}
+
+priv fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+priv fn file_error(path: str, error: std.sys.IoError) -> FileError {
+    FileError { path: path.clone(), message: error.kind.message() }
+}

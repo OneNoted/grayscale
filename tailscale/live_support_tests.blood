@@ -1,0 +1,13 @@
+namespace tailscale.tests
+
+struct Den { folder: str, socket: str, ready: std.sync.WaitFlag, stop: std.sync.WaitFlag }
+
+fn Den.at(folder: str) -> Den {
+    Den { folder: folder.clone(), socket: std.path.join(folder, "d.sock"), ready: std.sync.WaitFlag.new(), stop: std.sync.WaitFlag.new() }
+}
+
+fn Den.host(den: Den, scene: faked.Scene) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
+    faked.run(den.socket, scene, 20, den.ready, den.stop) ?? ()
+}
+
+fn Den.path(den: Den, name: str) -> str { std.path.join(den.folder, name) }

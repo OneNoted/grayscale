@@ -1,0 +1,30 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct TrustedKey { pub key: str, pub votes: u64 }
+
+@derive(Eq, Show)
+pub enum Lock {
+    Off
+    On { key: str, signed: bool, trusted: Vec<TrustedKey>, locked_out: Vec<str> }
+}
+
+pub fn lock_status() -> Lock needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "tka/status" })?.body
+    try { read_lock(std.json.Cursor.new(body))? } catch { std.json.Bad { .. } => fail .Garbled("the tailnet lock") }
+}
+
+priv fn read_lock(c: std.json.Cursor) -> Lock fails { std.json.Bad } {
+    if !c.bool_or("Enabled", false)? { return .Off }
+    let trusted: Vec<TrustedKey> = []
+    if c.opt_field("TrustedKeys")? is .Some(keys) {
+        while keys.next_elem()? is .Some(key) {
+            trusted.push(TrustedKey { key: key.str_or("Key", "")?, votes: key.u64_or("Votes", 0)? })
+        }
+    }
+    let locked_out: Vec<str> = []
+    if c.opt_field("FilteredPeers")? is .Some(peers) {
+        while peers.next_elem()? is .Some(peer) { locked_out.push(peer.str_or("Name", "")?) }
+    }
+    .On { key: c.str_or("PublicKey", "")?, signed: c.bool_or("NodeKeySigned", false)?, trusted, locked_out }
+}

@@ -1,3 +1,0 @@
-namespace faked
-
-pub fn tailnet() -> str { "example.com" }

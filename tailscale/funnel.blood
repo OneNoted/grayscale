@@ -1,0 +1,25 @@
+namespace tailscale
+
+priv const FUNNEL_PORTS: str = "https://tailscale.com/cap/funnel-ports?ports="
+
+@derive(Copy, Eq, Show)
+pub struct PortSpan { pub first: u64, pub last: u64 }
+
+pub fn Status.allows_funnel(status: Status, port: u64) -> bool {
+    status.https && status.funnel_ports.any { span => port >= span.first && port <= span.last }
+}
+
+priv fn read_funnel_ports(mut grants: std.json.Cursor) -> Vec<PortSpan> fails { std.json.Bad } {
+    let spans: Vec<PortSpan> = []
+    while grants.next_field()? is .Some(grant) {
+        let name = grant.key_str()?
+        if !name.starts_with(FUNNEL_PORTS) { continue }
+        for part in name.replace(FUNNEL_PORTS, "").split(",") {
+            let ends = part.split("-")
+            let first = std.num.parse_u64(ends[0]) ?? 0
+            let last = std.num.parse_u64(ends[ends.len() - 1]) ?? 0
+            if first > 0 && last >= first { spans.push(PortSpan { first, last }) }
+        }
+    }
+    move spans
+}

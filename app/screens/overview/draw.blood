@@ -11,7 +11,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
         v.col("page", ui.Box { align: .Center, pad: ui.Insets.all(pad) }) { mut v =>
             v.col("content", ui.Box { w: .Fixed(room), gap: GAP }) { mut v =>
                 draw_title(w, t, mut v)
-                if !w.known.health.is_empty() { draw_health(w, t, mut v) }
+                if !w.warnings.is_empty() || !w.known.health.is_empty() { draw_health(w, t, mut v) }
                 if wide {
                     let main = room - ASIDE - GAP
                     v.row("columns", ui.Box { gap: GAP }) { mut v =>
@@ -46,6 +46,12 @@ priv fn draw_title(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) 
 
 priv fn draw_health(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.col("health", ui.Box { gap: 8.0 }) { mut v =>
+        for warning in w.warnings {
+            t.notice(mut v, warning.code, .Warning, if warning.severity is .High { .Danger } else { .Warning }, warning.text) { mut v =>
+                if warning.remedy is .Some(remedy) { t.button(mut v, "fix", remedy.label, grayscale.Button { compact: true, icon: .Some(.External) }, .Ask(.OpenPage(remedy.url.clone()))) }
+            }
+        }
+        if !w.warnings.is_empty() { return }
         for i in 0..w.known.health.len() {
             v.col_ix(i, ui.Box {}) { mut v => t.notice(mut v, "notice", .Warning, .Warning, w.known.health[i]) { _v => () } }
         }

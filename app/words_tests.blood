@@ -23,8 +23,8 @@ test "the desktop decides between dark and light, and how much moves" {
 }
 
 test "a ping says how long it took and which way it went" {
-    let direct = std.bytes.of_str("{\"LatencySeconds\":0.0123,\"Endpoint\":\"203.0.113.9:41641\"}")
-    assert grayscale.pong_from(direct)? == grayscale.Answer.Pong("12 ms, direct")
-    let relayed = std.bytes.of_str("{\"LatencySeconds\":0.0042,\"DERPRegionCode\":\"hel\"}")
-    assert grayscale.pong_from(relayed)? == grayscale.Answer.Pong("4.2 ms, relayed through Helsinki")
+    let direct = tailscale.Pong { node: "nas", latency_ms: 12.3, path: .Direct("203.0.113.9:41641") }
+    assert grayscale.pong_words(direct) == grayscale.Answer.Pong("12 ms, direct")
+    let relayed = tailscale.Pong { node: "nas", latency_ms: 4.2, path: .Derp("hel") }
+    assert grayscale.pong_words(relayed) == grayscale.Answer.Pong("4.2 ms, relayed through Helsinki")
 }

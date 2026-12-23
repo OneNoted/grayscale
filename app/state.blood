@@ -67,6 +67,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
+    if !s.opening.is_empty() { cmds.after(std.time.millis(150), .OpenFirst) }
     match move event {
         .Synced { status, now, tick } => {
             s.world.arrive(move status, now, tick)
@@ -76,12 +77,12 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
                 s.signing_in = false
                 s.jobs.push(.OpenPage(url))
             }
-            if !s.opening.is_empty() { cmds.after(std.time.millis(150), .OpenFirst) }
         }
         .Lost { error, now } => {
             s.world.lose(move error, now)
             s.devices.arrange(s.world)
         }
+        .Warned(warnings) => s.world.warnings = move warnings
         .Finished { job, answer } => {
             s.world.running.retain { other => other != job }
             s.settle(job, answer, mut cmds)

@@ -1,0 +1,31 @@
+namespace tailscale.tests
+
+const REGIONS: str = "{\"Regions\":{\"2\":{\"RegionID\":2,\"RegionCode\":\"fra\",\"RegionName\":\"Frankfurt\"},\"3\":{\"RegionID\":3,\"RegionCode\":\"hel\",\"RegionName\":\"Helsinki\"}}}"
+
+test "a network check names its regions, nearest first" {
+    let regions = tailscale.decode_regions(std.bytes.of_str(REGIONS))?
+    let report = tailscale.decode_report(std.bytes.of_str(faked.NETCHECK), regions)?
+    assert report.udp
+    assert report.nearest is .Some(derp) && derp.name == "Helsinki"
+    assert report.hard_nat is .No
+    assert report.port_mapping is .Yes
+    assert report.latencies[0].derp.name == "Helsinki"
+    assert report.latencies[0].latency_ms == 9.3
+    assert report.latencies[1].derp.name == "Region 1"
+}
+
+test "a check that found nothing stays unknown" {
+    let report = tailscale.decode_report(std.bytes.of_str("{\"UDP\":false,\"MappingVariesByDestIP\":null,\"UPnP\":\"\",\"PreferredDERP\":0,\"RegionLatency\":null}"), [])?
+    assert report == tailscale.NetworkReport {}
+}
+
+test "the network check command reports a missing program and a failed one" {
+    provide { std.sys.Host } {
+        let missing = provide { tailscale.Netcheck.Command("/nonexistent/tailscale") } { try tailscale.Netcheck.run() }
+        assert missing == .Err(tailscale.NetcheckError.Missing("/nonexistent/tailscale"))
+        let failed = provide { tailscale.Netcheck.Command("false") } { try tailscale.Netcheck.run() }
+        assert failed is .Err(.Failed(_))
+        let echoed = provide { tailscale.Netcheck.Command("echo") } { tailscale.Netcheck.run()? }
+        assert echoed == "netcheck --format=json\n"
+    }
+}

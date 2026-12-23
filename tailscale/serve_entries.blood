@@ -1,0 +1,69 @@
+namespace tailscale
+
+priv fn read_entries(config: std.json.Value) -> Vec<Served> {
+    let entries: Vec<Served> = []
+    collect(config, .Device, mut entries)
+    if config.get_view("Services") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() { collect(values[i], .Service(keys[i].clone()), mut entries) }
+    }
+    if config.get_view("Foreground") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() { collect(values[i], .Command(keys[i].clone()), mut entries) }
+    }
+    move entries
+}
+
+priv fn collect(config: std.json.Value, owner: ServeOwner, mut entries: Vec<Served>) {
+    if config.get_view("Web") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            if values[i].get_view("Handlers") is .Some(.Object { keys: mounts, values: handlers }) {
+                for j in 0..mounts.len() {
+                    let (host, port) = split_host_port(keys[i])
+                    entries.push(Served {
+                        owner: owner.clone()
+                        listener: .Web { host, port, mount: mounts[j].clone(), https: !is_true(config, ["TCP", std.text.show(port), "HTTP"]) }
+                        target: read_target(handlers[j])
+                        funnel: is_true(config, ["AllowFunnel", keys[i].clone()])
+                    })
+                }
+            }
+        }
+    }
+    if config.get_view("TCP") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            let address = word_at(values[i], "TCPForward")
+            if address.is_empty() { continue }
+            let host = word_at(values[i], "TerminateTLS")
+            let funnel = !host.is_empty() && is_true(config, ["AllowFunnel", "$host:${keys[i]}"])
+            entries.push(Served {
+                owner: owner.clone()
+                listener: .Tcp { port: std.num.parse_u64(keys[i]) ?? 0, tls_host: if host.is_empty() { .None } else { .Some(host) } }
+                target: .Forward(address)
+                funnel
+            })
+        }
+    }
+}
+
+priv fn read_target(handler: std.json.Value) -> ServeTarget {
+    for name in ["Path", "Text", "Redirect"] {
+        let value = word_at(handler, name)
+        if value.is_empty() { continue }
+        return match name { "Path" => .Folder(value), "Text" => .Text(value), _ => .Redirect(value) }
+    }
+    .Proxy(word_at(handler, "Proxy"))
+}
+
+priv fn split_host_port(at: str) -> (str, u64) {
+    let colon = std.text.rfind(at, ":") ?? at.len()
+    if colon == at.len() { return (at.clone(), 443) }
+    (at[0..colon].clone(), std.num.parse_u64(at[colon + 1..at.len()]) ?? 443)
+}
+
+priv fn word_at(value: std.json.Value, key: str) -> str {
+    if value.get_view(key) is .Some(.Str(word)) { word.clone() } else { "" }
+}
+
+priv fn is_true(value: std.json.Value, path: [str]) -> bool {
+    if path.is_empty() { return value is .Bool(true) }
+    if value.get_view(path[0]) is .Some(child) { is_true(child, path[1..path.len()]) } else { false }
+}

@@ -21,18 +21,26 @@ priv fn hand_over(mut state: State, mut runner: ui.app.Runner<ui.app.Main, Msg>,
 }
 
 fn run(options: Options, settings: str, font_folder: str, move state: State) -> u8
-    needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Clock, std.sys.Process, std.sys.Fs }
+    needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
 {
     let inbox = std.sync.Channel.unbounded<Event>()
     let jobs = std.sync.Channel.unbounded<Job>()
     let nudges = std.sync.Channel.new<bool>(1)
+    let stop = std.sync.WaitFlag.new()
     let window = std.sync.Shared.new_atomic<u64>(0)
     let code: u8 = 0
     scope {
         let watcher = fork {
             provide { tailscale.Daemon.Unix(options.socket.clone()) } {
                 let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                watch(mailbox, nudges, options.every_ms)
+                poll(mailbox, nudges, options.every_ms)
+                mailbox.close()
+            }
+        }
+        let listener = fork {
+            provide { tailscale.Daemon.Unix(options.socket.clone()) } {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                listen(mailbox, nudges, stop)
                 mailbox.close()
             }
         }
@@ -56,11 +64,14 @@ fn run(options: Options, settings: str, font_folder: str, move state: State) -> 
         window.with { w => w.store(0, .Release) }
         jobs.close()
         nudges.close()
+        stop.notify_all()
         runner.close()
         std.tasks.Task.join_ok(move hands)
         std.tasks.Task.join_ok(move watcher)
+        std.tasks.Task.join_ok(move listener)
     }
     window.release_atomic()
+    stop.close()
     jobs.release()
     nudges.release()
     inbox.release()

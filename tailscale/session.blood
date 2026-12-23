@@ -1,0 +1,9 @@
+namespace tailscale
+
+pub fn sign_in() needs { Daemon } fails { ApiError } {
+    let _ = Daemon.call(Request { method: .Post, path: "login-interactive", patience_ms: 30_000 })?
+}
+
+pub fn sign_out() needs { Daemon } fails { ApiError } {
+    let _ = Daemon.call(Request { method: .Post, path: "logout", patience_ms: 30_000 })?
+}

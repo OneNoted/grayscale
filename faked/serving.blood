@@ -1,0 +1,26 @@
+namespace faked
+
+priv fn serve_config(w: World) -> Reply {
+    let .Some(index) = w.current else { return Reply { etag: "v0", body: std.bytes.of_str("null") } }
+    let account = w.accounts[index]
+    Reply { etag: "v${account.serve_version}", body: std.bytes.of_str(account.serve.encode()) }
+}
+
+priv fn set_serve_config(mut w: World, etag: str, body: [u8]) -> Reply {
+    let config = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return refuse_json(500, "error", "decoding config: invalid JSON") }
+    let .Some(index) = w.current else { return refuse_json(500, "error", "updating config: netMap is nil") }
+    if !etag.is_empty() && etag != "v${w.accounts[index].serve_version}" { return refuse(412, "etag mismatch") }
+    if funnel_on(config) && is_on(w.accounts[index].prefs, "ShieldsUp") {
+        return refuse_json(500, "error", "updating config: Unable to turn on Funnel while shields-up is enabled")
+    }
+    w.accounts[index].serve = move config
+    w.accounts[index].serve_version += 1
+    Reply {}
+}
+
+priv fn funnel_on(config: std.json.Value) -> bool {
+    if config.get_view("AllowFunnel") is .Some(.Object { values, .. }) {
+        for i in 0..values.len() { if values[i] is .Bool(true) { return true } }
+    }
+    false
+}

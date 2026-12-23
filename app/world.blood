@@ -32,6 +32,7 @@ pub struct Viewport { pub w: f32, pub h: f32 }
 pub struct World {
     pub link: Link = .Looking
     pub known: tailscale.Status = tailscale.Status {}
+    pub warnings: Vec<tailscale.Warning> = []
     pub turn: Turn = .Settled
     pub traffic: Traffic = Traffic {}
     pub now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
@@ -49,6 +50,8 @@ pub fn World.journey(w: World) -> Journey {
         .Looking => .Looking
         .Missing(error) => match error {
             .Offline => .Absent
+            .TimedOut => .Broken("Tailscale took too long to answer.")
+            .Conflict => .Broken("Something else changed Tailscale’s settings at the same time.")
             .Forbidden(_) => .Barred
             .Refused { status, .. } => .Broken("Tailscale answered with error ${status}.")
             .Garbled(what) => .Broken("Grayscale couldn’t read ${what} from Tailscale.")

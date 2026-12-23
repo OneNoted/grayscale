@@ -85,16 +85,32 @@ pub fn Theme.empty<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, tit
     v.col(key, ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
         v.col("inner", ui.Box { max_w: 400.0, gap: 8.0, align: .Center }) { mut v =>
             t.icon(mut v, "icon", icon, 24.0, t.c.muted)
-            t.centred(mut v, "title", title, .Strong, .Text)
-            t.centred(mut v, "words", words, .Small, .Secondary)
+            t.centred(mut v, "title", title, 400.0, .Strong, .Text)
+            t.centred(mut v, "words", words, 400.0, .Small, .Secondary)
             v.row("actions", ui.Box { gap: 8.0, justify: .Center, pad: ui.Insets { top: 8.0 } }) { mut v => actions(mut v) }
         }
     }
 }
 
-pub fn Theme.centred<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, ink: Ink) {
-    let style = v.style(ui.Style { text_align: .Some(.Center), ..t.type_style(kind, ink) })
-    v.text_box(key, words, .Fill, .Hug, style)
+pub fn Theme.centred<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32, kind: Type, ink: Ink) {
+    let style = ui.Style { text_align: .Some(.Center), ..t.type_style(kind, ink) }
+    v.col(key, ui.Box { w: .Fixed(width) }) { mut v =>
+        let lines = broken(mut v, words, width, kind.font())
+        for i in 0..lines.len() { v.text_box("line-${i}", lines[i], .Fill, .Fixed(kind.line()), v.style(style)) }
+    }
+}
+
+priv fn broken<Msg>(mut v: ui.View<Msg>, words: str, width: f32, font: ui.Font) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in words.split(" ") {
+        let longer = if line.is_empty() { word.clone() } else { "${line} ${word}" }
+        if !line.is_empty() && v.measure_text(longer, font) > width {
+            lines.push(std.mem.replace(mut line, word.clone()))
+        } else { line = longer }
+    }
+    lines.push(move line)
+    move lines
 }
 
 @inline

@@ -3,6 +3,7 @@ namespace grayscale
 pub enum Event {
     Synced { status: tailscale.Status, now: std.time.Timestamp, tick: u64 }
     Lost { error: tailscale.ApiError, now: std.time.Timestamp }
+    Warned { warnings: Vec<tailscale.Warning> }
     Finished { job: Job, answer: Answer }
 }
 
@@ -11,6 +12,9 @@ priv shareable extern service Wake {
 }
 
 priv const WAKE: u64 = 64
+priv const GROUP_MS: i64 = 60
+priv const RETRY_NS: u64 = 250_000_000
+priv const LONGEST_RETRY_NS: u64 = 8_000_000_000
 
 pub struct Mailbox {
     events: std.sync.Sink<Event>
@@ -37,12 +41,16 @@ priv fn refresh(mailbox: Mailbox) needs { tailscale.Daemon, std.sys.Clock, Wake 
     mailbox.post(move event)
 }
 
-pub fn watch(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64)
+pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64)
     needs { tailscale.Daemon, std.sys.Clock, Wake }
 {
     loop {
         refresh(mailbox)
-        if nudges.recv_timeout(every_ms * 1_000_000) is .Err(.Closed) { return }
+        match nudges.recv_timeout(every_ms * 1_000_000) {
+            .Ok(_) => std.sys.Clock.sleep(std.time.millis(GROUP_MS))
+            .Err(.Closed) => return
+            .Err(_) => {}
+        }
     }
 }
 
@@ -54,5 +62,24 @@ pub fn work(mailbox: Mailbox, jobs: std.sync.Channel<Job>, nudges: std.sync.Chan
         let answer = job.perform(settings)
         mailbox.post(.Finished { job: move job, answer: move answer })
         let _ = nudges.try_send(true)
+    }
+}
+
+pub fn listen(mailbox: Mailbox, nudges: std.sync.Channel<bool>, stop: std.sync.WaitFlag) needs { tailscale.Daemon, Wake } {
+    let pause = RETRY_NS
+    while !stop.is_set() {
+        let heard = false
+        let outcome = try tailscale.watch(stop) { move notice =>
+            heard = true
+            match move notice {
+                .HealthChanged(warnings) => mailbox.post(.Warned(move warnings))
+                .StateChanged(_) | .NetworkChanged | .PrefsChanged(_) | .SignInAt(_) | .SignedIn => { let _ = nudges.try_send(true) }
+                _ => {}
+            }
+        }
+        if outcome is .Err(_) { mailbox.post(.Warned([])) }
+        if heard { pause = RETRY_NS }
+        if stop.wait_timeout(pause) { return }
+        pause = std.num.min(pause * 2, LONGEST_RETRY_NS)
     }
 }

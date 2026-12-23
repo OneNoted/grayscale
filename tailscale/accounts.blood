@@ -1,0 +1,58 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct Account {
+    pub id: str
+    pub name: str = ""
+    pub tailnet: str = ""
+    pub user: User
+    pub picture_url: str = ""
+    pub control_url: str = ""
+}
+
+pub fn accounts() -> Vec<Account> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "profiles/" })?.body
+    try {
+        let c = std.json.Cursor.new(body)
+        let found: Vec<Account> = []
+        if c.kind()? is .Null { return move found }
+        while c.next_elem()? is .Some(entry) { found.push(read_account(entry)?) }
+        move found
+    } catch { std.json.Bad { .. } => fail .Garbled("accounts") }
+}
+
+pub fn current_account() -> Option<Account> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "profiles/current" })?.body
+    let account = try { read_account(std.json.Cursor.new(body))? } catch { std.json.Bad { .. } => fail .Garbled("the current account") }
+    if account.id.is_empty() { .None } else { .Some(move account) }
+}
+
+pub fn switch_account(id: str) needs { Daemon } fails { ApiError } {
+    let _ = Daemon.call(Request { method: .Post, path: "profiles/${escaped(id)}" })?
+}
+
+pub fn add_account() needs { Daemon } fails { ApiError } {
+    let _ = Daemon.call(Request { method: .Put, path: "profiles/" })?
+}
+
+pub fn remove_account(id: str) needs { Daemon } fails { ApiError } {
+    let _ = Daemon.call(Request { method: .Delete, path: "profiles/${escaped(id)}" })?
+}
+
+priv fn read_account(c: std.json.Cursor) -> Account fails { std.json.Bad } {
+    let account = Account {
+        id: c.str_or("ID", "")?
+        name: c.str_or("Name", "")?
+        user: User { id: 0, login: "", name: "" }
+        control_url: c.str_or("ControlURL", "")?
+    }
+    if c.opt_field("NetworkProfile")? is .Some(network) {
+        account.tailnet = network.str_or("DisplayName", "")?
+        if account.tailnet.is_empty() { account.tailnet = network.str_or("DomainName", "")? }
+    }
+    if c.opt_field("UserProfile")? is .Some(user) {
+        account.user = read_user(user)?
+        account.picture_url = user.str_or("ProfilePicURL", "")?
+    }
+    move account
+}
