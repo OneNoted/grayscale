@@ -135,8 +135,8 @@ priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let choice = w.exit_choice()
     let direct = choice is .Direct
     let node = w.exit_node()
-    let broken = match node { .Some(node) => !node.online || !node.offers_exit, .None => !direct }
-    let name = match node { .Some(node) => node.name.clone(), .None => if direct { "Straight to the internet" } else if choice is .Automatic { "Looking for an exit node" } else { "An exit node that’s gone" } }
+    let broken = w.trouble() is .Some(_)
+    let name = match node { .Some(node) => w.long_name_of(node), .None => if direct { "Straight to the internet" } else if choice is .Automatic { "Looking for an exit node" } else { "An exit node that’s gone" } }
     let fact = if direct { "No exit node" } else if broken { "This device can’t reach the internet" } else { "Exit node" }
     t.row(mut v, "exit", grayscale.Row {
         icon: .Some(if broken { .Warning } else { .Exit }), ink: if broken { .Warning } else if direct { .Muted } else { .Accent }
