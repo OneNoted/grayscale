@@ -9,8 +9,10 @@ test "without a window nothing is drawn for, the pace is slow and time still pas
     let c = Clockwork { now: 1_000 }
     c.tell(mut s, .Seen(false))
     assert s.pace(2000) == 10_000
+    s.bell.quiet_until = 0
+    assert s.pace(2000) == 30_000
     s.screen = .Overview
-    assert s.pace(2000) == 10_000
+    assert s.pace(2000) == 30_000
     let _ = s.bell.take_files([tailscale.WaitingFile { name: "harbour.jpg", size: 12 }])
     s.jobs.clear()
     c.tell(mut s, .Ask(.TakeFiles([tailscale.WaitingFile { name: "b.txt", size: 12 }])))

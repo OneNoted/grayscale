@@ -20,6 +20,7 @@ pub struct Bell {
     seen: Map<str, Presence> = Map.new()
     changes: Vec<Change> = []
     changed: u64 = 0
+    unsure: bool = false
     exit: Exit = Exit {}
     files: Vec<tailscale.WaitingFile> = []
     batch: u64 = 0
@@ -43,6 +44,8 @@ pub const FILES_MS: i64 = 2500
 priv const LONGEST_WAIT: u64 = 24
 
 fn Bell.rest(mut b: Bell) { b.resting = true }
+
+pub fn Bell.is_unsure(b: Bell) -> bool { b.unsure || !b.changes.is_empty() || (b.exit.failing != 0 && !b.exit.told) || b.tick < b.quiet_until }
 
 fn Bell.look(mut b: Bell, w: World, tick: u64) -> Vec<Notice> {
     let passed = if tick > b.tick { tick - b.tick } else { 0 }
@@ -83,6 +86,7 @@ priv fn Bell.follow_exit(mut b: Bell, w: World, quiet: bool, mut notices: Vec<No
 }
 
 priv fn Bell.follow_devices(mut b: Bell, w: World, quiet: bool, mut notices: Vec<Notice>) {
+    b.unsure = false
     if !w.wishes.watches() { b.seen = Map.new(); b.changes.clear(); return }
     let next: Map<str, Presence> = Map.new()
     let waiting = false
@@ -97,6 +101,7 @@ priv fn Bell.follow_devices(mut b: Bell, w: World, quiet: bool, mut notices: Vec
         let hold = if presence.told != 0 && b.tick - presence.told < RESTLESS { RESTLESS_HOLD } else if peer.online { ARRIVES } else { LEAVES }
         if b.tick - presence.turned < hold {
             waiting = waiting || (wanted && hold != RESTLESS_HOLD)
+            b.unsure = b.unsure || hold != RESTLESS_HOLD
         } else {
             presence.online = peer.online
             presence.turned = 0

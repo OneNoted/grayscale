@@ -87,9 +87,10 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
 }
 
 priv const CALM: u64 = 5
+priv const UNSEEN: u64 = 15
 
 pub fn State.pace(s: State, every_ms: u64) -> u64 {
-    if s.unseen { return every_ms * CALM }
+    if s.unseen { return every_ms * (if s.bell.is_unsure() { CALM } else { UNSEEN }) }
     let live = match s.screen {
         .Overview | .Serve | .Exposure => true
         .Devices => s.devices.chosen is .Some(_)

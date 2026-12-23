@@ -49,8 +49,11 @@ test "a device that comes online is mentioned once it stays, and one that flicke
     w.passes(10)
     w.turn("ipad", false)
     w.passes(10)
+    w.state.unseen = true
+    assert w.state.pace(2000) == 30_000
     w.turn("ipad", true)
     w.passes(15)
+    assert w.state.pace(2000) == 10_000
     assert w.rung().is_empty()
     w.passes(5)
     assert w.rung() == ["ipad came online"]
