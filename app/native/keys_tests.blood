@@ -600,6 +600,18 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
     }
 }
 
+test "movement comes back once the size of the window is steady" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 720.0, ..ui.WindowInfo {} }))
+    told(mut s, .Resized(ui.WindowInfo { w: 1000.0, h: 720.0, ..ui.WindowInfo {} }))
+    told(mut s, .Steady { w: 900.0, h: 720.0 })
+    assert s.world.window.resized
+    told(mut s, .Steady { w: 1000.0, h: 720.0 })
+    assert !s.world.window.resized
+    told(mut s, .Resized(ui.WindowInfo { w: 1000.0, h: 720.0, focused: true, ..ui.WindowInfo {} }))
+    assert !s.world.window.resized
+}
+
 test "a check explains itself under the pointer, and a problem without being asked" {
     let s = connected()
     s.screen = .Network

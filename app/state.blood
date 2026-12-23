@@ -70,6 +70,7 @@ pub enum Msg {
     Settings { msg: settings.Msg }
     Palette { msg: palette.Msg }
     Resized { info: ui.WindowInfo }
+    Steady { w: f32, h: f32 }
     Expire { toast: u64 }
     Uncopy { text: str }
     Lapse { hold: u64 }
@@ -90,6 +91,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     move s
 }
 
+priv const STEADY_MS: i64 = 200
 priv const CALM: u64 = 5
 priv const UNSEEN: u64 = 15
 
@@ -127,10 +129,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Resized(info) => {
             let resized = s.world.window.resized || info.w != s.world.window.w || info.h != s.world.window.h
             s.world.window = Viewport { w: info.w, h: info.h, scale: info.scale, resized, ..s.world.window }
+            if resized { cmds.after(std.time.millis(STEADY_MS), .Steady { w: info.w, h: info.h }) }
             s.arrange()
             s.bell.front = info.focused
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
+        .Steady { w, h } => if s.world.window.w == w && s.world.window.h == h { s.world.window.resized = false }
         .OpenFirst => s.open_first(mut cmds)
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
