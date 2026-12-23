@@ -82,3 +82,26 @@ test "Undo of Make private asks when it would open something else too" {
     assert changes(s).is_empty()
     assert s.serve.dialog is .Publish(_)
 }
+
+test "Services and Exposure look again after four seconds, other pages after a minute" {
+    for screen in [grayscale.Screen.Serve, .Exposure, .Overview] {
+        let s = grayscale.State { screen }
+        at_second(mut s, 0, network(.Running))
+        let first = [job.clone() for job in asked(s) if job is .Survey(_)]
+        assert first.len() == 1
+        let owner = exposure.Owner { inode: "1", program: .Named("node"), worker: exposure.Worker { mark: "50 1" } }
+        s.jobs.clear()
+        finished(mut s, first[0].clone(), .Surveyed(grayscale.Surveyed { findings: [], owners: [owner.clone()] }))
+        at_second(mut s, 3, network(.Running))
+        assert !asked(s).any({ job => job is .Survey(_) })
+        at_second(mut s, 5, network(.Running))
+        let again = [job.clone() for job in asked(s) if job is .Survey(_)]
+        assert again.len() == (if screen is .Overview { 0 } else { 1 })
+        if again.is_empty() { continue }
+        assert again[0] is .Survey(survey) && survey.owners == [owner.clone()]
+        s.jobs.clear()
+        finished(mut s, again[0].clone(), .Surveyed(grayscale.Surveyed { findings: [], owners: [owner] }))
+        at_second(mut s, 61, network(.Running))
+        assert asked(s).any { job => job is .Survey(survey) && survey.owners.is_empty() }
+    }
+}

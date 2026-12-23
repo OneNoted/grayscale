@@ -20,7 +20,11 @@ pub struct Seen {
     pub passing_udp: u64 = 0
     pub sees_listeners: bool = false
     pub daemon_since: Option<std.time.Timestamp> = .None
+    pub owners: Vec<Owner> = []
 }
+
+@derive(Eq, Show)
+pub struct Owner { pub inode: str, pub program: Program, pub worker: Worker }
 
 pub const PROC: str = "/proc"
 
@@ -28,7 +32,7 @@ priv struct Listener { protocol: Protocol, ip: str, port: u64, user: str, inode:
 
 priv struct Listeners { all: Vec<Listener>, passing_udp: u64 = 0, whole: bool = false }
 
-pub fn scan(proc: str, stop: std.sync.WaitFlag) -> Option<Seen> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn scan(proc: str, stop: std.sync.WaitFlag, known: Vec<Owner> = []) -> Option<Seen> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found = Listeners { all: [] }
     let passing = passing_ports(proc)
     for name in ["tcp", "tcp6", "udp", "udp6"] {
@@ -39,6 +43,11 @@ pub fn scan(proc: str, stop: std.sync.WaitFlag) -> Option<Seen> needs { std.sys.
     let owners: Map<str, (str, Worker)> = Map.new()
     let missing: Set<str> = Set.new()
     for listener in found.all { let _ = missing.insert(listener.inode.clone()) }
+    for owner in known {
+        if !missing.contains(owner.inode) || !computer.still_runs(owner.worker.mark) { continue }
+        let _ = missing.remove(owner.inode)
+        if owner.program is .Named(name) { owners.insert(owner.inode.clone(), (name.clone(), owner.worker.clone())) }
+    }
     let seen = Seen { passing_udp: found.passing_udp, hides_programs: command_of("$proc/1").is_empty(), sees_listeners: found.whole }
     let running = processes(proc)?
     let forwards: Vec<Forward> = []
@@ -66,6 +75,10 @@ pub fn scan(proc: str, stop: std.sync.WaitFlag) -> Option<Seen> needs { std.sys.
     }
     if stop.is_set() { return .None }
     seen.daemon_since = computer.daemon_since(daemons)
+    for listener in found.all {
+        let (program, worker) = owner_of(listener, owners)
+        if !seen.owners.any({ owner => owner.inode == listener.inode }) { seen.owners.push(Owner { inode: listener.inode.clone(), program, worker }) }
+    }
     seen.ports = gather(found.all, owners)
     .Some(move seen)
 }
@@ -154,13 +167,15 @@ priv fn sockets_of(process: str) -> Vec<str> needs { std.sys.Fs } {
     move inodes
 }
 
+priv fn owner_of(listener: Listener, owners: Map<str, (str, Worker)>) -> (Program, Worker) {
+    if owners.get_view(listener.inode) is .Some(known) { (.Named(known.0.clone()), known.1.clone()) } else { (.Unseen, Worker { mark: "socket ${listener.inode}" }) }
+}
+
 priv fn gather(listeners: Vec<Listener>, owners: Map<str, (str, Worker)>) -> Vec<Port> {
     let ports: Vec<Port> = []
     let users: Vec<str> = []
     for listener in listeners {
-        let owner = owners.get_view(listener.inode)
-        let program: Program = if owner is .Some(known) { .Named(known.0.clone()) } else { .Unseen }
-        let worker = if owner is .Some(known) { known.1.clone() } else { Worker { mark: "socket ${listener.inode}" } }
+        let (program, worker) = owner_of(listener, owners)
         let socket = Socket { protocol: listener.protocol, ip: listener.ip.clone() }
         let known: Option<u64> = .None
         for i in 0..ports.len() {

@@ -7,6 +7,7 @@ pub struct Survey {
     pub home: str
     pub now: std.time.Timestamp
     pub update: Option<tailscale.Update> = .None
+    pub owners: Vec<exposure.Owner> = []
 }
 
 @derive(Eq, Show)
@@ -16,6 +17,7 @@ pub struct Surveyed {
     pub exposed: Option<exposure.Report> = .None
     pub entries: Option<Vec<tailscale.Served>> = .None
     pub up_since: Option<std.time.Timestamp> = .None
+    pub owners: Vec<exposure.Owner> = []
 }
 
 pub struct Watch {
@@ -25,6 +27,8 @@ pub struct Watch {
     pub entries: Vec<tailscale.Served> = []
     at: i64 = 0
     mark: str = ""
+    owners: Vec<exposure.Owner> = []
+    owners_at: i64 = 0
 }
 
 priv const APART_NS: i64 = 60_000_000_000
@@ -40,7 +44,7 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
     let shares: Option<Vec<tailscale.Share>> = try tailscale.shares()
     let lock: Option<tailscale.Lock> = try tailscale.lock_status()
     if !s.is_still_here() { return .Unseen }
-    let seen = scan(s.proc)
+    let seen = scan(s.proc, s.owners)
     let known = entries.clone() ?? []
     let up_since: Option<std.time.Timestamp> = match seen { .Some(seen) => seen.daemon_since, .None => .None }
     let exposed: Option<exposure.Report> = .None
@@ -57,7 +61,7 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
     let noticed = notice(settings, s.account, sight)
     .Surveyed(Surveyed {
         findings: noticed.findings.clone(), fresh: noticed.fresh.clone(), entries: entries.clone()
-        exposed, up_since
+        exposed, up_since, owners: match seen { .Some(seen) => seen.owners.clone(), .None => [] }
     })
 }
 
@@ -66,11 +70,11 @@ priv fn Survey.is_still_here(s: Survey) -> bool needs { tailscale.Daemon } {
     match found { .Ok(.Some(account)) => account.id == s.account, .Ok(.None) | .Err(_) => s.account.is_empty() }
 }
 
-priv fn scan(proc: str) -> Option<exposure.Seen> needs { std.sys.Fs } {
+priv fn scan(proc: str, owners: Vec<exposure.Owner>) -> Option<exposure.Seen> needs { std.sys.Fs } {
     if proc.is_empty() { return .None }
     let never = std.sync.WaitFlag.new()
     defer never.close()
-    exposure.scan(proc, never) catch { std.sys.IoError { .. } => .None }
+    exposure.scan(proc, never, owners) catch { std.sys.IoError { .. } => .None }
 }
 
 pub fn Watch.pressing(w: Watch) -> u64 {
@@ -116,8 +120,10 @@ fn State.survey(mut s: State, due: bool) {
     }
     s.world.watch.at = s.world.now.ns
     s.world.watch.mark = s.world.mark()
+    let age = s.world.now.ns - s.world.watch.owners_at
+    if age < 0 || age >= APART_NS { s.world.watch.owners = []; s.world.watch.owners_at = s.world.now.ns }
     let update: Option<tailscale.Update> = if s.settings.update is .Answered(.Checked(update)) { .Some(update.clone()) } else { .None }
-    s.issue(.Survey(Survey { account: s.world.account(), proc: s.proc.clone(), home: s.files.places.home.clone(), now: s.world.now, update }))
+    s.issue(.Survey(Survey { account: s.world.account(), proc: s.proc.clone(), home: s.files.places.home.clone(), now: s.world.now, update, owners: s.world.watch.owners.clone() }))
 }
 
 fn State.survey_again(mut s: State) {
@@ -130,6 +136,7 @@ fn State.see(mut s: State, surveyed: Surveyed) {
     s.world.watch.failed = surveyed.exposed is .None
     s.world.watch.exposed = surveyed.exposed.clone()
     s.world.up_since = surveyed.up_since
+    s.world.watch.owners = surveyed.owners.clone()
     s.drop_old_titles()
     s.name_pages()
     s.read_pages()
