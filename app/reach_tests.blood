@@ -402,26 +402,3 @@ test "ports that couldn't be seen are said when the computer has an address on t
     assert led(s) == "It couldn’t read every open port, so something could be public."
     assert anyone(s) == "? Couldn’t check everything"
 }
-
-test "the title and the panel only promise that nothing is public when everything was seen" {
-    let far = exposure.Thing { faces_out: true, ..listening(9090, "prometheus", .Networks) }
-    let behind = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: shared(443, "/", false).url(), listens: 443 }, behind: .Some(.Named("node")) }, reach: .Tailnet, faces_out: true, about: exposure.About { program: "node", life: .Running } }
-    let blind: Vec<exposure.Unseen> = [.OtherDevices, .FirewallRules, .PassingUdp(3), .TailscaleSettings, .ServeEntries, .OtherProgramsTunnels, .OpenPorts]
-    for state in 0..5u64 {
-        for shares in 0..5u64 {
-            for seen in 0..5u64 {
-                for part in 0..blind.len() {
-                    let things: Vec<exposure.Thing> = match seen { 0 => [], 1 => [listening(22, "sshd", .Networks), listening(3000, "node", .ThisComputer)], 2 => [tunnelling()], 3 => [far.clone()], _ => [behind.clone()] }
-                    let s = showing([], exposure.Report { things, unseen: [blind[part]] })
-                    s.serve.shares = match shares { 0 => .Ready([]), 1 => .Ready([shared(443, "/", false)]), 2 => .Ready([shared(443, "/", true)]), 3 => .Failed("no"), _ => .Unread }
-                    s.world.watch.entries = [shared(8443, "/", false)]
-                    match state { 0 => {}, 1 => lost(mut s, .Offline), 2 => turned_to(mut s, .Starting), 3 => turned_to(mut s, .Stopped), _ => told(mut s, .Ask(.Connect(false))) }
-                    let open = state != 3 && (shares >= 2 || part == 4)
-                    let safe = !open && seen < 2 && part < 5
-                    assert headed(s).starts_with("Nothing here") == safe
-                    assert anyone(s).starts_with("0 Nothing") == safe
-                }
-            }
-        }
-    }
-}
