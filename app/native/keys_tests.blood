@@ -96,3 +96,12 @@ test "Ctrl F puts the cursor in the device search" {
     feed(mut w, mut s, .Commit { text: "nas" })
     assert s.devices.query == "nas"
 }
+
+test "Down and Enter use an exit node from the keyboard" {
+    let s = connected()
+    s.screen = .Exits
+    let w = opened(mut s)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.jobs == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
+}

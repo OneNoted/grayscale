@@ -1,0 +1,47 @@
+namespace grayscale.tests
+
+test "automatic choice, a hand-picked exit node and undo reach the daemon" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let socket = folder.join("d.sock")?
+        let ready = std.sync.WaitFlag.new()
+        defer ready.close()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        scope {
+            let server = fork { faked.run(socket, .Home, 20, ready, stop) ?? () }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(socket.clone()) } {
+                let s = grayscale.State {}
+                synced(mut s, tailscale.status()?)
+                told(mut s, .Arrived(.Prefs(tailscale.prefs()?)))
+                told(mut s, .Ask(.BrowseExits))
+                assert s.screen is .Exits
+                carry_out(mut s)?
+                assert s.world.device(s.world.suggested) is .Some(best) && best.name == "harbour-fra"
+
+                told(mut s, .Ask(.UseExit(.Automatic)))
+                carry_out(mut s)?
+                assert s.world.exit_node() is .Some(node) && node.name == "harbour-fra"
+                told(mut s, .Ask(.UseExit(.Device("n000020CNTRL"))))
+                carry_out(mut s)?
+                assert s.world.exit_node() is .Some(node) && node.name == "harbour-tyo"
+                let .Some(toast) = s.toast else { assert false; return }
+                assert toast.words == "Internet traffic now goes through harbour-tyo."
+                let .Some(undo) = toast.undo else { assert false; return }
+                told(mut s, .Ask(undo.clone()))
+                carry_out(mut s)?
+                assert tailscale.prefs()?.exit is .Automatic
+                told(mut s, .Ask(.UseExit(.Direct)))
+                carry_out(mut s)?
+                assert s.world.exit_node() is .None
+
+                told(mut s, .Exits(.Measure))
+                for _ in 0..8 { carry_out(mut s)? }
+                assert s.world.delays.len() == 5
+            }
+        }
+    }
+}

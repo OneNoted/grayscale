@@ -1,6 +1,6 @@
 namespace grayscale.exits
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
 pub enum Row {
     Now
