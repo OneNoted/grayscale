@@ -33,6 +33,7 @@ Unset `DISPLAY` too. NVIDIA's Vulkan driver opens an X connection when it loads,
 ## Packages
 
 - `tailscale` speaks the LocalAPI over the daemon's Unix socket. Every call goes through the `tailscale.Daemon` service, so a test can answer in its place.
+- `exposure` finds what this computer shares: open ports and running tunnels from `/proc`, joined with what Tailscale serves. It knows nothing about Tailscale except what is passed in, and `Report.unseen` lists what it can’t know.
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
 - `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. The ones in `app/native` need real sockets and the real text engine, so `test:window` runs them natively.
 
@@ -53,7 +54,11 @@ dist/faked --socket /tmp/grayscale.sock --scene home
 curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/status
 ```
 
-The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped`, `unhealthy`, `guest` for someone who isn’t the operator, `stalled` for a daemon that never answers, and `old` for one that can’t choose an exit node by itself. `POST pretend/operator` and `POST pretend/stall` change that while it runs. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command.
+The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped`, `unhealthy`, `guest` for someone who isn’t the operator, `stalled` for a daemon that never answers, and `old` for one that can’t choose an exit node by itself. `POST pretend/operator` and `POST pretend/stall` change that while it runs. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `eventful` is `home` with a public page, a key that expires in five days, an urgent update and a device that joins six ticks after something first watches the bus. `POST pretend/join`, `pretend/urgent`, `pretend/key?days=N` and `pretend/doze?device=NAME` cause the same things one at a time. In `home`, the first account may share folders and the second may not.
+
+`--folders PORT` also answers for the folders on other devices, on that loopback port. `dist/faked proc FOLDER` writes a pretend `/proc` for `exposure.scan`.
+
+`dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command.
 
 A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_support_tests.blood`.
 
@@ -77,7 +82,7 @@ An old control inside a virtual list sets `listed: true`. The focus ring needs a
 
 ## Pinned dependencies
 
-Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.
+Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `xml` package comes the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.
 
 ## Releases
 
