@@ -19,6 +19,8 @@ pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.V
     }
 }
 
+pub fn cancel_id(dialog: str) -> ui.Id { ui.key("root").child("serve-dialog").child(dialog).child("place").child("panel").child("inner").child("actions").child("back") }
+
 priv fn width(w: grayscale.World) -> f32 { std.f32.min(480.0, w.window.w - 48.0) }
 
 priv fn draw_warning(title: str, verb: str, addresses: Vec<str>, busy: bool, move go: Msg, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {

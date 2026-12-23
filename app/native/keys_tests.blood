@@ -364,6 +364,13 @@ test "Enter shares from the field, and Escape leaves the question about making i
     focused(mut page, mut open, grayscale.serve.field())
     press(mut page, mut open, .Enter, ui.Mods {})
     assert open.serve.dialog is .Share(_)
+    wait(mut page, mut open)
+    assert page.focused() == grayscale.serve.cancel_id("share")
+    press(mut page, mut open, .Enter, ui.Mods {})
+    assert open.serve.dialog is .None
+    assert changes(open).is_empty()
+    focused(mut page, mut open, grayscale.serve.field())
+    press(mut page, mut open, .Enter, ui.Mods {})
     press(mut page, mut open, .Escape, ui.Mods {})
     assert open.serve.dialog is .None
     assert open.serve.draft.words == "3000"
