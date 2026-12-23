@@ -5,7 +5,7 @@ pub fn draw_panel(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, 
     let pad: f32 = if back { w.page_pad() } else { 24.0 }
     v.key(.Escape, ui.Mods {}, .Close)
     v.col("panel", ui.Box { w: .Fixed(width), h: .Fill, style }) { mut v =>
-        v.row("head", ui.Box { min_h: 72.0, gap: 12.0, align: .Center, pad: ui.Insets { left: if back { 12.0 } else { pad }, right: 16.0, top: 8.0 } }) { mut v =>
+        v.row("head", ui.Box { min_h: 72.0, gap: 12.0, align: .Center, pad: ui.Insets { left: if back { 12.0 } else { pad }, right: 16.0, top: 16.0, bottom: 8.0 } }) { mut v =>
             if back { t.icon_button(mut v, "back", grayscale.IconButton { icon: .ChevronLeft, name: "Back to devices" }, .Close) }
             t.icon(mut v, "icon", grayscale.system_icon(peer), 24.0, t.c.secondary)
             v.col("words", ui.Box { w: .Fill }) { mut v =>
