@@ -1,12 +1,5 @@
 namespace grayscale
 
-pub fn Theme.fact<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, ink: Ink) {
-    v.row(key, ui.Box { pad: ui.Insets.xy(EDGE, 6.0) }) { mut v =>
-        v.text_box("name", label, .Fixed(120.0), .Hug, v.style(t.type_style(.Small, .Muted)))
-        t.prose(mut v, "value", value, .Small, ink)
-    }
-}
-
 pub fn Theme.dot<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, lit: bool) {
     let style = if lit { ui.Style { corners: .Circle, bg: .Some(t.c.success) } } else { ui.Style { corners: .Circle, border_w: 1.5, border: .Some(t.c.edge) } }
     v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(style) })

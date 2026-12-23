@@ -1,9 +1,0 @@
-namespace grayscale
-
-@inline
-pub fn Theme.fold<Msg>(_t: Theme, mut v: ui.View<Msg>, key: str, open: bool, height: f32, body: |mut ui.View<Msg>| -> ()) {
-    let grown = v.spring("${key}-grown", if open { 1.0 } else { 0.0 }, GROW)
-    if grown < 0.005 { return }
-    let style = v.style(ui.Style { opacity: ui.clamp01(grown * 1.4), clip_children: true })
-    v.col(key, ui.Box { h: .Fixed(height * grown), style }) { mut v => body(mut v) }
-}

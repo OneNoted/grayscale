@@ -3,24 +3,6 @@ namespace grayscale
 pub fn World.column(w: World) -> f32 { std.f32.min(w.page_width() - 48.0, COLUMN) }
 
 @inline
-pub fn Theme.page<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    t.headed_page(mut v, title, 16.0, { mut v => aside(mut v) }, { _v => () }) { mut v => body(mut v) }
-}
-
-@inline
-pub fn Theme.headed_page<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, gap: f32, aside: |mut ui.View<Msg>| -> (), under: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    v.scroll("scroll", ui.Box.fill()) { mut v =>
-        v.col("page", ui.Box { align: .Center, pad: ui.Insets { left: 24.0 - EDGE, right: 24.0 - EDGE, top: 36.0, bottom: 40.0 } }) { mut v =>
-            v.col("content", ui.Box { max_w: COLUMN + EDGE * 2.0, gap }) { mut v =>
-                t.page_head(mut v, title) { mut v => aside(mut v) }
-                under(mut v)
-                v.col("body", ui.Box { gap: 28.0 }) { mut v => body(mut v) }
-            }
-        }
-    }
-}
-
-@inline
 pub fn Theme.page_head<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, aside: |mut ui.View<Msg>| -> ()) {
     v.row("title", ui.Box { h: .Fixed(36.0), gap: 16.0, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
         t.line(mut v, "name", title, .Heading, .Text)

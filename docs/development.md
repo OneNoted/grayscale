@@ -111,7 +111,7 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 `--screen` also opens what a screen can show, such as `files/pebble`, `files/send`, `files/folder`, `files/folders`, `services/add`, `services/empty` or `devices/attic-nas`.
 
-[Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `setting.blood` for a switch, a choice or a value typed in place, `fold.blood` for what unfolds under a row, `tile.blood`, `swatch.blood` for a small picture of a look, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu.
+[Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `layout.blood` for a page, its columns, panels, headings and tables, `row.blood`, `setting.blood` for a switch, a choice or a value typed in place, `tile.blood`, `swatch.blood` for a small picture of a look, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu.
 
 Settings is a list of `Item`s in `app/screens/settings/parts.blood`, each with its title, its explanation and the other words people use for it. The search field matches all three, so a new setting is found as soon as it is in the list.
 
