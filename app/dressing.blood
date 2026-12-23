@@ -80,13 +80,12 @@ pub fn Wardrobe.is_half_written(w: Wardrobe) -> bool needs { std.sys.Fs } {
     false
 }
 
-priv const GLANCE_NS: u64 = 800_000_000
-priv const UNSEEN_NS: u64 = 5_000_000_000
+priv const GLANCE_NS: u64 = 600_000_000
 priv const HALF_NS: u64 = 200_000_000
 
 pub fn heed(mailbox: Mailbox, wardrobe: Wardrobe, stop: std.sync.WaitFlag) needs { std.sys.Fs, Wake } {
     let mark = wardrobe.mark()
-    while !stop.wait_timeout(if mailbox.is_unseen() { UNSEEN_NS } else { GLANCE_NS }) {
+    while !stop.wait_timeout(GLANCE_NS) {
         if mailbox.is_unseen() { continue }
         let now = wardrobe.mark()
         if now == mark { continue }
