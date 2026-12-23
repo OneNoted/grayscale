@@ -1,0 +1,25 @@
+# Development
+
+You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. Run `mise run setup` once. It fetches the two dependencies below and takes a few seconds.
+
+| Command | What it does |
+| --- | --- |
+| `mise run check` | Type check and lint |
+| `mise run test` | Run every test |
+| `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
+| `mise run build` | Build the optimised `dist/grayscale` in about thirty |
+| `dist/grayscale-dev --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
+
+## Packages
+
+- `tailscale` speaks the LocalAPI over the daemon's Unix socket. Every call goes through the `tailscale.Daemon` service, so a test can answer in its place.
+- `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
+- `app` holds the state, the background worker and the interface.
+
+The interface never waits for the daemon. A worker owns the connection, posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
+
+The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
+
+## Pinned dependencies
+
+Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, unmodified, so it builds as part of this workspace. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.

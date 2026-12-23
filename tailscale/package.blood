@@ -1,0 +1,5 @@
+Package {
+    name: "tailscale"
+    caps: [.Net]
+    test_caps: [.Net, .Env, .Fs]
+}

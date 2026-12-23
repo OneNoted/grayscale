@@ -1,0 +1,6 @@
+/pkg/
+/app/vendor/
+/dist/
+/.shots/
+.blood/
+.DS_Store

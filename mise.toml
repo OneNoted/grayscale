@@ -1,0 +1,29 @@
+[tasks.setup]
+description = "Fetch the pinned Blood UI sources and wgpu-native"
+run = "./scripts/setup.sh"
+
+[tasks.check]
+description = "Type check and lint"
+depends = ["setup"]
+run = ["blood check app tailscale faked", "blood lint app tailscale faked"]
+
+[tasks.test]
+description = "Run every test"
+depends = ["setup"]
+run = "blood test app tailscale faked"
+
+[tasks.dev]
+description = "Build quickly without optimisation"
+depends = ["setup"]
+run = [
+  "install -Dm755 app/vendor/lib/libwgpu_native.so dist/lib/libwgpu_native.so",
+  "blood build --dev grayscale.main -o dist/grayscale-dev",
+]
+
+[tasks.build]
+description = "Build the optimised app into dist"
+depends = ["setup"]
+run = [
+  "install -Dm755 app/vendor/lib/libwgpu_native.so dist/lib/libwgpu_native.so",
+  "blood build grayscale.main -o dist/grayscale",
+]

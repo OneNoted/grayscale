@@ -1,0 +1,76 @@
+namespace tailscale
+
+pub const SOCKET: str = "/var/run/tailscale/tailscaled.sock"
+
+@derive(Copy, Eq, Show)
+pub enum Method { Get, Post, Patch, Put, Delete }
+
+pub fn Method.verb(m: Method) -> str {
+    match m {
+        .Get => "GET"
+        .Post => "POST"
+        .Patch => "PATCH"
+        .Put => "PUT"
+        .Delete => "DELETE"
+    }
+}
+
+pub struct Request {
+    pub method: Method = .Get
+    pub path: str
+    pub body: Vec<u8> = []
+    pub etag: str = ""
+}
+
+pub struct Response {
+    pub status: u64
+    pub etag: str = ""
+    pub body: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum ApiError {
+    Offline
+    Forbidden { message: str }
+    Refused { status: u64, message: str }
+    Garbled { what: str }
+}
+
+pub service Daemon {
+    fn call(request: Request) -> Response fails { ApiError };
+    fn follow(path: str, on_line: |[u8]| -> bool) fails { ApiError };
+}
+
+pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Net } {
+    fn call(request: Request) -> Response fails { ApiError } {
+        let fd = open_request(socket, request)?
+        defer { std.sys.Net.close(move fd) ?? () }
+        let received = std.bytes.Bytes.with_capacity(16_384)
+        while receive(fd, mut received)? > 0 {}
+        accept(parse_response(received.view_of())?)?
+    }
+
+    fn follow(path: str, on_line: |[u8]| -> bool) fails { ApiError } {
+        let fd = open_request(socket, Request { path: path.clone() })?
+        defer { std.sys.Net.close(move fd) ?? () }
+        let received = std.bytes.Bytes.with_capacity(65_536)
+        let head: Option<Head> = .None
+        while head is .None {
+            if receive(fd, mut received)? == 0 { fail .Garbled("a response that ended early") }
+            head = parse_head(received.view_of())?
+        }
+        let start = head_length(head)
+        loop {
+            let bytes = received.view_of()
+            while line_end(bytes, start) is .Some(end) {
+                if end > start && !on_line(bytes[start..end]) { return }
+                start = end + 1
+            }
+            let rest = std.bytes.Bytes.with_capacity(65_536)
+            rest.push_bytes(bytes[start..bytes.len()])
+            received = move rest
+            start = 0
+            if receive(fd, mut received)? == 0 { return }
+        }
+    }
+}

@@ -1,0 +1,147 @@
+namespace tailscale
+
+@derive(Copy, Eq, Show)
+pub enum Backend { NoState, NeedsLogin, NeedsApproval, Stopped, Starting, Running }
+
+pub fn Backend.from_name(name: str) -> Backend {
+    match name {
+        "NeedsLogin" => .NeedsLogin
+        "NeedsMachineAuth" => .NeedsApproval
+        "Stopped" => .Stopped
+        "Starting" => .Starting
+        "Running" => .Running
+        _ => .NoState
+    }
+}
+
+@derive(Eq, Show)
+pub enum Route {
+    Idle
+    Direct { address: str }
+    PeerRelay { address: str }
+    Derp { code: str }
+}
+
+@derive(Eq, Show)
+pub struct Peer {
+    pub id: str
+    pub public_key: str = ""
+    pub name: str
+    pub dns_name: str = ""
+    pub host_name: str = ""
+    pub os: str = ""
+    pub user_id: u64 = 0
+    pub ips: Vec<str> = []
+    pub tags: Vec<str> = []
+    pub subnets: Vec<str> = []
+    pub route: Route = .Idle
+    pub home_region: str = ""
+    pub online: bool = false
+    pub active: bool = false
+    pub expired: bool = false
+    pub exit_node: bool = false
+    pub offers_exit: bool = false
+    pub accepts_files: bool = false
+    pub runs_ssh: bool = false
+    pub received: u64 = 0
+    pub sent: u64 = 0
+    pub created: str = ""
+    pub last_seen: str = ""
+    pub key_expiry: str = ""
+}
+
+@derive(Eq, Show)
+pub struct User { pub id: u64, pub login: str, pub name: str }
+
+@derive(Eq, Show)
+pub struct Status {
+    pub backend: Backend = .NoState
+    pub version: str = ""
+    pub auth_url: str = ""
+    pub tailnet: str = ""
+    pub dns_suffix: str = ""
+    pub this: Option<Peer> = .None
+    pub peers: Vec<Peer> = []
+    pub users: Vec<User> = []
+    pub health: Vec<str> = []
+}
+
+pub fn status() -> Status needs { Daemon } fails { ApiError } {
+    decode_status(Daemon.call(Request { path: "status" })?.body)?
+}
+
+pub fn decode_status(bytes: [u8]) -> Status fails { ApiError } {
+    try { read_status(std.json.Cursor.new(bytes))? } catch { std.json.Bad { .. } => { fail .Garbled("status") } }
+}
+
+priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
+    let status = Status {
+        backend: Backend.from_name(c.str_or("BackendState", "")?)
+        version: c.str_or("Version", "")?
+        auth_url: c.str_or("AuthURL", "")?
+        dns_suffix: c.str_or("MagicDNSSuffix", "")?
+        health: strings(c, "Health")?
+    }
+    if c.opt_field("CurrentTailnet")? is .Some(tailnet) { status.tailnet = tailnet.str_or("Name", "")? }
+    if c.opt_field("Self")? is .Some(this) { status.this = .Some(read_peer(this)?) }
+    if c.opt_field("Peer")? is .Some(peers) {
+        while peers.next_field()? is .Some(entry) { status.peers.push(read_peer(entry.value)?) }
+    }
+    if c.opt_field("User")? is .Some(users) {
+        while users.next_field()? is .Some(entry) {
+            status.users.push(User {
+                id: entry.value.u64_or("ID", 0)?
+                login: entry.value.str_or("LoginName", "")?
+                name: entry.value.str_or("DisplayName", "")?
+            })
+        }
+    }
+    move status
+}
+
+priv fn read_peer(c: std.json.Cursor) -> Peer fails { std.json.Bad } {
+    let dns_name = c.str_or("DNSName", "")?
+    let host_name = c.str_or("HostName", "")?
+    let direct = c.str_or("CurAddr", "")?
+    let relayed = c.str_or("PeerRelay", "")?
+    let home = c.str_or("Relay", "")?
+    let active = c.bool_or("Active", false)?
+    Peer {
+        id: c.str_or("ID", "")?
+        public_key: c.str_or("PublicKey", "")?
+        name: short_name(dns_name, host_name)
+        os: c.str_or("OS", "")?
+        user_id: c.u64_or("UserID", 0)?
+        ips: strings(c, "TailscaleIPs")?
+        tags: strings(c, "Tags")?
+        subnets: strings(c, "PrimaryRoutes")?
+        route: if !active { .Idle } else if !direct.is_empty() { .Direct(direct) } else if !relayed.is_empty() { .PeerRelay(relayed) } else { .Derp(home.clone()) }
+        home_region: home
+        online: c.bool_or("Online", false)?
+        active
+        expired: c.bool_or("Expired", false)?
+        exit_node: c.bool_or("ExitNode", false)?
+        offers_exit: c.bool_or("ExitNodeOption", false)?
+        accepts_files: c.u64_or("TaildropTarget", 0)? == 1
+        runs_ssh: !strings(c, "sshHostKeys")?.is_empty()
+        received: c.u64_or("RxBytes", 0)?
+        sent: c.u64_or("TxBytes", 0)?
+        created: c.str_or("Created", "")?
+        last_seen: c.str_or("LastSeen", "")?
+        key_expiry: c.str_or("KeyExpiry", "")?
+        dns_name, host_name
+    }
+}
+
+priv fn short_name(dns_name: str, host_name: str) -> str {
+    let dot = dns_name.find(".") ?? 0
+    if dot == 0 { host_name.clone() } else { dns_name[0..dot].clone() }
+}
+
+priv fn strings(c: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    if c.opt_field(key)? is .Some(items) {
+        while items.next_elem()? is .Some(item) { out.push(item.as_str()?) }
+    }
+    move out
+}

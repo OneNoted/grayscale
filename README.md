@@ -1,5 +1,5 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Grayscale
 
-# grayscale
+A native Tailscale app for Linux, written in [Blood](https://github.com/anomalyco/blood).
 
-Created in [T3 Code](https://t3.codes).
+Work in progress. See [development](docs/development.md).

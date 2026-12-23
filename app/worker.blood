@@ -1,0 +1,41 @@
+namespace grayscale
+
+pub enum Event {
+    Synced { status: tailscale.Status }
+    Lost { error: tailscale.ApiError }
+}
+
+priv shareable extern service Wake {
+    fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+}
+
+priv const WAKE: u64 = 64
+
+pub struct Mailbox {
+    events: std.sync.Sink<Event>
+    window: std.sync.Shared<std.sync.Atomic<u64>>
+}
+
+pub fn Mailbox.post(m: Mailbox, move event: Event) needs { Wake } {
+    let _ = m.events.send(move event)
+    let window = m.window.with { w => w.load(.Acquire) }
+    if window != 0 { let _ = Wake.post_event(window, WAKE, 0, 0, 0) }
+}
+
+priv fn refresh(mailbox: Mailbox) needs { tailscale.Daemon, Wake } {
+    let event = try { Event.Synced(tailscale.status()?) } catch { error => Event.Lost(move error) }
+    mailbox.post(move event)
+}
+
+pub fn watch(mailbox: Mailbox, stop: std.sync.WaitFlag) needs { tailscale.Daemon, Wake } {
+    loop {
+        refresh(mailbox)
+        if stop.wait_timeout(2_000_000_000) { return }
+    }
+}
+
+pub fn Mailbox.close(move m: Mailbox) {
+    let Mailbox { events, window } = move m
+    std.sync.Sink.release(move events)
+    std.sync.Shared.release_atomic(move window)
+}

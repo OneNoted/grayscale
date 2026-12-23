@@ -1,0 +1,13 @@
+namespace grayscale
+
+pub const TEXT: u8 = 16
+pub const LABEL: u8 = 17
+pub const HEADING: u8 = 18
+
+pub fn fonts(folder: str) -> ui.app.FontSet {
+    let set = ui.app.FontSet.new()
+    set.add(TEXT, std.path.join(folder, "NotesSans-Text.ttf"))
+    set.add(LABEL, std.path.join(folder, "NotesSans-Label.ttf"))
+    set.add(HEADING, std.path.join(folder, "NotesSans-Heading.ttf"))
+    move set
+}

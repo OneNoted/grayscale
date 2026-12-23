@@ -1,0 +1,17 @@
+Workspace {
+    members: [
+        "app"
+        "faked"
+        "tailscale"
+        "pkg/abi"
+        "pkg/fuzzy"
+        "pkg/ui"
+        "pkg/ui/app"
+        "pkg/ui/authority"
+        "pkg/ui/doc"
+        "pkg/ui/handoff"
+        "pkg/ui/render_plan"
+        "pkg/ui/tokens"
+        "pkg/verify"
+    ]
+}

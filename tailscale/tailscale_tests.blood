@@ -1,0 +1,23 @@
+namespace tailscale.tests
+
+const REPLY: str = "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nEtag: abc\r\n\r\n{\"BackendState\":\"Running\",\"Health\":null,\"CurrentTailnet\":{\"Name\":\"example.com\"},\"Self\":{\"ID\":\"n1\",\"DNSName\":\"desk.tail1.ts.net.\",\"HostName\":\"Desk\"},\"Peer\":{\"k\":{\"ID\":\"n2\",\"DNSName\":\"\",\"HostName\":\"nas\",\"Online\":true,\"Active\":true,\"Relay\":\"hel\",\"CurAddr\":\"\",\"TaildropTarget\":1}}}"
+
+test "a daemon reply becomes a status with named devices" {
+    let response = tailscale.parse_response(std.bytes.of_str(REPLY))?
+    assert response.status == 200
+    assert response.etag == "abc"
+    let status = tailscale.decode_status(response.body)?
+    assert status.backend is .Running
+    assert status.tailnet == "example.com"
+    assert status.peers.len() == 1
+    assert status.peers[0].name == "nas"
+    assert status.peers[0].accepts_files
+    assert status.peers[0].route == tailscale.Route.Derp("hel")
+    let .Some(this) = status.this else { assert false; return }
+    assert this.name == "desk"
+}
+
+test "a truncated reply is refused" {
+    let refused = try { let _ = tailscale.parse_response(std.bytes.of_str("HTTP/1.0 200 OK\r\n"))?; false } catch { _ => true }
+    assert refused
+}

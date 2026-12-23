@@ -1,0 +1,85 @@
+namespace tailscale
+
+@derive(Copy)
+priv struct Head {
+    status: u64
+    length: u64
+    etag_from: u64 = 0
+    etag_to: u64 = 0
+}
+
+priv fn head_length(head: Option<Head>) -> u64 {
+    match head { .Some(h) => h.length, .None => 0 }
+}
+
+pub fn encode_request(request: Request) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(256 + request.body.len())
+    out.push_str("${request.method.verb()} /localapi/v0/${request.path} HTTP/1.0\r\n")
+    out.push_str("Host: local-tailscaled.sock\r\nSec-Tailscale: localapi\r\n")
+    if !request.etag.is_empty() { out.push_str("If-Match: ${request.etag}\r\n") }
+    out.push_str("Content-Length: ${request.body.len()}\r\n\r\n")
+    out.push_bytes(request.body)
+    move out
+}
+
+priv fn line_end(bytes: [u8], from: u64) -> Option<u64> {
+    for i in from..bytes.len() {
+        if bytes[i] == '\n' { return .Some(i) }
+    }
+    .None
+}
+
+priv fn parse_head(bytes: [u8]) -> Option<Head> fails { ApiError } {
+    let .Some(first) = line_end(bytes, 0) else { return .None }
+    let status_line = text(bytes[0..first])
+    let words = status_line.split(" ")
+    if words.len() < 2 || !words[0].starts_with("HTTP/1.") { fail .Garbled("a status line") }
+    let head = Head { status: std.num.parse_u64(words[1].trim()) ?? 0, length: 0 }
+    let at = first + 1
+    while line_end(bytes, at) is .Some(end) {
+        let line = text(bytes[at..end])
+        if line.trim().is_empty() {
+            head.length = end + 1
+            return .Some(head)
+        }
+        if line.starts_with("Etag: ") {
+            head.etag_from = at + 6
+            head.etag_to = at + line.trim().len()
+        }
+        at = end + 1
+    }
+    .None
+}
+
+pub fn parse_response(bytes: [u8]) -> Response fails { ApiError } {
+    let .Some(head) = parse_head(bytes)? else { fail .Garbled("a response that ended early") }
+    Response {
+        status: head.status
+        etag: text(bytes[head.etag_from..head.etag_to])
+        body: bytes[head.length..bytes.len()].to_vec()
+    }
+}
+
+priv fn accept(move response: Response) -> Response fails { ApiError } {
+    if response.status >= 200 && response.status < 300 { return move response }
+    let message = text(response.body).trim()
+    if response.status == 403 { fail .Forbidden(message) }
+    fail ApiError.Refused { status: response.status, message }
+}
+
+priv fn text(bytes: [u8]) -> str {
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+priv fn open_request(socket: str, request: Request) -> std.os.Fd
+    needs { std.sys.Unix, std.sys.Net } fails { ApiError }
+{
+    let fd = try { std.sys.Unix.connect(socket)? } catch { _ => { fail .Offline } }
+    errdefer { std.sys.Net.close(move fd) ?? () }
+    try { std.sys.Net.send(fd, encode_request(request).view_of())? } catch { _ => { fail .Offline } }
+    move fd
+}
+
+priv fn receive(fd: std.os.Fd, mut into: std.bytes.Bytes) -> u64 needs { std.sys.Net } fails { ApiError } {
+    try { std.sys.Net.recv_upto(fd, mut into, 65_536)? } catch { _ => { fail .Offline } }
+}
