@@ -599,3 +599,25 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
         assert page_x(w) == (if wide < 940.0 { grayscale.RAIL } else { grayscale.SIDEBAR })
     }
 }
+
+test "a check explains itself under the pointer, and a problem without being asked" {
+    let s = connected()
+    s.screen = .Network
+    s.network.report = .Some(tailscale.NetworkReport { udp: true, ipv4: "203.0.113.9", hard_nat: .Yes, port_mapping: .No, captive_portal: .No })
+    s.network.check = .Done
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let checks = grayscale.page_id().child("network").child("scroll").child("page").child("content").child("body").child("checks")
+    let why = checks.child("ipv6").child("why").child("card")
+    assert w.rect_of(checks.child("router").child("words").child("about")) is .Some(_)
+    assert w.rect_of(why) is .None
+    let row = w.rect_of(checks.child("ipv6").child("row")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert row.h == grayscale.ROW
+    feed(mut w, mut s, .Move { x: row.x + 200.0, y: row.y + 20.0 })
+    wait(mut w, mut s)
+    let card = w.rect_of(why) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert card.h > 30.0 && card.y >= row.y + row.h - 1.0
+    feed(mut w, mut s, .Move { x: 10.0, y: 700.0 })
+    for _ in 0..3 { wait(mut w, mut s) }
+    assert w.rect_of(why) is .None
+}

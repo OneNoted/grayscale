@@ -46,19 +46,6 @@ test "the verdict names what matters most" {
     assert offline.any { finding => finding.key == "ipv4" && finding.level is .Bad }
 }
 
-test "a check that fails is open by itself, one that passes opens on a click, and a new check starts over" {
-    let s = connected()
-    let blocked = tailscale.NetworkReport { udp: false, ..report() }
-    reported(mut s, .Checked(blocked.clone()))
-    let list = grayscale.network.findings(blocked)
-    assert [finding.key.clone() for finding in list if s.network.is_open(finding)] == ["udp"]
-    told(mut s, .Network(.Turn("udp")))
-    told(mut s, .Network(.Turn("router")))
-    assert [finding.key.clone() for finding in list if s.network.is_open(finding)] == ["router"]
-    reported(mut s, .Checked(blocked.clone()))
-    assert [finding.key.clone() for finding in list if s.network.is_open(finding)] == ["udp"]
-}
-
 test "connections are counted for the other devices online" {
     let status = network(.Running)
     status.peers.push(tailscale.Peer { route: .Direct("203.0.113.9:1"), ..device("n6", "pebble", true) })

@@ -37,6 +37,7 @@ pub struct Row {
     pub inset: f32 = 0.0
     pub width: f32 = 0.0
     pub room: f32 = LEAST
+    pub about: str = ""
 }
 
 priv fn Row.sign_width(r: Row) -> f32 { if r.tall { DISC_SMALL } else { ICON } }
@@ -89,6 +90,7 @@ pub fn Row.spoken(r: Row) -> str {
     let words = r.name.clone()
     if !r.fact.is_empty() { words.push(", ${r.fact}") }
     if !r.value.is_empty() { words.push(", ${r.value}") }
+    if !r.about.is_empty() { words.push(". ${r.about}") }
     words
 }
 

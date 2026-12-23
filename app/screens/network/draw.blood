@@ -79,8 +79,8 @@ priv fn draw_checks(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.
     if list.is_empty() { return }
     t.section(mut v, "checks", if s.report is .Some(_) { "What was checked" } else { "Your tailnet" }, { _v => () }) { mut v =>
         for finding in list {
-            draw_finding(finding, s.is_open(finding), t, mut v)
-            if finding.key == "lock" && s.is_open(finding) && s.lock is .Known(lock) && lock is .On { key, signed, .. } && !signed { t.copy_row(mut v, "key", key, w.copied, t.column) }
+            draw_finding(finding, t, mut v)
+            if finding.key == "lock" && s.lock is .Known(lock) && lock is .On { key, signed, .. } && !signed { t.copy_row(mut v, "key", key, w.copied, t.column) }
         }
     }
 }
@@ -96,13 +96,16 @@ priv fn draw_waiting(t: grayscale.Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_finding(finding: Finding, open: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_finding(finding: Finding, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let (icon, ink) = look_of(finding.level)
+    if finding.level is .Slow | .Bad {
+        t.trouble(mut v, finding.key, icon, ink, "${finding.name}: ${finding.fact}", finding.words) { _v => () }
+        return
+    }
     v.col(finding.key, ui.Box {}) { mut v =>
-        t.row(mut v, "row", grayscale.Row { icon: .Some(icon), ink, name: finding.name.clone(), fact: finding.fact.clone(), acts: if open { .Always } else { .Pointed }, room: 40.0 }, .Some(.Turn(finding.key.clone()))) { mut v =>
-            v.row("arrow", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.icon(mut v, "sign", if open { .ChevronUp } else { .ChevronDown }, 16.0, t.c.muted) }
-        }
-        t.explained(mut v, "why", finding.words, open, grayscale.INDENT)
+        let over = t.over(mut v, "row")
+        t.row(mut v, "row", grayscale.Row { icon: .Some(icon), ink, name: finding.name.clone(), fact: finding.fact.clone(), about: finding.words.clone() }, .None) { _v => () }
+        t.hint(mut v, "why", finding.words, over, grayscale.INDENT)
     }
 }
 
@@ -111,27 +114,14 @@ priv fn draw_health(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>)
     t.section(mut v, "health", "Needs a look", { _v => () }) { mut v =>
         for warning in w.warnings { draw_warning(warning, t, mut v) }
         if !w.warnings.is_empty() { return }
-        for i in 0..w.known.health.len() { v.col_ix(i, ui.Box {}) { mut v => draw_trouble(.Slow, "", w.known.health[i], t, mut v) { _v => () } } }
+        for i in 0..w.known.health.len() { t.trouble(mut v, "health-$i", .Warning, .Warning, "", w.known.health[i]) { _v => () } }
     }
 }
 
 priv fn draw_warning(warning: tailscale.Warning, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let level: Level = if warning.severity is .High { .Bad } else if warning.severity is .Low { .Plain } else { .Slow }
-    v.col(warning.code, ui.Box {}) { mut v =>
-        draw_trouble(level, warning.title, warning.text, t, mut v) { mut v =>
-            if warning.remedy is .Some(remedy) { t.act(mut v, "fix", remedy.label, .Label, .Ask(.OpenPage(remedy.url.clone()))) }
-        }
-    }
-}
-
-priv fn draw_trouble(level: Level, title: str, words: str, t: grayscale.Theme, mut v: ui.View<Msg>, remedy: |mut ui.View<Msg>| -> ()) {
     let (icon, ink) = look_of(level)
-    v.row("trouble", ui.Box { gap: grayscale.GAP, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 10.0, bottom: 10.0 } }) { mut v =>
-        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { top: 1.0 } }) { mut v => t.icon(mut v, "icon", icon, 20.0, t.ink(ink)) }
-        v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-            if !title.is_empty() { t.prose(mut v, "title", title, .Name, .Text) }
-            t.prose(mut v, "about", words, .Small, if title.is_empty() { .Text } else { .Secondary })
-        }
-        remedy(mut v)
+    t.trouble(mut v, warning.code, icon, ink, warning.title, warning.text) { mut v =>
+        if warning.remedy is .Some(remedy) { t.act(mut v, "fix", remedy.label, .Label, .Ask(.OpenPage(remedy.url.clone()))) }
     }
 }

@@ -1,0 +1,33 @@
+namespace grayscale
+
+priv const HINT_WIDE: f32 = 440.0
+priv const HINT_PAD: f32 = 14.0
+
+pub fn Theme.hint<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, over: bool, lead: f32) {
+    let shown = v.spring("${key}-shown", if over { 1.0 } else { 0.0 }, GROW)
+    if shown < 0.35 || words.is_empty() { return }
+    let font = Type.Small.font()
+    let room = std.f32.min(t.column - EDGE * 2.0 - lead, HINT_WIDE) - HINT_PAD * 2.0
+    let lines = broken(mut v, words, room, font)
+    let wide: f32 = 0.0
+    for line in lines { wide = std.f32.max(wide, v.measure_text(line, font)) }
+    v.col(key, ui.Box { h: .Fixed(0.0), pad: ui.Insets { left: EDGE + lead - HINT_PAD } }) { mut v =>
+        let style = v.style(ui.Style { blocks_input: false, opacity: ui.clamp01((shown - 0.35) * 2.2), ..t.raised_style() })
+        v.col("card", ui.Box { w: .Fixed(wide + HINT_PAD * 2.0 + 1.0), h: .Fixed(Type.Small.line() * lines.len().to_f32() + 20.0), pad: ui.Insets.xy(HINT_PAD, 10.0), style }) { mut v =>
+            for i in 0..lines.len() { v.row_ix(i, ui.Box { h: .Fixed(Type.Small.line()) }) { mut v => t.line(mut v, "words", lines[i], .Small, .Secondary) } }
+        }
+        v.decorative()
+    }
+}
+
+@inline
+pub fn Theme.trouble<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, ink: Ink, title: str, words: str, remedy: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: GAP, pad: ui.Insets { left: EDGE, right: EDGE - REACH, top: 10.0, bottom: 10.0 } }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { top: 1.0 } }) { mut v => t.icon(mut v, "icon", icon, 20.0, t.ink(ink)) }
+        v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            if !title.is_empty() { t.prose(mut v, "title", title, .Name, .Text) }
+            t.prose(mut v, "about", words, .Small, if title.is_empty() { .Text } else { .Secondary })
+        }
+        remedy(mut v)
+    }
+}

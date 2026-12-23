@@ -5,7 +5,7 @@ priv const GRAPH_LOW: f32 = 110.0
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     t.page(mut v, title(w), { _v => () }) { mut v =>
-        draw_warnings(s, w, t, mut v)
+        draw_warnings(w, t, mut v)
         draw_findings(w, t, mut v)
         draw_traffic(s, w, t, mut v)
         draw_now(w, t, mut v)
@@ -26,7 +26,7 @@ pub fn title(w: grayscale.World) -> str {
     if online < 2 { "Only this device is online" } else { "$online devices online" }
 }
 
-priv fn draw_warnings(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_warnings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     if w.warnings.is_empty() && w.known.health.is_empty() { return }
     v.col("health", ui.Box {}) { mut v =>
         let first = blocking(w)
@@ -38,10 +38,11 @@ priv fn draw_warnings(s: State, w: grayscale.World, t: grayscale.Theme, mut v: u
         }
         for warning in w.warnings {
             if first is .Some(other) && other.code == warning.code { continue }
-            draw_warning(s, warning.code, if warning.title.is_empty() { "Tailscale has a warning" } else { warning.title.clone() }, warning.text, warning.severity, t, mut v) { mut v => draw_remedy(warning, t, mut v) }
+            let (icon, ink) = sign_of(warning.severity)
+            t.trouble(mut v, warning.code, icon, ink, if warning.title.is_empty() { "Tailscale has a warning" } else { warning.title.clone() }, warning.text) { mut v => draw_remedy(warning, t, mut v) }
         }
         if !w.warnings.is_empty() { return }
-        for i in 0..w.known.health.len() { draw_warning(s, "health-$i", "Tailscale has a warning", w.known.health[i], .Medium, t, mut v) { _v => () } }
+        for i in 0..w.known.health.len() { t.trouble(mut v, "health-$i", .Warning, .Warning, "Tailscale has a warning", w.known.health[i]) { _v => () } }
     }
 }
 
@@ -49,16 +50,8 @@ priv fn draw_remedy(warning: tailscale.Warning, t: grayscale.Theme, mut v: ui.Vi
     if warning.remedy is .Some(remedy) { t.act(mut v, "fix", remedy.label, .Label, .Ask(.OpenPage(remedy.url.clone()))) }
 }
 
-@inline
-priv fn draw_warning(s: State, code: str, title: str, words: str, severity: tailscale.Severity, t: grayscale.Theme, mut v: ui.View<Msg>, action: |mut ui.View<Msg>| -> ()) {
-    let open = s.open == code
-    t.row(mut v, code, grayscale.Row {
-        icon: .Some(if severity is .Low { .Info } else { .Warning }), ink: match severity { .High => .Danger, .Medium => .Warning, .Low => .Muted }, name: title.clone(), fact: if open { "" } else { words.clone() }, acts: .Always
-    }, .Some(.Unfold(code.clone()))) { mut v =>
-        action(mut v)
-        v.col("arrow", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.icon(mut v, "icon", if open { .ChevronUp } else { .ChevronDown }, 16.0, t.c.muted) }
-    }
-    if open { v.row("$code-words", ui.Box { pad: ui.Insets { left: grayscale.EDGE + 34.0, right: grayscale.EDGE + 34.0, top: 6.0, bottom: 14.0 } }) { mut v => t.prose(mut v, "words", words, .Small, .Secondary) } }
+priv fn sign_of(severity: tailscale.Severity) -> (grayscale.Icon, grayscale.Ink) {
+    match severity { .High => (.Warning, .Danger), .Medium => (.Warning, .Warning), .Low => (.Info, .Muted) }
 }
 
 priv fn draw_findings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {

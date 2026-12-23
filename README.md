@@ -74,7 +74,7 @@ Close the window and Grayscale can keep running to tell you when a file arrives,
 
 Motion runs at the full rate of your display, and nothing is drawn while nothing moves. Without a window it holds no graphics memory at all.
 
-These are measurements of 0.2.0 on a desktop with a Ryzen processor and AMD graphics, against the pretend Tailscale below. Counting its part of the graphics libraries your desktop already uses, memory is 45 to 60 MB. NVIDIA's driver keeps more for every program that draws with it, which makes it 60 MB of its own. Measure it yourself with `mise run measure`.
+These are measurements of 0.2 on a desktop with a Ryzen processor and AMD graphics, against the pretend Tailscale below. Counting its part of the graphics libraries your desktop already uses, memory is 45 to 60 MB. NVIDIA's driver keeps more for every program that draws with it, which makes it 43 MB of its own and 75 MB in all. The first start after an update takes about 130 MB, because the driver then prepares what it draws with, and the next start is back to normal. A system monitor may show more, since many count shared libraries in full for every program. Measure it yourself with `mise run measure`.
 
 ## Install
 
