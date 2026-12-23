@@ -5,7 +5,7 @@ run = "./scripts/setup.sh"
 [tasks.check]
 description = "Type check and lint"
 depends = ["setup"]
-run = ["blood check app tailscale faked", "blood lint app tailscale faked"]
+run = ["blood check app exposure tailscale faked", "blood lint app exposure tailscale faked"]
 
 [tasks.sync]
 hide = true
@@ -25,9 +25,9 @@ exit "${failed:-0}"
 """
 
 [tasks."test:client"]
-description = "Test the Tailscale client against the pretend daemon"
+description = "Test the Tailscale client against the pretend daemon, and what this computer shares against a pretend one"
 depends = ["sync"]
-run = "blood --frozen test $(ls tailscale/*_tests.blood faked/*_tests.blood 2>/dev/null)"
+run = "blood --frozen test $(ls exposure/*_tests.blood tailscale/*_tests.blood faked/*_tests.blood 2>/dev/null)"
 
 [tasks."test:window"]
 description = "Test the interface against the pretend daemon and the real text engine"

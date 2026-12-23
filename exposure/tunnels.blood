@@ -1,0 +1,126 @@
+namespace exposure
+
+@derive(Copy, Eq, Show)
+pub enum TunnelKind { Cloudflare, Ngrok, Frp, Bore, Zrok, Localtunnel, PageKite, Ssh, TailscaleFunnel }
+
+@derive(Eq, Show)
+pub struct Tunnel { pub kind: TunnelKind, pub through: str = "" }
+
+pub fn TunnelKind.name(kind: TunnelKind) -> str {
+    match kind {
+        .Cloudflare => "Cloudflare Tunnel"
+        .Ngrok => "ngrok"
+        .Frp => "frp"
+        .Bore => "bore"
+        .Zrok => "zrok"
+        .Localtunnel => "localtunnel"
+        .PageKite => "PageKite"
+        .Ssh => "SSH"
+        .TailscaleFunnel => "Tailscale Funnel"
+    }
+}
+
+pub fn Tunnel.from_command(words: [str]) -> Option<Tunnel> {
+    if words.is_empty() { return .None }
+    let program = file_name(words[0])
+    let rest = words[1..words.len()]
+    if program.starts_with("python") || is_among(program, ["node", "nodejs", "bun", "deno"]) {
+        for i in 0..rest.len() {
+            if rest[i].starts_with("-") { continue }
+            let script = file_name(rest[i])
+            return if is_among(script, ["pagekite", "pagekite.py", "lt", "lt.js", "localtunnel"]) { recognise(script, rest[i + 1..rest.len()]) } else { .None }
+        }
+    }
+    recognise(program, rest)
+}
+
+priv fn recognise(program: str, words: [str]) -> Option<Tunnel> {
+    match program {
+        "cloudflared" => cloudflare(words)
+        "ngrok" => unless(.Ngrok, words, ["api", "authtoken", "completion", "config", "credits", "diagnose", "help", "update", "version"])
+        "frpc" => unless(.Frp, words, ["help", "nathole", "reload", "status", "stop", "verify"])
+        "bore" => given(.Bore, words, "local")
+        "zrok" | "zrok2" => given(.Zrok, words, "share")
+        "lt" | "lt.js" | "localtunnel" => if words.any({ word => word.starts_with("--port") || word.starts_with("-p") }) { .Some(Tunnel { kind: .Localtunnel }) } else { .None }
+        "pagekite" | "pagekite.py" => .Some(Tunnel { kind: .PageKite })
+        "ssh" => ssh(words)
+        "tailscale" => funnel(words)
+        _ => .None
+    }
+}
+
+priv fn unless(kind: TunnelKind, words: [str], errands: [str]) -> Option<Tunnel> {
+    let first = command(words)
+    if is_among(first, errands) || asks_about_itself(words) { .None } else { .Some(Tunnel { kind }) }
+}
+
+priv fn given(kind: TunnelKind, words: [str], wanted: str) -> Option<Tunnel> {
+    if command(words) == wanted && !asks_about_itself(words) { .Some(Tunnel { kind }) } else { .None }
+}
+
+priv fn asks_about_itself(words: [str]) -> bool { words.any { word => is_among(word, ["--help", "-h", "--version", "-v"]) } }
+
+priv fn command(words: [str]) -> str {
+    for word in words { if !word.starts_with("-") { return word.clone() } }
+    ""
+}
+
+priv fn cloudflare(words: [str]) -> Option<Tunnel> {
+    if asks_about_itself(words) { return .None }
+    let inside = false
+    for word in words {
+        if inside && word == "run" { break }
+        if inside && is_among(word, ["cleanup", "create", "delete", "diag", "info", "list", "login", "ready", "route", "token", "vnet"]) { return .None }
+        if !inside && is_among(word, ["access", "help", "login", "management", "proxy-dns", "service", "tail", "update", "version"]) { return .None }
+        if word == "tunnel" { inside = true }
+    }
+    .Some(Tunnel { kind: .Cloudflare })
+}
+
+priv fn funnel(words: [str]) -> Option<Tunnel> {
+    let first = [word.clone() for word in words if !word.starts_with("-") && !word.contains("/")]
+    if first.is_empty() || first[0] != "funnel" || asks_about_itself(words) { return .None }
+    let ends_at_once = words.any { word => is_among(word, ["status", "reset", "off", "--bg", "-bg", "--bg=true", "-bg=true"]) }
+    if ends_at_once { .None } else { .Some(Tunnel { kind: .TailscaleFunnel }) }
+}
+
+priv const SSH_TAKES_A_VALUE: str = "BbcDEeFIiJLlmOoPpQRSWw"
+
+priv fn ssh(words: [str]) -> Option<Tunnel> {
+    let shares = false
+    let through = ""
+    let at: u64 = 0
+    while at < words.len() {
+        let word = words[at].clone()
+        at += 1
+        if !word.starts_with("-") || word.len() < 2 {
+            if !through.is_empty() { break }
+            through = host_of(word)
+            continue
+        }
+        for i in 1..word.len() {
+            let letter: str = word[i..word.floor_char_boundary(i + 1)].clone()
+            if !SSH_TAKES_A_VALUE.contains(letter) { continue }
+            let value = if i + 1 < word.len() { word[i + 1..word.len()].clone() } else if at < words.len() { at += 1; words[at - 1].clone() } else { "" }
+            if letter == "R" || (letter == "o" && std.text.lower(value).trim().starts_with("remoteforward")) { shares = true }
+            break
+        }
+    }
+    if shares { .Some(Tunnel { kind: .Ssh, through }) } else { .None }
+}
+
+priv fn host_of(destination: str) -> str {
+    let bare = destination.replace("ssh://", "")
+    let at = std.text.rfind(bare, "@") catch { NotFound {} => { return bare } }
+    bare[at + 1..bare.len()].clone()
+}
+
+priv fn is_among(word: str, words: [str]) -> bool {
+    for other in words { if other == word { return true } }
+    false
+}
+
+priv fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}

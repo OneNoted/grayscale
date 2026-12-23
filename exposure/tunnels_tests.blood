@@ -1,0 +1,45 @@
+namespace exposure.tests
+
+fn tunnel(command: str) -> str {
+    let found = exposure.Tunnel.from_command(command.split(" "))
+    let .Some(tunnel) = found else { return "" }
+    if tunnel.through.is_empty() { tunnel.kind.name() } else { "${tunnel.kind.name()} through ${tunnel.through}" }
+}
+
+test "programs that share something are recognised" {
+    assert tunnel("/usr/bin/cloudflared tunnel run") == "Cloudflare Tunnel"
+    assert tunnel("cloudflared --config /etc/cloudflared/config.yml --no-autoupdate tunnel run harbour") == "Cloudflare Tunnel"
+    assert tunnel("cloudflared tunnel --url http://localhost:3000") == "Cloudflare Tunnel"
+    assert tunnel("ngrok http 80") == "ngrok"
+    assert tunnel("ngrok start --all") == "ngrok"
+    assert tunnel("/opt/frp/frpc -c /etc/frp/frpc.toml") == "frp"
+    assert tunnel("bore local 8000 --to bore.example.com") == "bore"
+    assert tunnel("zrok share public 8080") == "zrok"
+    assert tunnel("node /usr/bin/lt --port 3000") == "localtunnel"
+    assert tunnel("node --no-warnings /srv/node_modules/.bin/lt --port 3000") == "localtunnel"
+    assert tunnel("python3 /usr/bin/pagekite 80 harbour.example.com") == "PageKite"
+    assert tunnel("tailscale funnel 3000") == "Tailscale Funnel"
+    assert tunnel("tailscale --socket=/run/t.sock funnel 3000") == "Tailscale Funnel"
+}
+
+test "the same programs on other errands are left alone" {
+    for command in [
+        "cloudflared proxy-dns", "cloudflared access tcp --hostname db.example.com --url localhost:5432", "cloudflared tunnel list"
+        "cloudflared --version", "ngrok config check", "frpc reload -c frpc.toml", "bore server --secret x", "zrok access private abc"
+        "lt --help", "node server.js", "node /srv/app/tunnel.js", "python3 -m http.server", "tailscale funnel status", "tailscale funnel --bg 3000"
+        "tailscale serve 3000", "tailscale status", "grep cloudflared notes.txt", "vim ngrok", ""
+    ] { assert tunnel(command) == "" }
+}
+
+test "ssh counts only when it opens a port on the other side" {
+    assert tunnel("ssh -R 8080:localhost:3000 maya@shell.example.com") == "SSH through shell.example.com"
+    assert tunnel("ssh -fNR 8080:localhost:3000 shell.example.com") == "SSH through shell.example.com"
+    assert tunnel("ssh -NTi /home/maya/key -p 2222 -R8080:localhost:3000 ssh://maya@shell.example.com") == "SSH through shell.example.com"
+    assert tunnel("/usr/bin/ssh shell.example.com -R 80:localhost:3000") == "SSH through shell.example.com"
+    assert tunnel("ssh -o ExitOnForwardFailure=yes -o RemoteForward=8080 shell.example.com") == "SSH through shell.example.com"
+    assert tunnel("ssh -L 5432:localhost:5432 db.example.com") == ""
+    assert tunnel("ssh -i -R shell.example.com") == ""
+    assert tunnel("ssh -vvvAX shell.example.com") == ""
+    assert tunnel("ssh shell.example.com tar -cR .") == ""
+    assert tunnel("ssh -D 1080 shell.example.com") == ""
+}

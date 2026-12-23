@@ -1,0 +1,151 @@
+namespace exposure
+
+@derive(Copy, Eq, Show)
+pub enum Protocol { Tcp, Udp }
+
+@derive(Eq, Show)
+pub struct Socket { pub protocol: Protocol, pub ip: str }
+
+@derive(Eq, Show)
+pub enum Program { Named { name: str }, Unseen }
+
+@derive(Eq, Show)
+pub struct Port { pub number: u64, pub program: Program, pub sockets: Vec<Socket> }
+
+@derive(Eq, Show)
+pub struct Seen {
+    pub ports: Vec<Port> = []
+    pub tunnels: Vec<Tunnel> = []
+    pub hides_programs: bool = false
+    pub passing_udp: u64 = 0
+}
+
+pub const PROC: str = "/proc"
+
+priv struct Listener { protocol: Protocol, ip: str, port: u64, user: str, inode: str }
+
+priv struct Listeners { all: Vec<Listener>, passing_udp: u64 = 0 }
+
+pub fn scan(proc: str, stop: std.sync.WaitFlag) -> Option<Seen> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = Listeners { all: [] }
+    let passing = passing_ports(proc)
+    for name in ["tcp", "tcp6", "udp", "udp6"] {
+        if stop.is_set() { return .None }
+        found.read("$proc/net/$name", if name.starts_with("tcp") { .Tcp } else { .Udp }, passing)?
+    }
+    let owners: Map<str, str> = Map.new()
+    let missing: Set<str> = Set.new()
+    for listener in found.all { let _ = missing.insert(listener.inode.clone()) }
+    let seen = Seen { passing_udp: found.passing_udp, hides_programs: command_of("$proc/1").is_empty() }
+    for process in processes(proc)? {
+        if stop.is_set() { return .None }
+        let words = command_of("$proc/$process")
+        if words.is_empty() { continue }
+        if Tunnel.from_command(words) is .Some(tunnel) && !seen.tunnels.contains(tunnel) { seen.tunnels.push(move tunnel) }
+        if missing.is_empty() { continue }
+        for inode in move sockets_of("$proc/$process") {
+            if missing.remove(inode) { owners.insert(move inode, name_of("$proc/$process", words)) }
+        }
+    }
+    seen.ports = gather(found.all, owners)
+    .Some(move seen)
+}
+
+priv fn Listeners.read(mut found: Listeners, path: str, protocol: Protocol, passing: (u64, u64)) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let table = std.sys.Fs.read(path) catch {
+        e => {
+            if e.kind is .NotFound { return }
+            fail move e
+        }
+    }
+    for line in (std.text.from_utf8(table) ?? "").lines() {
+        let words = [word.clone() for word in line.split(" ") if !word.is_empty()]
+        if words.len() < 10 || words[3] != (if protocol is .Tcp { "0A" } else { "07" }) { continue }
+        let .Some((ip, port)) = address(words[1]) else { continue }
+        if protocol is .Udp {
+            if !words[2].ends_with(":0000") || is_loopback(ip) || is_chatter(port) { continue }
+            if port >= passing.0 && port <= passing.1 { found.passing_udp += 1; continue }
+        }
+        found.all.push(Listener { protocol, ip, port, user: words[7].clone(), inode: words[9].clone() })
+    }
+}
+
+priv fn is_chatter(port: u64) -> bool { port == 68 || port == 546 || port == 1900 || port == 5353 || port == 5355 }
+
+priv fn passing_ports(proc: str) -> (u64, u64) needs { std.sys.Fs } {
+    let words = std.sys.Fs.read_text("$proc/sys/net/ipv4/ip_local_port_range") catch { std.sys.IoError { .. } | std.Malformed { .. } => "32768 60999" }
+    let ends = [end.clone() for end in words.replace("\t", " ").trim().split(" ") if !end.is_empty()]
+    if ends.len() != 2 { return (32_768, 60_999) }
+    (std.num.parse_u64(ends[0]) ?? 32_768, std.num.parse_u64(ends[1]) ?? 60_999)
+}
+
+priv fn address(words: str) -> Option<(str, u64)> {
+    let parts = words.split(":")
+    if parts.len() != 2 { return .None }
+    let port = std.num.parse_u64_radix(parts[1], 16) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    let bytes = std.enc.hex_decode_vec(parts[0]) catch { std.Malformed { .. } => { return .None } }
+    if bytes.len() == 4 { return .Some((std.sys.Ipv4Addr.from_octets([bytes[3], bytes[2], bytes[1], bytes[0]]).text(), port)) }
+    if bytes.len() != 16 { return .None }
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16 { ip[i] = bytes[i / 4 * 4 + 3 - i % 4] }
+    let text = std.sys.Ipv6Addr.from_octets(ip).text()
+    if ip[10] == 255 && ip[11] == 255 && text.starts_with("::ffff:") { return .Some((std.sys.Ipv4Addr.from_octets([ip[12], ip[13], ip[14], ip[15]]).text(), port)) }
+    .Some((move text, port))
+}
+
+priv fn is_loopback(ip: str) -> bool { ip == "::1" || ip.starts_with("127.") }
+
+priv fn is_everywhere(ip: str) -> bool { ip == "::" || ip == "0.0.0.0" }
+
+priv fn processes(proc: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ids: Vec<u64> = []
+    for entry in std.sys.Fs.list(proc)? {
+        let id = std.num.parse_u64(entry.name) catch { std.Malformed { .. } | std.Overflow { .. } => { continue } }
+        ids.push(id)
+    }
+    ids.sort()
+    [std.text.show(id) for id in ids]
+}
+
+priv fn command_of(process: str) -> Vec<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$process/cmdline") catch { std.sys.IoError { .. } => { return [] } }
+    let line = std.text.from_utf8_lossy(bytes)
+    while line.ends_with("\0") { line = line[0..line.len() - 1].clone() }
+    if line.is_empty() { [] } else { line.split("\0") }
+}
+
+priv fn sockets_of(process: str) -> Vec<str> needs { std.sys.Fs } {
+    let handles = std.sys.Fs.list("$process/fd") catch { std.sys.IoError { .. } => { return [] } }
+    let inodes: Vec<str> = []
+    for handle in handles {
+        let link = std.sys.Fs.read_link("$process/fd/${handle.name}") catch { std.sys.IoError { .. } => { continue } }
+        if link.starts_with("socket:[") && link.ends_with("]") { inodes.push(link[8..link.len() - 1].clone()) }
+    }
+    move inodes
+}
+
+priv fn name_of(process: str, words: Vec<str>) -> str needs { std.sys.Fs } {
+    let program = std.sys.Fs.read_link("$process/exe") catch { std.sys.IoError { .. } => words[0].clone() }
+    file_name(program.replace(" (deleted)", ""))
+}
+
+priv fn gather(listeners: Vec<Listener>, owners: Map<str, str>) -> Vec<Port> {
+    let ports: Vec<Port> = []
+    let users: Vec<str> = []
+    for listener in listeners {
+        let program: Program = if owners.get_view(listener.inode) is .Some(name) { .Named(name.to_owned()) } else { .Unseen }
+        let socket = Socket { protocol: listener.protocol, ip: listener.ip.clone() }
+        let known: Option<u64> = .None
+        for i in 0..ports.len() {
+            if ports[i].number == listener.port && ports[i].program == program && users[i] == listener.user { known = .Some(i) }
+        }
+        if known is .Some(at) {
+            if !ports[at].sockets.contains(socket) { ports[at].sockets.push(move socket) }
+        } else {
+            ports.push(Port { number: listener.port, program, sockets: [socket] })
+            users.push(listener.user.clone())
+        }
+    }
+    ports.sort_by { a, b => a.number.cmp(b.number) }
+    move ports
+}

@@ -1,0 +1,41 @@
+namespace exposure.tests
+
+struct Pretend { root: str }
+
+fn Pretend.at(root: str) -> Pretend needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/net")?
+    let p = Pretend { root: root.clone() }
+    p.runs(1, "/sbin/init", "/usr/lib/systemd/systemd", [])?
+    p.table("tcp", [])?
+    move p
+}
+
+fn Pretend.table(p: Pretend, name: str, sockets: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+    for socket in sockets {
+        let parts = socket.split(" ")
+        text.push("   0: ${parts[0]} ${parts[1]} ${parts[2]} 00000000:00000000 00:00000000 00000000  ${parts[3]}        0 ${parts[4]} 1 0000000000000000 100 0 0 10 0\n")
+    }
+    std.sys.write_text("${p.root}/net/$name", text)?
+}
+
+fn Pretend.runs(p: Pretend, id: u64, command: str, exe: str, sockets: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "${p.root}/$id"
+    std.sys.Fs.make_dir_all("$folder/fd")?
+    std.sys.write_text("$folder/cmdline", "${command.replace(" ", "\0")}\0")?
+    if !exe.is_empty() { std.sys.Fs.symlink(exe, "$folder/exe")? }
+    std.sys.Fs.symlink("/dev/null", "$folder/fd/0")?
+    for i in 0..sockets.len() { std.sys.Fs.symlink("socket:[${sockets[i]}]", "$folder/fd/${i + 3}")? }
+}
+
+fn Pretend.scan(p: Pretend) -> exposure.Seen needs { std.sys.Fs } fails { std.sys.IoError } {
+    let never = std.sync.WaitFlag.new()
+    defer never.close()
+    exposure.scan(p.root, never)? ?? exposure.Seen {}
+}
+
+fn sketch(port: exposure.Port) -> str {
+    let program = match port.program { .Named(name) => name.clone(), .Unseen => "?" }
+    let where_ = [if socket.protocol is .Tcp { socket.ip.clone() } else { "udp ${socket.ip}" } for socket in port.sockets]
+    "${port.number} $program ${std.text.join(where_, ", ")}"
+}

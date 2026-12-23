@@ -1,0 +1,6 @@
+Package {
+    name: "exposure"
+    caps: [.Fs]
+    test_deps: [Dep { name: "faked", caps: [.Net, .Fs, .Env, .Stdio, .Clock] }]
+    test_caps: [.Net, .Fs, .Env, .Stdio, .Clock]
+}

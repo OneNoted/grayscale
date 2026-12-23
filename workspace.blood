@@ -1,6 +1,7 @@
 Workspace {
     members: [
         "app"
+        "exposure"
         "faked"
         "tailscale"
         "pkg/abi"
