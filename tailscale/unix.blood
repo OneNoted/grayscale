@@ -4,12 +4,7 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
     fn call(request: Request) -> Response fails { ApiError } {
         let never = std.sync.WaitFlag.new()
         defer never.close()
-        let wire = Wire.open(socket)?
-        defer wire.close()
-        wire.patience_ms = .Some(request.patience_ms)
-        let _ = wire.send(encode_request(request), never)?
-        while wire.receive(never)? is .More {}
-        accept(parse_response(wire.received.view_of())?)?
+        exchange(socket, request, never)?
     }
 
     fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { ApiError } {
@@ -72,6 +67,28 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
         if head.length is .Some(length) && got != length { fail .Garbled("a file that ended early") }
         .Finished
     }
+}
+
+pub layer Daemon.Until(move socket: str, stop: view std.sync.WaitFlag): Daemon needs { Daemon, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    fn call(request: Request) -> Response fails { ApiError } { exchange(socket, request, stop)? }
+    ..
+}
+
+priv fn exchange(socket: str, request: Request, stop: std.sync.WaitFlag) -> Response
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll } fails { ApiError }
+{
+    let wire = Wire.open(socket)?
+    defer wire.close()
+    wire.patience_ms = .Some(request.patience_ms)
+    if wire.send(encode_request(request), stop)? is .Stopped { fail .TimedOut }
+    loop {
+        match wire.receive(stop)? {
+            .More => ()
+            .Stopped => fail .TimedOut
+            .End => break
+        }
+    }
+    accept(parse_response(wire.received.view_of())?)?
 }
 
 priv fn refusal(mut wire: Wire, stop: std.sync.WaitFlag) -> Ending needs { std.sys.Net, std.sys.Poll } fails { ApiError } {
