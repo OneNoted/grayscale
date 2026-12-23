@@ -1,0 +1,371 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Newcomer {
+    pub id: str
+    pub name: str
+    pub owner: Option<str> = .None
+    pub mine: bool = false
+    pub tags: Vec<str> = []
+    pub joined: std.time.Timestamp
+}
+
+@derive(Eq, Show)
+pub enum Danger { Home, Secrets { names: Vec<str> } }
+
+@derive(Eq, Show)
+pub enum FolderCheck { Fine, Risky { danger: Danger }, CouldNotLook }
+
+@derive(Eq, Show)
+pub enum SharedBy { Share { name: str }, Serve { entry: tailscale.Served } }
+
+@derive(Eq, Show)
+pub struct RiskyFolder { pub path: str, pub by: SharedBy, pub danger: Danger }
+
+@derive(Eq, Show)
+pub enum Fact {
+    RiskyFolder { folder: RiskyFolder, public: bool }
+    KeyExpired { at: Option<std.time.Timestamp> }
+    LockedOut
+    UrgentUpdate { version: str }
+    NewDevices { devices: Vec<Newcomer> }
+    Public { entries: Vec<tailscale.Served>, since: std.time.Timestamp }
+    Tunnel { tunnel: exposure.Tunnel }
+    ExitThroughSomeone { device: str, name: str, owner: Option<str> }
+    KeyExpires { at: std.time.Timestamp }
+    OthersLockedOut { names: Vec<str> }
+}
+
+@derive(Eq, Show)
+pub enum Remedy {
+    StopSharing { by: SharedBy }
+    MakePrivate { entry: tailscale.Served }
+    SignInAgain
+    ShowLock
+    ShowUpdate
+    ShowDevices { ids: Vec<str> }
+    ShowExposure
+    ChooseExit
+}
+
+@derive(Eq, Show)
+pub struct Finding { pub id: str, pub fact: Fact, pub remedy: Remedy }
+
+@derive(Eq, Show)
+pub struct Sight {
+    pub now: std.time.Timestamp
+    pub status: tailscale.Status
+    pub lock: Option<tailscale.Lock> = .None
+    pub update: Option<tailscale.Update> = .None
+    pub entries: Option<Vec<tailscale.Served>> = .None
+    pub tunnels: Vec<exposure.Tunnel> = []
+    pub risky: Vec<RiskyFolder> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Known { pub id: str, pub since: i64 }
+
+@derive(Eq, Show, std.Json)
+pub struct Memory {
+    pub learned: bool = false
+    pub newest: i64 = 0
+    pub devices: Vec<str> = []
+    pub tags: Vec<str> = []
+    pub public: Vec<Known> = []
+    pub fine: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct Remembered { account: str, memory: Memory }
+
+priv const DAY_NS: i64 = 86_400_000_000_000
+priv const KEY_WARNING_NS: i64 = 14 * DAY_NS
+
+priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
+    let found: Vec<Finding> = []
+    let running = sight.status.backend is .Running && sight.status.this is .Some(_)
+    if running {
+        for folder in sight.risky { found.push(folder.finding()) }
+        m.learn(sight.status)
+        let newcomers = m.newcomers(sight.status)
+        if !newcomers.is_empty() {
+            let ids = [device.id.clone() for device in newcomers]
+            found.push(Finding { id: "devices ${std.text.join(ids, " ")}", fact: .NewDevices(newcomers), remedy: .ShowDevices(ids) })
+        }
+        if sight.entries is .Some(entries) { m.notice_public(entries, sight, mut found) }
+        notice_exit(sight.status, mut found)
+        if sight.lock is .Some(lock) { notice_lock(lock, sight.status, mut found) }
+    }
+    if sight.status.this is .Some(this) { notice_key(this, sight.now, mut found) }
+    if sight.update is .Some(.Available { version, urgent }) && urgent {
+        found.push(Finding { id: "update $version", fact: .UrgentUpdate(version.clone()), remedy: .ShowUpdate })
+    }
+    for tunnel in sight.tunnels { found.push(Finding { id: "tunnel ${tunnel.kind.name()} ${tunnel.through}", fact: .Tunnel(tunnel.clone()), remedy: .ShowExposure }) }
+    found.retain { finding => !m.fine.contains(finding.id) }
+    found.sort_by { a, b => a.fact.rank().cmp(b.fact.rank()) }
+    move found
+}
+
+priv fn call_fine(mut m: Memory, finding: Finding) {
+    if finding.fact is .NewDevices(devices) {
+        for device in devices {
+            if !m.devices.contains(device.id) { m.devices.push(device.id.clone()) }
+            for tag in device.tags { if !m.tags.contains(tag) { m.tags.push(tag.clone()) } }
+        }
+        return
+    }
+    if !m.fine.contains(finding.id) { m.fine.push(finding.id.clone()) }
+}
+
+priv fn Fact.rank(fact: Fact) -> u64 {
+    match fact {
+        .RiskyFolder { public, .. } => if public { 0 } else { 4 }
+        .KeyExpired(_) => 1
+        .LockedOut => 2
+        .UrgentUpdate(_) => 3
+        .NewDevices(_) => 5
+        .Public { .. } => 6
+        .Tunnel(_) => 7
+        .ExitThroughSomeone { .. } => 8
+        .KeyExpires(_) => 9
+        .OthersLockedOut(_) => 10
+    }
+}
+
+priv fn instant(stamp: str) -> Option<std.time.Timestamp> {
+    if stamp.is_empty() { return .None }
+    let at = std.time.parse_rfc3339(stamp) catch { std.Malformed { .. } => { return .None } }
+    .Some(at)
+}
+
+priv fn owner_of(status: tailscale.Status, user_id: u64) -> Option<str> {
+    for user in status.users { if user.id == user_id { return .Some(if user.name.is_empty() { user.login.clone() } else { user.name.clone() }) } }
+    .None
+}
+
+priv fn belongs_here(status: tailscale.Status, dns_name: str) -> bool {
+    !status.dns_suffix.is_empty() && without_dot(dns_name).ends_with(".${status.dns_suffix}")
+}
+
+priv fn Memory.learn(mut m: Memory, status: tailscale.Status) {
+    if m.learned { return }
+    m.learned = true
+    for peer in status.peers {
+        if !belongs_here(status, peer.dns_name) { continue }
+        if instant(peer.created) is .Some(joined) { m.newest = std.num.max(m.newest, joined.ns) }
+        for tag in peer.tags { if !m.tags.contains(tag) { m.tags.push(tag.clone()) } }
+    }
+}
+
+priv fn Memory.newcomers(m: Memory, status: tailscale.Status) -> Vec<Newcomer> {
+    let found: Vec<Newcomer> = []
+    let .Some(this) = status.this else { return move found }
+    for peer in status.peers {
+        if peer.location is .Some(_) || !belongs_here(status, peer.dns_name) || m.devices.contains(peer.id) { continue }
+        let .Some(joined) = instant(peer.created) else { continue }
+        if joined.ns <= m.newest { continue }
+        let mine = peer.tags.is_empty() && this.tags.is_empty() && peer.user_id == this.user_id
+        if !mine && !status.admin { continue }
+        if !peer.tags.is_empty() && !peer.tags.any({ tag => !m.tags.contains(tag) }) { continue }
+        let owner: Option<str> = if peer.tags.is_empty() { owner_of(status, peer.user_id) } else { .None }
+        found.push(Newcomer { id: peer.id.clone(), name: peer.name.clone(), owner, mine, tags: peer.tags.clone(), joined })
+    }
+    found.sort_by { a, b => b.joined.ns.cmp(a.joined.ns) }
+    move found
+}
+
+priv fn RiskyFolder.finding(folder: RiskyFolder) -> Finding {
+    let public = folder.by is .Serve(entry) && entry.funnel
+    let by = match folder.by { .Share(name) => "share $name", .Serve(entry) => entry.url() }
+    Finding {
+        id: "folder ${if public { "public" } else { "tailnet" }} $by ${folder.path} ${danger_words(folder.danger)}"
+        fact: .RiskyFolder { folder: folder.clone(), public }
+        remedy: if can_change(folder.by) { .StopSharing(folder.by.clone()) } else { .ShowExposure }
+    }
+}
+
+priv fn danger_words(danger: Danger) -> str { match danger { .Secrets(names) => std.text.join(names, " "), .Home => "home" } }
+
+priv fn can_change(by: SharedBy) -> bool { !(by is .Serve(entry) && entry.owner is .Command(_)) }
+
+priv fn public_id(entry: tailscale.Served) -> str { "${entry.url()} ${std.text.show(entry.target)}" }
+
+priv fn Memory.notice_public(mut m: Memory, entries: Vec<tailscale.Served>, sight: Sight, mut found: Vec<Finding>) {
+    let open = [entry.clone() for entry in entries if entry.funnel]
+    let ids = [public_id(entry) for entry in open]
+    m.public.retain { known => ids.contains(known.id) }
+    for id in ids { if !m.public.any({ known => known.id == id }) { m.public.push(Known { id: id.clone(), since: sight.now.ns }) } }
+    let ports: Vec<u64> = []
+    for entry in open { if !ports.contains(entry.listener.port()) { ports.push(entry.listener.port()) } }
+    for port in ports {
+        let here = [entry.clone() for entry in open if entry.listener.port() == port && !sight.risky.any({ folder => folder.by is .Serve(other) && other == entry })]
+        if here.is_empty() { continue }
+        let since = sight.now.ns
+        for known in m.public { if here.any({ entry => public_id(entry) == known.id }) { since = std.num.min(since, known.since) } }
+        let names = [public_id(entry) for entry in here]
+        names.sort()
+        found.push(Finding {
+            id: "public ${std.text.join(names, " ")}"
+            fact: .Public { entries: here.clone(), since: std.time.Timestamp { ns: since } }
+            remedy: if here[0].owner is .Command(_) { .ShowExposure } else { .MakePrivate(here[0].clone()) }
+        })
+    }
+}
+
+priv fn notice_exit(status: tailscale.Status, mut found: Vec<Finding>) {
+    let .Some(this) = status.this else { return }
+    if !this.tags.is_empty() { return }
+    for peer in status.peers {
+        if !peer.exit_node || !peer.tags.is_empty() || peer.location is .Some(_) || peer.user_id == this.user_id { continue }
+        found.push(Finding {
+            id: "exit ${peer.id}"
+            fact: .ExitThroughSomeone { device: peer.id.clone(), name: peer.name.clone(), owner: owner_of(status, peer.user_id) }
+            remedy: .ChooseExit
+        })
+    }
+}
+
+priv fn notice_lock(lock: tailscale.Lock, status: tailscale.Status, mut found: Vec<Finding>) {
+    let .On { key, signed, trusted, locked_out } = lock else { return }
+    if !signed { found.push(Finding { id: "locked out", fact: .LockedOut, remedy: .ShowLock }) }
+    let names = [without_dot(name) for name in locked_out if belongs_here(status, name)]
+    if !signed || names.is_empty() || !trusted.any({ other => other.key == key }) { return }
+    names.sort()
+    found.push(Finding { id: "others locked out ${std.text.join(names, " ")}", fact: .OthersLockedOut(names), remedy: .ShowLock })
+}
+
+priv fn notice_key(this: tailscale.Peer, now: std.time.Timestamp, mut found: Vec<Finding>) {
+    let at = instant(this.key_expiry)
+    if this.expired || (at is .Some(end) && end.ns <= now.ns) {
+        found.push(Finding { id: "key expired ${this.key_expiry}", fact: .KeyExpired(at), remedy: .SignInAgain })
+        return
+    }
+    if at is .Some(end) && end.ns - now.ns <= KEY_WARNING_NS { found.push(Finding { id: "key ${this.key_expiry}", fact: .KeyExpires(end), remedy: .SignInAgain }) }
+}
+
+priv const SECRET_FOLDERS: [str; 4] = [".ssh", ".gnupg", ".aws", ".kube"]
+priv const KEY_NAMES: [str; 8] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk", "key.pem", "privkey.pem"]
+priv const KEY_ENDINGS: [str; 4] = ["-key.pem", ".p12", ".pfx", ".ppk"]
+priv const NOT_SECRET: [str; 4] = [".env.example", ".env.sample", ".env.template", ".env.dist"]
+
+priv fn check_folder(folder: str, home: str) -> FolderCheck needs { std.sys.Fs } {
+    let path = std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => { return .CouldNotLook } }
+    let own = std.sys.Fs.resolve(home) catch { std.sys.IoError { .. } => home.clone() }
+    if own.len() > 1 && (own == path || path == "/" || own.starts_with("$path/")) { return .Risky(.Home) }
+    let inside = [part.clone() for part in path.split("/") if is_listed(part, SECRET_FOLDERS)]
+    if !inside.is_empty() { return .Risky(.Secrets(inside)) }
+    let names = [entry.name.clone() for entry in std.sys.Fs.list(path) catch {
+        e => {
+            if !(e.kind is .NotDir) { return .CouldNotLook }
+            let parts = path.split("/")
+            let name = parts[parts.len() - 1].clone()
+            return if is_secret(name, []) { .Risky(.Secrets([name])) } else { .Fine }
+        }
+    }]
+    let secrets = [name.clone() for name in names if is_secret(name, names)]
+    secrets.sort()
+    if secrets.is_empty() { .Fine } else { .Risky(.Secrets(secrets)) }
+}
+
+priv fn is_secret(name: str, beside: Vec<str>) -> bool {
+    if is_listed(name, SECRET_FOLDERS) || is_listed(name, KEY_NAMES) || name == ".env" { return true }
+    if name.starts_with(".env.") { return !is_listed(name, NOT_SECRET) }
+    for ending in KEY_ENDINGS { if name.ends_with(ending) { return true } }
+    if !name.ends_with(".key") { return false }
+    let stem = name[0..name.len() - 4].clone()
+    beside.contains("$stem.crt") || beside.contains("$stem.cer") || beside.contains("$stem.pem") || beside.contains("$stem.csr")
+}
+
+priv fn is_listed(name: str, list: [str]) -> bool {
+    for other in list { if other == name { return true } }
+    false
+}
+
+priv fn risky_folders(entries: Vec<tailscale.Served>, shares: Vec<tailscale.Share>, home: str) -> Vec<RiskyFolder> needs { std.sys.Fs } {
+    let found: Vec<RiskyFolder> = []
+    for entry in entries {
+        let .Folder(path) = entry.target else { continue }
+        if check_folder(path, home) is .Risky(danger) { found.push(RiskyFolder { path: path.clone(), by: .Serve(entry.clone()), danger: danger.clone() }) }
+    }
+    for share in shares {
+        if check_folder(share.path, home) is .Risky(danger) { found.push(RiskyFolder { path: share.path.clone(), by: .Share(share.name.clone()), danger: danger.clone() }) }
+    }
+    move found
+}
+
+priv fn offered(entries: Vec<tailscale.Served>, shares: Vec<tailscale.Share>, host: str) -> Vec<exposure.Entry> {
+    let list = [offer(entry, host) for entry in entries]
+    for share in shares { list.push(exposure.Entry { offer: .Share { name: share.name.clone(), path: share.path.clone() } }) }
+    move list
+}
+
+priv fn offer(entry: tailscale.Served, host: str) -> exposure.Entry {
+    exposure.Entry {
+        offer: match entry.target {
+            .Proxy(url) => .App(url.clone())
+            .Forward(address) => .App(address.clone())
+            .Folder(path) => .Folder(path.clone())
+            .Text(body) => .Text(body.clone())
+            .Redirect(url) => .Redirect(url.clone())
+        }
+        url: if entry.listener is .Tcp { port, tls_host } && tls_host is .None { "tcp://$host:$port" } else { entry.url() }
+        listens: entry.listener.port()
+        public: entry.funnel
+    }
+}
+
+priv fn on_tailnet(status: tailscale.Status, prefs: Option<tailscale.Prefs>, entries: Option<Vec<tailscale.Served>>, shares: Vec<tailscale.Share>) -> exposure.Tailnet {
+    let .Some(this) = status.this else { return exposure.Tailnet {} }
+    let closed = prefs is .Some(known) && known.shields_up
+    let host = without_dot(this.dns_name)
+    exposure.Tailnet {
+        addresses: this.ips.clone()
+        open: status.backend is .Running && !closed
+        forwards_loopback: !status.has_interface
+        own_ports: status.own_ports.clone()
+        ssh: match prefs { .Some(known) => .Some(known.ssh), .None => .None }
+        web_client: prefs is .Some(known) && known.web_client
+        entries: match entries { .Some(known) => .Some(offered(known, shares, host)), .None => .None }
+    }
+}
+
+priv fn notice(settings: str, account: str, sight: Sight) -> Vec<Finding> needs { std.sys.Fs } {
+    let found: Vec<Finding> = []
+    let _ = remembering(settings, account) { mut memory => found = look_around(mut memory, sight) }
+    move found
+}
+
+priv fn accept(settings: str, account: str, finding: Finding) -> Answer needs { std.sys.Fs } {
+    let kept = remembering(settings, account) { mut memory => call_fine(mut memory, finding) }
+    if kept { .Done } else { .Failed("Grayscale couldn’t remember this in ${settings}, so it will come back.") }
+}
+
+priv fn remembering(settings: str, account: str, change: |mut Memory|) -> bool needs { std.sys.Fs } {
+    let latch: Option<std.os.Fd> = if account.is_empty() { .None } else { hold(settings) }
+    let .Some(latch) = move latch else {
+        let passing = Memory {}
+        change(mut passing)
+        return false
+    }
+    defer std.sys.Fs.close_quiet(move latch)
+    let path = std.path.join(settings, "attention.json")
+    let all: Vec<Remembered> = try { std.json.decode<Vec<Remembered>>(std.sys.Fs.read_text(path)?)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => []
+    }
+    let at = all.find_index({ one => one.account == account }) ?? all.len()
+    if at == all.len() { all.push(Remembered { account: account.clone(), memory: Memory {} }) }
+    let before = all[at].memory.clone()
+    change(mut all[at].memory)
+    if all[at].memory == before { return true }
+    try { std.sys.Fs.write_atomic(path, std.bytes.of_str(std.json.encode(all)))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn hold(settings: str) -> Option<std.os.Fd> needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(settings)?
+        let latch = std.sys.Fs.open(std.path.join(settings, "attention.lock"), .ReadWriteCreateNoFollow)?
+        errdefer std.sys.Fs.close_quiet(move latch)
+        std.sys.Fs.lock(latch, .Exclusive)?
+        .Some(latch)
+    } catch { std.sys.IoError { .. } => .None }
+}

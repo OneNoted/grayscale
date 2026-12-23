@@ -1,0 +1,261 @@
+namespace grayscale
+
+priv const TEST_DAY_NS: i64 = 86_400_000_000_000
+priv const TEST_NOW_NS: i64 = 1_798_000_000_000_000_000
+
+fn day_at(offset: i64) -> std.time.Timestamp { std.time.Timestamp { ns: TEST_NOW_NS + offset * TEST_DAY_NS } }
+
+fn peer_joined(id: str, user: u64, joined: i64) -> tailscale.Peer {
+    tailscale.Peer { user_id: user, dns_name: "$id.tail1.ts.net.", created: std.time.format_rfc3339(day_at(joined)), ..grayscale.tests.device(id, id, true) }
+}
+
+fn server_joined(id: str, tag: str, joined: i64) -> tailscale.Peer { tailscale.Peer { tags: [tag.clone()], ..peer_joined(id, 9, joined) } }
+
+fn tailnet_of(peers: Vec<tailscale.Peer>) -> tailscale.Status {
+    let this = peer_joined("workbench", 1, -900)
+    this.key_expiry = std.time.format_rfc3339(day_at(90))
+    tailscale.Status { dns_suffix: "tail1.ts.net", admin: true, this: .Some(this), peers: peers.clone(), ..grayscale.tests.network(.Running) }
+}
+
+fn sight_of(peers: Vec<tailscale.Peer>) -> Sight { Sight { now: day_at(0), status: tailnet_of(peers) } }
+
+fn served_page(port: u64, mount: str, target: str, funnel: bool) -> tailscale.Served {
+    tailscale.Served { listener: .Web { host: "workbench.tail1.ts.net", port, mount: mount.clone(), https: true }, target: .Proxy(target.clone()), funnel }
+}
+
+fn served_album(port: u64, funnel: bool) -> tailscale.Served { tailscale.Served { target: .Folder("/home/mira"), ..served_page(port, "/album", "", funnel) } }
+
+fn finding_kinds(findings: Vec<Finding>) -> Vec<str> {
+    [match finding.fact {
+        .RiskyFolder { public, .. } => if public { "risky public" } else { "risky" }
+        .KeyExpired(_) => "key expired"
+        .LockedOut => "locked out"
+        .UrgentUpdate(version) => "update $version"
+        .NewDevices(devices) => "new ${std.text.join([device.name.clone() for device in devices], " ")}"
+        .Public { entries, .. } => "public ${entries.len()}"
+        .Tunnel(tunnel) => tunnel.kind.name()
+        .ExitThroughSomeone { name, owner, .. } => "exit $name of ${owner.clone() ?? "someone"}"
+        .KeyExpires(_) => "key expires"
+        .OthersLockedOut(names) => "others ${std.text.join(names, " ")}"
+    } for finding in findings]
+}
+
+test "the first look learns quietly, and later newcomers are named with their owner" {
+    let memory = Memory {}
+    let old: Vec<tailscale.Peer> = [peer_joined("nas", 1, -300), peer_joined("jonas-laptop", 2, -20)]
+    assert look_around(mut memory, sight_of(old)).is_empty()
+    let grown: Vec<tailscale.Peer> = [old[0].clone(), old[1].clone(), peer_joined("thinkpad", 2, -1)]
+    let found = look_around(mut memory, sight_of(grown))
+    assert finding_kinds(found) == ["new thinkpad"]
+    let .NewDevices(devices) = found[0].fact else { assert false; return }
+    assert devices[0].owner == .Some("Jonas Lindqvist")
+    assert devices[0].joined == day_at(-1)
+    assert !devices[0].mine
+    assert found[0].remedy == .ShowDevices(["thinkpad"])
+    call_fine(mut memory, found[0])
+    assert look_around(mut memory, sight_of(grown)).is_empty()
+    grown.push(peer_joined("tablet", 1, 0))
+    assert finding_kinds(look_around(mut memory, sight_of(grown))) == ["new tablet"]
+}
+
+test "several newcomers are one finding, newest first" {
+    let memory = Memory {}
+    let _ = look_around(mut memory, sight_of([peer_joined("nas", 1, -300)]))
+    assert finding_kinds(look_around(mut memory, sight_of([peer_joined("nas", 1, -300), peer_joined("a", 2, -3), peer_joined("b", 1, -1), peer_joined("c", 2, -2)]))) == ["new b c a"]
+}
+
+test "nothing is learned before the whole tailnet is known" {
+    let memory = Memory {}
+    let early = sight_of([])
+    early.status.backend = .Starting
+    assert look_around(mut memory, early).is_empty()
+    early.status.backend = .Running
+    early.status.this = .None
+    assert look_around(mut memory, early).is_empty()
+    assert memory == Memory {}
+    assert look_around(mut memory, sight_of([peer_joined("nas", 1, -300)])).is_empty()
+}
+
+test "servers, VPN servers, shared-in devices and long-hidden devices are not news" {
+    let memory = Memory {}
+    let known: Vec<tailscale.Peer> = [server_joined("web-1", "tag:server", -200)]
+    let _ = look_around(mut memory, sight_of(known))
+    let peers = known.clone()
+    for i in 2..42 { peers.push(server_joined("web-$i", "tag:server", -1)) }
+    peers.push(tailscale.Peer { dns_name: "se-sto-wg-001.mullvad.ts.net.", tags: ["tag:mullvad-exit-node"], location: .Some(tailscale.Location { country: "Sweden", country_code: "SE", city: "Stockholm", city_code: "STO", latitude: 59.3, longitude: 18.0, priority: 1 }), ..peer_joined("vpn", 9, -1) })
+    peers.push(tailscale.Peer { dns_name: "cabin.other-tailnet.ts.net.", ..peer_joined("cabin", 7, -1) })
+    peers.push(peer_joined("just-allowed", 2, -250))
+    peers.push(tailscale.Peer { created: "", ..peer_joined("no-date", 2, 0) })
+    assert look_around(mut memory, sight_of(peers)).is_empty()
+    peers.push(server_joined("backdoor", "tag:admin", -1))
+    let found = look_around(mut memory, sight_of(peers))
+    assert finding_kinds(found) == ["new backdoor"]
+    assert found[0].fact is .NewDevices(devices) && devices[0].owner is .None && devices[0].tags == ["tag:admin"]
+    call_fine(mut memory, found[0])
+    peers.push(server_joined("backdoor-2", "tag:admin", 0))
+    assert look_around(mut memory, sight_of(peers)).is_empty()
+}
+
+test "someone who doesn't run the tailnet hears only about their own devices" {
+    let memory = Memory {}
+    let look = sight_of([peer_joined("nas", 1, -300)])
+    look.status.admin = false
+    let _ = look_around(mut memory, look)
+    look.status.peers = [peer_joined("nas", 1, -300), peer_joined("colleague", 2, -1), peer_joined("unknown-phone", 1, -1), server_joined("job", "tag:new", 0)]
+    let found = look_around(mut memory, look)
+    assert finding_kinds(found) == ["new unknown-phone"]
+    assert found[0].fact is .NewDevices(devices) && devices[0].mine
+}
+
+test "something public is known since it was first seen, and only forgotten when it is closed" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.entries = .Some([served_page(443, "/", "http://127.0.0.1:3000", true), served_page(8443, "/", "http://127.0.0.1:9000", false)])
+    let found = look_around(mut memory, look)
+    assert finding_kinds(found) == ["public 1"]
+    assert found[0].remedy == .MakePrivate(served_page(443, "/", "http://127.0.0.1:3000", true))
+    look.now = day_at(9)
+    assert look_around(mut memory, look)[0].fact is .Public { since, .. } && since == day_at(0)
+    let blind = sight_of([])
+    blind.entries = .None
+    assert look_around(mut memory, blind).is_empty()
+    assert look_around(mut memory, look)[0].fact is .Public { since, .. } && since == day_at(0)
+    let closed = sight_of([])
+    closed.entries = .Some([])
+    assert look_around(mut memory, closed).is_empty()
+    assert look_around(mut memory, look)[0].fact is .Public { since, .. } && since == day_at(9)
+}
+
+test "That's fine lasts until the facts change" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.entries = .Some([served_page(443, "/", "http://127.0.0.1:3000", true)])
+    look.tunnels = [exposure.Tunnel { kind: .Cloudflare }]
+    for finding in look_around(mut memory, look) { call_fine(mut memory, finding) }
+    assert look_around(mut memory, look).is_empty()
+    look.tunnels.push(exposure.Tunnel { kind: .Ssh, through: "shell.example.com" })
+    look.entries = .Some([served_page(443, "/", "http://127.0.0.1:8080", true)])
+    assert finding_kinds(look_around(mut memory, look)) == ["public 1", "SSH"]
+}
+
+test "one public port is one finding, and a command that runs elsewhere is only shown" {
+    let memory = Memory {}
+    let look = sight_of([])
+    let borrowed = tailscale.Served { owner: .Command("session-1"), ..served_page(10_000, "/", "http://127.0.0.1:4000", true) }
+    look.entries = .Some([served_page(443, "/", "http://127.0.0.1:3000", true), served_page(443, "/api", "http://127.0.0.1:3001", true), borrowed.clone()])
+    let found = look_around(mut memory, look)
+    assert finding_kinds(found) == ["public 2", "public 1"]
+    assert found[1].remedy is .ShowExposure
+    call_fine(mut memory, found[1])
+    look.entries = .Some([tailscale.Served { owner: .Command("session-2"), ..borrowed }])
+    assert look_around(mut memory, look).is_empty()
+}
+
+test "a risky folder that is public is said once, and first" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.entries = .Some([served_album(443, true), served_page(8443, "/", "http://127.0.0.1:3000", true)])
+    look.risky = [
+        RiskyFolder { path: "/srv/site", by: .Share("site"), danger: .Secrets([".env"]) }
+        RiskyFolder { path: "/home/mira", by: .Serve(served_album(443, true)), danger: .Home }
+    ]
+    let found = look_around(mut memory, look)
+    assert finding_kinds(found) == ["risky public", "risky", "public 1"]
+    assert found[1].remedy == .StopSharing(.Share("site"))
+    call_fine(mut memory, found[1])
+    assert finding_kinds(look_around(mut memory, look)) == ["risky public", "public 1"]
+    look.risky[0].danger = .Secrets([".env", "id_ed25519"])
+    assert finding_kinds(look_around(mut memory, look)) == ["risky public", "risky", "public 1"]
+}
+
+fn sight_with_key(expiry: str) -> Sight {
+    let look = sight_of([])
+    look.status.this = .Some(tailscale.Peer { key_expiry: expiry.clone(), ..peer_joined("workbench", 1, -900) })
+    move look
+}
+
+test "the key is mentioned two weeks ahead and again when it has expired" {
+    let memory = Memory {}
+    assert look_around(mut memory, sight_with_key("")).is_empty()
+    assert look_around(mut memory, sight_with_key(std.time.format_rfc3339(day_at(15)))).is_empty()
+    let soon = look_around(mut memory, sight_with_key(std.time.format_rfc3339(day_at(14))))
+    assert soon[0].fact == .KeyExpires(day_at(14)) && soon[0].remedy is .SignInAgain
+    call_fine(mut memory, soon[0])
+    assert look_around(mut memory, sight_with_key(std.time.format_rfc3339(day_at(14)))).is_empty()
+    let past = sight_with_key(std.time.format_rfc3339(day_at(-1)))
+    past.status.backend = .NeedsLogin
+    assert finding_kinds(look_around(mut memory, past)) == ["key expired"]
+}
+
+test "only an urgent update is worth a look" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.update = .Some(.Available { version: "1.108.0", urgent: false })
+    assert look_around(mut memory, look).is_empty()
+    look.update = .Some(.Available { version: "1.108.2", urgent: true })
+    assert finding_kinds(look_around(mut memory, look)) == ["update 1.108.2"]
+    look.update = .Some(.NoneKnown)
+    assert look_around(mut memory, look).is_empty()
+}
+
+fn lock_kinds(signed: bool, trusted: str, out: Vec<str>) -> Vec<str> {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.lock = .Some(.On { key: "tlpub:mine", signed, trusted: [tailscale.TrustedKey { key: trusted.clone(), votes: 1 }], locked_out: out.clone() })
+    finding_kinds(look_around(mut memory, look))
+}
+
+test "tailnet lock is mentioned when this device can do something about it" {
+    assert lock_kinds(true, "tlpub:mine", []).is_empty()
+    assert lock_kinds(false, "tlpub:other", ["plotter.tail1.ts.net."]) == ["locked out"]
+    assert lock_kinds(true, "tlpub:mine", ["plotter.tail1.ts.net.", "se-sto-wg-001.mullvad.ts.net.", "easel.tail1.ts.net."]) == ["others easel.tail1.ts.net plotter.tail1.ts.net"]
+    assert lock_kinds(true, "tlpub:other", ["plotter.tail1.ts.net."]).is_empty()
+    assert lock_kinds(true, "tlpub:mine", ["se-sto-wg-001.mullvad.ts.net."]).is_empty()
+}
+
+fn exit_kinds(move exit: tailscale.Peer) -> Vec<str> {
+    let memory = Memory {}
+    finding_kinds(look_around(mut memory, sight_of([tailscale.Peer { exit_node: true, ..exit }])))
+}
+
+test "an exit through a person's device is mentioned, one through your own or a server is not" {
+    assert exit_kinds(peer_joined("jonas-desktop", 2, -200)) == ["exit jonas-desktop of Jonas Lindqvist"]
+    assert exit_kinds(tailscale.Peer { dns_name: "cabin.other-tailnet.ts.net.", ..peer_joined("cabin", 7, -1) }) == ["exit cabin of someone"]
+    assert exit_kinds(peer_joined("nas", 1, -200)).is_empty()
+    assert exit_kinds(server_joined("exit-1", "tag:exit", -200)).is_empty()
+}
+
+test "the most serious finding comes first" {
+    let memory = Memory {}
+    let _ = look_around(mut memory, sight_of([]))
+    let look = sight_with_key(std.time.format_rfc3339(day_at(3)))
+    look.status.peers = [tailscale.Peer { exit_node: true, ..peer_joined("jonas-desktop", 2, 0) }]
+    look.tunnels = [exposure.Tunnel { kind: .Ngrok }]
+    look.update = .Some(.Available { version: "1.108.2", urgent: true })
+    look.entries = .Some([served_page(443, "/", "http://127.0.0.1:3000", true)])
+    look.risky = [RiskyFolder { path: "/srv/site", by: .Share("site"), danger: .Secrets([".env"]) }]
+    look.lock = .Some(.On { key: "k", signed: true, trusted: [tailscale.TrustedKey { key: "k", votes: 1 }], locked_out: ["plotter.tail1.ts.net."] })
+    assert finding_kinds(look_around(mut memory, look)) == [
+        "update 1.108.2", "risky", "new jonas-desktop", "public 1", "ngrok", "exit jonas-desktop of Jonas Lindqvist", "key expires", "others plotter.tail1.ts.net"
+    ]
+}
+
+test "what Tailscale knows is handed to the exposure list" {
+    let status = tailnet_of([])
+    status.own_ports = [41_113]
+    status.has_interface = false
+    let database = tailscale.Served { listener: .Tcp { port: 5432, tls_host: .None }, target: .Forward("localhost:5432") }
+    let prefs = tailscale.Prefs { ssh: true }
+    let side = on_tailnet(status, .Some(prefs.clone()), .Some([served_page(443, "/", "http://127.0.0.1:3000", true), database]), [tailscale.Share { name: "docs", path: "/srv/docs" }])
+    assert side.open && side.forwards_loopback && side.ssh == .Some(true) && !side.web_client
+    assert side.addresses == ["100.64.0.9"] && side.own_ports == [41_113]
+    assert side.entries == .Some([
+        exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: "https://workbench.tail1.ts.net/", listens: 443, public: true }
+        exposure.Entry { offer: .App("localhost:5432"), url: "tcp://workbench.tail1.ts.net:5432", listens: 5432 }
+        exposure.Entry { offer: .Share { name: "docs", path: "/srv/docs" } }
+    ])
+    prefs.shields_up = true
+    assert !on_tailnet(status, .Some(prefs), .None, []).open
+    let unread = on_tailnet(status, .None, .None, [])
+    assert unread.open && unread.ssh is .None && unread.entries is .None
+}

@@ -1,0 +1,103 @@
+namespace grayscale
+
+test "a newcomer is exactly a member or a new kind of server that joined since the first look" {
+    verify.property(seed: 73, trials: 500) { mut t =>
+        let memory = Memory {}
+        let first: Vec<tailscale.Peer> = [peer_joined("first", 1, -100), server_joined("first-server", "tag:known", -120)]
+        let _ = look_around(mut memory, sight_of(first))
+        let look = sight_of(first)
+        look.status.admin = t.pick(2) == 0
+        let expected: Vec<str> = []
+        for i in 0..t.pick(7) {
+            let user: u64 = if t.pick(2) == 0 { 1 } else { 2 }
+            let joined = -101 + t.pick(100).to_i64()
+            let kind = t.pick(5)
+            let peer = if kind == 1 { server_joined("d$i", "tag:known", joined) } else if kind == 2 { server_joined("d$i", "tag:x$i", joined) } else { peer_joined("d$i", user, joined) }
+            if kind == 3 { peer.dns_name = "d$i.elsewhere.ts.net." }
+            let accepted = t.pick(4) == 0
+            if accepted { memory.devices.push(peer.id.clone()) }
+            look.status.peers.push(move peer)
+            let counts = kind == 0 && (user == 1 || look.status.admin) || kind == 4 && (user == 1 || look.status.admin) || kind == 2 && look.status.admin
+            if counts && joined > -100 && !accepted { expected.push("d$i") }
+        }
+        let seen: Vec<str> = []
+        for finding in look_around(mut memory, look) { if finding.fact is .NewDevices(devices) { for device in devices { seen.push(device.id.clone()) } } }
+        seen.sort()
+        seen == expected
+    }
+}
+
+fn write_empty(files: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for file in files {
+        if file.ends_with("/") { std.sys.Fs.make_dir_all(file)?; continue }
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? "/")?
+        std.sys.write_text(file, "")?
+    }
+}
+
+fn check_words(folder: str) -> str needs { std.sys.Fs } {
+    match check_folder(folder, "/home/mira") {
+        .Fine => "fine"
+        .CouldNotLook => "could not look"
+        .Risky(.Home) => "home"
+        .Risky(.Secrets(names)) => std.text.join(names, " ")
+    }
+}
+
+test "a folder is checked by names alone, before or after it is shared" {
+    provide { std.sys.MemFs } {
+        write_empty([
+            "/home/mira/.ssh/id_ed25519", "/home/mira/Pictures/cat.jpg", "/srv/app/.env", "/srv/app/.env.example", "/srv/app/main.js"
+            "/srv/docs/.env.example", "/srv/docs/talk.key", "/srv/docs/cert.pem", "/srv/docs/id_rsa.pub", "/srv/tls/site.key", "/srv/tls/site.crt"
+            "/srv/backup/.aws/", "/srv/backup/.kube/", "/srv/backup/deep/.ssh/", "/srv/keys/localhost-key.pem", "/srv/keys/vpn.p12", "/srv/empty/"
+        ])?
+        std.sys.Fs.symlink("/home/mira", "/srv/link")?
+        assert check_words("/home/mira") == "home"
+        assert check_words("/home") == "home"
+        assert check_words("/") == "home"
+        assert check_words("/srv/link") == "home"
+        assert check_words("/home/mira/Pictures") == "fine"
+        assert check_words("/home/mira/.ssh") == ".ssh"
+        assert check_words("/srv/app") == ".env"
+        assert check_words("/srv/docs") == "fine"
+        assert check_words("/srv/tls") == "site.key"
+        assert check_words("/srv/backup") == ".aws .kube"
+        assert check_words("/srv/keys") == "localhost-key.pem vpn.p12"
+        assert check_words("/srv/empty") == "fine"
+        assert check_words("/srv/app/.env") == ".env"
+        assert check_words("/srv/app/main.js") == "fine"
+        assert check_words("/srv/missing") == "could not look"
+        let risky = risky_folders([served_album(443, false), served_page(80, "/", "x", false)], [tailscale.Share { name: "docs", path: "/srv/docs" }, tailscale.Share { name: "app", path: "/srv/app" }], "/home/mira")
+        assert [folder.path.clone() for folder in risky] == ["/home/mira", "/srv/app"]
+    }
+}
+
+test "each account has its own memory, which survives a restart" {
+    provide { std.sys.MemFs } {
+        let before = sight_of([peer_joined("nas", 1, -300)])
+        let after = sight_of([peer_joined("nas", 1, -300), peer_joined("thinkpad", 2, -1)])
+        assert notice("/config", "a", before).is_empty()
+        assert notice("/config", "b", after).is_empty()
+        let found = notice("/config", "a", after)
+        assert finding_kinds(found) == ["new thinkpad"]
+        assert accept("/config", "a", found[0]) is .Done
+        assert notice("/config", "a", after).is_empty()
+        after.status.peers.push(peer_joined("tablet", 1, 0))
+        assert finding_kinds(notice("/config", "a", after)) == ["new tablet"]
+        assert finding_kinds(notice("/config", "b", after)) == ["new tablet"]
+        std.sys.write_text("/config/attention.json", "[{\"account\":")?
+        assert notice("/config", "a", after).is_empty()
+        assert notice("/config", "", after).is_empty()
+    }
+}
+
+test "without a place to remember, urgent things are still said and nothing is called new" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/config", "a file where the folder should be")?
+        let look = sight_of([peer_joined("thinkpad", 2, -1)])
+        look.update = .Some(.Available { version: "1.108.2", urgent: true })
+        let found = notice("/config", "a", look)
+        assert finding_kinds(found) == ["update 1.108.2"]
+        assert accept("/config", "a", found[0]) is .Failed(_)
+    }
+}
