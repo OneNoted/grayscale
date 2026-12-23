@@ -41,6 +41,10 @@ A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_su
 
 Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for the worker.
 
+The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, which adds the changes that are still on their way, and change them with `Ask.Change`. The switch then turns at once and goes back by itself if the daemon refuses. `Ask.Confirm` opens a dialog with Cancel focused.
+
+A control inside a virtual list sets `listed: true`. The focus ring needs an input handler, and that would keep the wheel from reaching the list.
+
 ## Pinned dependencies
 
 Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, unmodified, so it builds as part of this workspace. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.
