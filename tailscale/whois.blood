@@ -1,0 +1,26 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct Identity {
+    pub node_id: str
+    pub name: str
+    pub user: User
+    pub tags: Vec<str> = []
+    pub location: Option<Location> = .None
+}
+
+pub fn whois(address: str) -> Identity needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "whois?addr=${escaped(address)}" })?.body
+    try {
+        let c = std.json.Cursor.new(body)
+        let node = c.field("Node")?
+        let dns_name = node.str_or("Name", "")?
+        Identity {
+            node_id: node.str_or("StableID", "")?
+            name: short_name(dns_name, dns_name)
+            user: read_user(c.field("UserProfile")?)?
+            tags: strings(node, "Tags")?
+            location: read_location(node)?
+        }
+    } catch { std.json.Bad { .. } => fail .Garbled("whois") }
+}
