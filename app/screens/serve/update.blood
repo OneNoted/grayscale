@@ -17,9 +17,17 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .AskPublish(entry) => s.dialog = .Publish(move entry)
         .Publish(entry) => return s.change(.Publish { entry: move entry, public: true })
         .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
+        .Republish { entry, beside } => if s.beside(entry) == beside { return s.change(.Publish { entry: move entry, public: true }) } else { s.dialog = .Publish(move entry) }
         .Close => s.dialog = .None
     }
     []
+}
+
+priv fn State.beside(s: State, entry: tailscale.Served) -> Vec<str> {
+    let port = entry.listener.port()
+    let there = ["${other.url()} ${std.text.show(other.target)}" for other in s.entries() if other.owner == entry.owner && other.listener.port() == port]
+    there.sort()
+    move there
 }
 
 pub fn State.with_form(mut s: State, edit: |mut Form|) {
@@ -100,7 +108,9 @@ priv fn State.report(s: State, change: Change, removed: Option<tailscale.Removed
         }
         .Publish { entry, public } => {
             let port = entry.listener.port()
-            [.Say { words: if public { "Anyone on the internet can now open port ${port}." } else { "Only your tailnet can open port $port now." }, ink: .Success, offer: .None }]
+            if public { return [.Say { words: "Anyone on the internet can now open port ${port}.", ink: .Success, offer: .None }] }
+            let undo = grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Republish { entry: entry.clone(), beside: s.beside(entry) }) }
+            [.Say { words: "Only your tailnet can open port $port now.", ink: .Success, offer: .Some(undo) }]
         }
     }
 }

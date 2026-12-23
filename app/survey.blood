@@ -20,11 +20,13 @@ pub struct Watch {
     pub findings: Vec<Finding> = []
     pub exposed: Option<exposure.Report> = .None
     pub failed: bool = false
+    pub entries: Vec<tailscale.Served> = []
     at: i64 = 0
     mark: str = ""
 }
 
 priv const APART_NS: i64 = 60_000_000_000
+priv const APART_WATCHED_NS: i64 = 4_000_000_000
 
 fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Fs } {
     let found: Option<tailscale.Status> = try tailscale.status()
@@ -68,10 +70,9 @@ priv fn World.mark(w: World) -> str {
 
 fn World.is_survey_due(w: World, watched: bool) -> bool {
     if !(w.link is .Live) || w.is_surveying() { return false }
-    if watched { return true }
-    if !(w.known.backend is .Running) { return false }
+    if !watched && !(w.known.backend is .Running) { return false }
     let passed = w.now.ns - w.watch.at
-    passed < 0 || passed >= APART_NS || w.watch.mark != w.mark()
+    passed < 0 || passed >= (if watched { APART_WATCHED_NS } else { APART_NS }) || w.watch.mark != w.mark()
 }
 
 fn World.forget_surveys(mut w: World) { w.running.retain { ticket => !(ticket.job is .Survey(_)) } }
@@ -97,5 +98,8 @@ fn State.see(mut s: State, surveyed: Surveyed) {
     s.world.watch.findings = surveyed.findings.clone()
     s.world.watch.failed = surveyed.exposed is .None
     s.world.watch.exposed = surveyed.exposed.clone()
-    if surveyed.entries is .Some(entries) && !s.serve.changing { s.serve.shares = .Ready(entries.clone()) }
+    if surveyed.entries is .Some(entries) {
+        s.world.watch.entries = entries.clone()
+        if !s.serve.changing { s.serve.shares = .Ready(entries.clone()) }
+    }
 }

@@ -56,7 +56,7 @@ priv fn draw_warning(s: State, code: str, title: str, words: str, severity: tail
         icon: .Some(if severity is .Low { .Info } else { .Warning }), ink: match severity { .High => .Danger, .Medium => .Warning, .Low => .Muted }, name: title.clone(), fact: if open { "" } else { words.clone() }, acts: .Always
     }, .Some(.Unfold(code.clone()))) { mut v =>
         action(mut v)
-        v.col("arrow", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.icon(mut v, "icon", if open { .ChevronDown } else { .ChevronRight }, 16.0, t.c.muted) }
+        v.col("arrow", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.icon(mut v, "icon", if open { .ChevronUp } else { .ChevronDown }, 16.0, t.c.muted) }
     }
     if open { v.row("$code-words", ui.Box { pad: ui.Insets { left: grayscale.EDGE + 34.0, right: grayscale.EDGE + 34.0, top: 6.0, bottom: 14.0 } }) { mut v => t.prose(mut v, "words", words, .Small, .Secondary) } }
 }

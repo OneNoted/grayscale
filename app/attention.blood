@@ -308,11 +308,13 @@ priv fn offer(entry: tailscale.Served, host: str) -> exposure.Entry {
             .Text(body) => .Text(body.clone())
             .Redirect(url) => .Redirect(url.clone())
         }
-        url: if entry.listener is .Tcp { port, tls_host } && tls_host is .None { "tcp://$host:$port" } else { entry.url() }
+        url: reached_at(entry, host)
         listens: entry.listener.port()
         public: entry.funnel
     }
 }
+
+pub fn reached_at(entry: tailscale.Served, host: str) -> str { if entry.listener is .Tcp { port, tls_host } && tls_host is .None { "tcp://$host:$port" } else { entry.url() } }
 
 priv fn on_tailnet(status: tailscale.Status, prefs: Option<tailscale.Prefs>, entries: Option<Vec<tailscale.Served>>, shares: Vec<tailscale.Share>) -> exposure.Tailnet {
     let .Some(this) = status.this else { return exposure.Tailnet {} }

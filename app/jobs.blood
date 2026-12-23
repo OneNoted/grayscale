@@ -30,6 +30,8 @@ pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
 
 pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Settings(.Check) }
 
+pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } }
+
 pub fn Job.is_tied(job: Job) -> bool {
     match job {
         .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) => true

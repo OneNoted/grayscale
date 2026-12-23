@@ -1,0 +1,76 @@
+namespace grayscale.exposed
+
+pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let report = w.watch.exposed
+    t.page(mut v, if report is .Some(report) { title(report) } else { "Exposure" }, { _v => () }) { mut v =>
+        match report {
+            .None => if w.watch.failed {
+                t.row(mut v, "failed", grayscale.Row { icon: .Some(.Failed), ink: .Danger, name: "Can’t see what this computer shares", fact: "Its list of open ports can’t be read", still: true }, .None) { _v => () }
+            } else { t.remark(mut v, "looking", "Looking at open ports…") }
+            .Some(report) => {
+                for reach in [exposure.Reach.Internet, .Unknown, .Tailnet, .Networks] {
+                    let things = report.within(reach)
+                    if things.is_empty() { continue }
+                    t.section_in(mut v, std.text.show(reach), heading(reach), if reach is .Internet { .Warning } else { .Muted }, { _v => () }) { mut v =>
+                        for thing in things { draw_thing(thing, w, t, mut v) }
+                    }
+                }
+                draw_own(s, report, t, mut v)
+                t.remark(mut v, "unseen", unseen(report))
+            }
+        }
+    }
+}
+
+priv fn served(w: grayscale.World, thing: exposure.Thing) -> Option<tailscale.Served> {
+    let .Offered { entry, .. } = thing.what else { return .None }
+    let host = grayscale.serve.host(w)
+    for other in w.watch.entries { if other.listener.port() == entry.listens && grayscale.reached_at(other, host) == entry.url { return .Some(other.clone()) } }
+    .None
+}
+
+priv fn draw_thing(thing: exposure.Thing, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let line = line(thing)
+    let entry = served(w, thing)
+    let owned = match entry { .Some(entry) => entry.owner is .Command(_), .None => false }
+    let elsewhere = thing.firewall_may_block && thing.reach is .Internet | .Tailnet
+    let place: Option<grayscale.Screen> = match thing.what {
+        .TailscaleSsh | .TailscaleWebClient => .Some(.Settings)
+        .Offered { .. } => if entry is .Some(_) { .Some(.Serve) } else { .None }
+        .Listening { .. } | .Tunnelled(_) => .None
+    }
+    let folder: Option<tailscale.Share> = if thing.what is .Offered { entry, .. } && entry.offer is .Share { name, path } { .Some(tailscale.Share { name: name.clone(), path: path.clone() }) } else { .None }
+    let still = place is .None && folder is .None
+    let busy = entry is .Some(_) && w.running.any({ ticket => ticket.job is .Serve(.Change { .. }) })
+    t.row(mut v, thing.key(), grayscale.Row {
+        icon: .Some(line.icon), ink: if thing.reach is .Internet | .Unknown { .Warning } else { .Muted }, name: line.name.clone()
+        fact: line.fact.clone(), fact_type: if line.mono { .Code } else { .Fact }, fact_ink: if line.mono { .Secondary } else { .Muted }
+        value: if owned { "From a running command" } else if elsewhere { "Also on any network" } else { "" }
+        acts: if still { .Never } else { .Pointed }, phase: if busy { .Busy } else { .Ready }, still, moves: true
+    }, match place { .Some(screen) => .Some(.Ask(.Go(screen))), .None => .None }) { mut v =>
+        if entry is .Some(entry) && entry.funnel && !owned { t.act(mut v, "private", "Make private", .Label, .Ask(.Serve(.Unpublish(entry.clone())))) }
+        if folder is .Some(folder) { t.act(mut v, "stop", "Stop sharing", .Label, .Ask(.Run(.DropShare(folder.clone())))) }
+        if place is .Some(.Settings) { t.act(mut v, "settings", "Change", .Label, .Ask(.Go(.Settings))) }
+        if !line.address.is_empty() {
+            let copied = w.copied == line.address
+            t.sign(mut v, "copy", if copied { .Check } else { .Copy }, if copied { "Copied" } else { "Copy address" }, .Ask(.Copy(line.address.clone())))
+        }
+    }
+}
+
+priv fn draw_own(s: State, report: exposure.Report, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let own = report.within(.ThisComputer)
+    if own.is_empty() { return }
+    t.section(mut v, "own", heading(.ThisComputer), { _v => () }) { mut v =>
+        let count = grayscale.amount(own.len(), "port", "ports")
+        t.row(mut v, "ports", grayscale.Row { icon: .Some(.Lock), name: if own.len() < report.things.len() { count.replace(" port", " more port") } else { count }, acts: .Always }, .Some(.Unfold)) { mut v =>
+            v.col("arrow", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.icon(mut v, "icon", if s.open { .ChevronUp } else { .ChevronDown }, 16.0, t.c.muted) }
+        }
+        if s.open {
+            for thing in own {
+                let line = line(thing)
+                t.row(mut v, thing.key(), grayscale.Row { name: line.name.clone(), fact: line.fact.clone(), inset: 34.0, still: true }, .None) { _v => () }
+            }
+        }
+    }
+}

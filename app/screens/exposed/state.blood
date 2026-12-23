@@ -1,0 +1,85 @@
+namespace grayscale.exposed
+
+pub const BUILT: bool = true
+
+pub struct State { pub open: bool = false }
+
+@derive(Eq)
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Unfold
+}
+
+pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return .Some(move ask)
+        .Unfold => s.open = !s.open
+    }
+    .None
+}
+
+pub struct Line { pub icon: grayscale.Icon, pub name: str, pub fact: str, pub mono: bool = false, pub address: str = "" }
+
+pub fn title(report: exposure.Report) -> str {
+    let certain = report.within(.Internet).len()
+    if certain > 0 { return "${grayscale.amount(certain, "thing is", "things are")} open to the internet" }
+    if !report.within(.Unknown).is_empty() { return "A tunnel may be open to the internet" }
+    if report.unseen.contains(.ServeEntries) { "Grayscale can’t see everything" } else { "Nothing is open to the internet" }
+}
+
+pub fn line(thing: exposure.Thing) -> Line {
+    match thing.what {
+        .Offered { entry, .. } => {
+            let address = shown(entry.url)
+            match entry.offer {
+                .App(url) => Line { icon: .Terminal, name: grayscale.serve.place_of(url), fact: address, mono: true, address: entry.url.clone() }
+                .Folder(path) => Line { icon: .Files, name: grayscale.files.file_name(tailscale.bare(path)), fact: address, mono: true, address: entry.url.clone() }
+                .Text(body) => Line { icon: .Document, name: grayscale.serve.quoted(body), fact: address, mono: true, address: entry.url.clone() }
+                .Redirect(url) => Line { icon: .External, name: grayscale.serve.place_of(url), fact: address, mono: true, address: entry.url.clone() }
+                .Share { name, path } => Line { icon: .Files, name: name.clone(), fact: "Folder shared from $path" }
+            }
+        }
+        .Listening { number, program } => match program {
+            .Named(name) => Line { icon: .Server, name: name.clone(), fact: "Port $number${on_one(thing)}" }
+            .Unseen => Line { icon: .Server, name: "Port $number", fact: "A program you can’t see${on_one(thing)}" }
+        }
+        .Tunnelled(tunnel) => Line { icon: .Route, name: grayscale.overview.tunnel_name(tunnel), fact: "Running. Grayscale can’t see what it shares." }
+        .TailscaleSsh => Line { icon: .Terminal, name: "Tailscale SSH", fact: "People your access rules allow" }
+        .TailscaleWebClient => Line { icon: .Settings, name: "Tailscale’s web page for this device", fact: "Port 5252" }
+    }
+}
+
+priv fn on_one(thing: exposure.Thing) -> str {
+    if !(thing.reach is .Networks) || thing.places.contains(.Everywhere) { return "" }
+    for place in thing.places { if place is .Address(ip) { return " on $ip" } }
+    ""
+}
+
+pub fn shown(url: str) -> str {
+    let words = url.clone()
+    for scheme in ["https://", "http://", "tls://", "tcp://"] { if words.starts_with(scheme) { words = words[scheme.len()..words.len()].clone() } }
+    tailscale.bare(words)
+}
+
+pub fn heading(reach: exposure.Reach) -> str {
+    match reach {
+        .Internet => "Anyone on the internet"
+        .Unknown => "Maybe the internet"
+        .Tailnet => "Your tailnet"
+        .Networks => "Any network this computer joins"
+        .ThisComputer => "Only this computer"
+    }
+}
+
+pub fn unseen(report: exposure.Report) -> str {
+    let words = "Other devices can’t be checked from here"
+    let firewall = report.things.any({ thing => thing.firewall_may_block }) && report.unseen.contains(.FirewallRules)
+    words.push(if firewall { ", and a firewall may block some of these." } else { "." })
+    let hidden: Vec<str> = []
+    if report.unseen.contains(.OtherProgramsTunnels) { hidden.push("tunnels run by other people on this computer") }
+    if report.unseen.contains(.ServeEntries) { hidden.push("what Tailscale shares") }
+    if report.unseen.contains(.TailscaleSettings) { hidden.push("whether Tailscale SSH is on") }
+    if report.unseen.any({ part => part is .PassingUdp(_) }) { words.push(" Short-lived UDP ports are left out.") }
+    if !hidden.is_empty() { words.push(" Grayscale also can’t see ${grayscale.overview.listed(hidden)}.") }
+    words
+}

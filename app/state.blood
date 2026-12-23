@@ -25,6 +25,7 @@ pub struct State {
     pub exits: exits.State = exits.State {}
     pub files: files.State = files.State {}
     pub serve: serve.State = serve.State {}
+    pub exposed: exposed.State = exposed.State {}
     pub network: network.State = network.State {}
     pub accounts: accounts.State = accounts.State {}
     pub settings: settings.State = settings.State {}
@@ -51,6 +52,7 @@ pub enum Msg {
     Exits { msg: exits.Msg }
     Files { msg: files.Msg }
     Serve { msg: serve.Msg }
+    Exposed { msg: exposed.Msg }
     Network { msg: network.Msg }
     Accounts { msg: accounts.Msg }
     Settings { msg: settings.Msg }
@@ -80,7 +82,7 @@ pub fn State.pace(s: State, every_ms: u64) -> u64 {
     let live = match s.screen {
         .Overview | .Serve => true
         .Devices => s.devices.chosen is .Some(_)
-        .Exits | .Files | .Network | .Accounts | .Settings => false
+        .Exits | .Files | .Exposure | .Network | .Accounts | .Settings => false
     }
     if live || s.signing_in || !(s.world.link is .Live) || !(s.world.known.backend is .Running | .Stopped) { every_ms } else { every_ms * CALM }
 }
@@ -99,6 +101,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Exits(inner) => s.grant_all(exits.update(mut s.exits, move inner, s.world), mut cmds)
         .Files(inner) => s.grant_all(files.update(mut s.files, move inner, s.world), mut cmds)
         .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
+        .Exposed(inner) => if exposed.update(mut s.exposed, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Network(inner) => s.grant_all(network.update(mut s.network, move inner), mut cmds)
         .Accounts(inner) => if accounts.update(mut s.accounts, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -371,7 +374,7 @@ priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.files.look(s.world, s.screen is .Files), mut cmds)
     s.grant_all(s.serve.look(s.world, s.screen is .Serve), mut cmds)
     s.grant_all(s.network.look(s.world, s.screen is .Network), mut cmds)
-    s.survey(s.world.is_survey_due(false))
+    s.survey(s.world.is_survey_due(s.screen is .Exposure))
 }
 
 priv fn State.grant_all(mut s: State, move asks: Vec<Ask>, mut cmds: ui.Cmds<Msg>) {

@@ -24,9 +24,14 @@ pub fn Theme.page_head<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, aside: |m
 
 @inline
 pub fn Theme.section<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+    t.section_in(mut v, key, title, .Muted, { mut v => aside(mut v) }) { mut v => body(mut v) }
+}
+
+@inline
+pub fn Theme.section_in<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, ink: Ink, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box {}) { mut v =>
         v.row("head", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
-            t.line(mut v, "title", title, .Part, .Muted)
+            t.line(mut v, "title", title, .Part, ink)
             aside(mut v)
         }
         body(mut v)
