@@ -1,11 +1,12 @@
 namespace faked
 
 @derive(Copy, Eq, Show)
-pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful, Mullvad }
+pub enum Scene { Home, Homelab, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful, Mullvad }
 
 pub fn Scene.from_name(name: str) -> Option<Scene> {
     match name {
         "home" => .Some(.Home)
+        "homelab" => .Some(.Homelab)
         "large" => .Some(.Large)
         "signed-out" => .Some(.SignedOut)
         "needs-approval" => .Some(.NeedsApproval)
@@ -25,6 +26,7 @@ priv fn new_world(scene: Scene, born: std.time.Timestamp) -> World {
     world.waiting = [Waiting { name: "ferry-tickets.pdf", size: 184_320 }, Waiting { name: "sourdough notes.txt", size: SOURDOUGH.len() }]
     match scene {
         .Home => ()
+        .Homelab => homelab(mut world)
         .Guest => world.operator = false
         .Stalled => world.stalled = true
         .Old => world.version = "1.84.3"
@@ -103,6 +105,7 @@ priv fn home() -> Account {
         prefs: default_prefs("aurora")
         serve: std.json.Value.parse("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"aurora.harbour-finch.example.com:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}") ?? std.json.Value.Null
         admin: true
+        services: SERVICES
         drive: .Some(family_drive())
     }
 }

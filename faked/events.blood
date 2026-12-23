@@ -1,6 +1,6 @@
 namespace faked
 
-priv struct Plot { urgent: bool = false, key_days: u64 = 90, joins_after: Option<u64> = .None, joined: u64 = 0, dozing: str = "" }
+priv struct Plot { photo: bool = true, urgent: bool = false, key_days: u64 = 90, joins_after: Option<u64> = .None, joined: u64 = 0, dozing: str = "" }
 
 priv const NEWCOMERS: [(str, str); 3] = [("thinkpad", "linux"), ("field-notes", "iOS"), ("sparrow", "windows")]
 

@@ -19,6 +19,9 @@ priv struct Device {
     online: bool = true
     away_seconds: u64 = 0
     busy: u64 = 0
+    traffic: Option<Traffic> = .None
+    latency_ms: f64 = 0.0
+    model: str = ""
     offers_exit: bool = false
     expired: bool = false
     just_joined: bool = false
@@ -28,6 +31,8 @@ priv struct Device {
     received: u64 = 0
     sent: u64 = 0
 }
+
+priv struct Traffic { down: u64, up: u64, endpoint: str = "" }
 
 priv struct Account {
     id: str
@@ -43,6 +48,8 @@ priv struct Account {
     approved: bool = true
     admin: bool = false
     drive: Option<Drive> = .None
+    services: str = "{}"
+    share_with_peers: bool = false
     has_mullvad: bool = false
     suggests: str = ""
 }
@@ -60,7 +67,7 @@ priv struct Announcement { wanted_by: u64, line: str }
 
 priv struct World {
     born: std.time.Timestamp
-    version: str = "1.106.6"
+    version: str = VERSION
     operator: bool = true
     stalled: bool = false
     tick: u64 = 0

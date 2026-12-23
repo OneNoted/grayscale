@@ -2,6 +2,8 @@ namespace faked
 
 priv enum Inside {
     Letters
+    Tickets
+    Deploy
     Words { text: str }
     Picture { scene: u64, w: u64, h: u64, small: bool, turn: u64 }
     Drawing { scene: u64 }
@@ -115,7 +117,12 @@ priv fn family_drive() -> Drive {
 }
 
 priv fn waiting_item(file: Waiting) -> Item {
-    let inside: Inside = if file.name.ends_with(".jpg") { .Picture { scene: 8, w: 1800, h: 1200, small: true, turn: 1 } } else if file.name.ends_with(".txt") { .Words(SOURDOUGH) } else { .Letters }
+    let inside: Inside = match file.name {
+        "ferry-tickets.pdf" => .Tickets
+        "deploy.log" => .Deploy
+        "sourdough notes.txt" => .Words(SOURDOUGH)
+        _ => .Picture { scene: match file.name { "IMG_2041.jpg" => 0, "IMG_2044.jpg" => 1, _ => 8 }, w: 1800, h: 1200, small: true, turn: 1 }
+    }
     Item { path: file.name.clone(), size: .Some(file.size), inside }
 }
 
@@ -123,6 +130,8 @@ priv fn contents_of(item: Item) -> Vec<u8> {
     let size = item.size ?? 0
     let body: Vec<u8> = match item.inside {
         .Letters => [(97 + i % 26).to_u8() for i in 0..size]
+        .Tickets => ferry_tickets(size)
+        .Deploy => deploy_log(size)
         .Words(text) => std.bytes.of_str(text)
         .Picture { scene, w, h, small, turn } => with_notes(painted(scene, w, h, turn, 86), turn, if small { painted(scene, 160, 160 * h / w, turn, 80) } else { [] })
         .Drawing(scene) => see_through(scene)

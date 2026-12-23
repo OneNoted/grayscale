@@ -42,7 +42,7 @@ priv fn announce_sending(mut w: World) {
 priv fn first_notice(w: World, mask: u64, session: str) -> str {
     let j = std.json.Writer.new()
     j.object { mut j =>
-        pair(mut j, "Version", VERSION)
+        pair(mut j, "Version", w.version)
         if mask & 2 != 0 {
             pair(mut j, "SessionID", session)
             pair_number(mut j, "State", backend_number(backend_of(w)))

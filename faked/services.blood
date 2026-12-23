@@ -9,5 +9,5 @@ priv const SERVICES: str = """
 
 priv fn services(w: World) -> Reply {
     let .Some(index) = w.current else { return refuse(503, "no netmap") }
-    json_reply(if w.accounts[index].drive is .Some(_) { SERVICES } else { "{}" })
+    json_reply(w.accounts[index].services)
 }

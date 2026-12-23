@@ -7,7 +7,7 @@ priv fn advance(mut w: World) {
     if w.sign_in_due is .Some(due) && w.tick >= due { finish_sign_in(mut w) }
     if backend_of(w) is .Running {
         move_traffic(mut w)
-        receive_photo(mut w)
+        if w.plot.photo { receive_photo(mut w) }
         act_out(mut w)
     }
 }
@@ -35,7 +35,14 @@ priv fn move_traffic(mut w: World) {
     let .Some(index) = w.current else { return }
     let tick = w.tick
     for device in mut w.accounts[index].peers {
-        if !device.online || device.busy == 0 { continue }
+        if !device.online { continue }
+        if device.traffic is .Some(rate) {
+            let wave = WAVE[(tick + device.number) % WAVE.len()]
+            device.received += rate.down * (192 + wave) / 200
+            device.sent += rate.up * (208 - wave) / 200
+            continue
+        }
+        if device.busy == 0 { continue }
         let swell = WAVE[(tick + device.number) % 12] * device.busy * 1_100
         device.received += swell
         device.sent += swell / 5 + WAVE[(tick * 5 + device.number) % 12] * 300

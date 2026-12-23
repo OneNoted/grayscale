@@ -1,68 +1,116 @@
 namespace faked
 
-priv const PLACES: str = """
-    Australia|AU|Adelaide adl,Brisbane bne,Melbourne mel,Perth per,Sydney syd
-    Austria|AT|Vienna vie
-    Belgium|BE|Brussels bru
-    Brazil|BR|Fortaleza for,São Paulo sao
-    Bulgaria|BG|Sofia sof
-    Canada|CA|Calgary yyc,Montreal mtr,Toronto tor,Vancouver van
-    Chile|CL|Santiago scl
-    Colombia|CO|Bogotá bog
-    Croatia|HR|Zagreb zag
-    Cyprus|CY|Nicosia nic
-    Czech Republic|CZ|Prague prg
-    Denmark|DK|Copenhagen cph
-    Estonia|EE|Tallinn tll
-    Finland|FI|Helsinki hel
-    France|FR|Bordeaux bod,Marseille mrs,Paris par
-    Germany|DE|Berlin ber,Dusseldorf dus,Frankfurt fra,Hamburg ham
-    Greece|GR|Athens ath
-    Hong Kong|HK|Hong Kong hkg
-    Hungary|HU|Budapest bud
-    India|IN|Chennai maa,Mumbai bom
-    Ireland|IE|Dublin dub
-    Italy|IT|Milan mil,Palermo pmo,Rome rom
-    Japan|JP|Osaka osa,Tokyo tyo
-    Latvia|LV|Riga rix
-    Lithuania|LT|Vilnius vno
-    Mexico|MX|Querétaro qro
-    Netherlands|NL|Amsterdam ams
-    New Zealand|NZ|Auckland akl
-    Norway|NO|Oslo osl,Stavanger svg
-    Poland|PL|Warsaw waw
-    Portugal|PT|Lisbon lis
-    Romania|RO|Bucharest buh
-    Serbia|RS|Belgrade beg
-    Singapore|SG|Singapore sin
-    Slovakia|SK|Bratislava bts
-    Slovenia|SI|Ljubljana lju
-    South Africa|ZA|Johannesburg jnb
-    Spain|ES|Barcelona bcn,Madrid mad,Valencia vlc
-    Sweden|SE|Gothenburg got,Malmö mma,Stockholm sto
-    Switzerland|CH|Zurich zrh
-    Turkey|TR|Istanbul ist
-    UK|GB|Glasgow glw,London lon,Manchester mnc
-    USA|US|Ashburn qas,Atlanta atl,Boston bos,Chicago chi,Dallas dal,Denver den,Detroit det,Houston hou,Los Angeles lax,McAllen txc,Miami mia,New York nyc,Phoenix phx,Raleigh rag,Salt Lake City slc,San Jose sjc,Seattle sea,Secaucus uyk
-    """
+@derive(Copy, Eq)
+priv enum Fleet { Both, Homelab, Mullvad }
 
-priv fn mullvad_servers(owner: u64) -> Vec<Device> {
+// City coordinates rounded from GeoNames https://www.geonames.org/export/ (https://creativecommons.org/licenses/by/4.0/).
+priv const CITIES: [(str, str, str, str, f64, f64, u64, Fleet); 90] = [
+    ("AL", "Albania", "tia", "Tirana", 41.327, 19.819, 61, .Homelab)
+    ("AU", "Australia", "adl", "Adelaide", -34.929, 138.599, 279, .Both)
+    ("AU", "Australia", "bne", "Brisbane", -27.468, 153.028, 297, .Both)
+    ("AU", "Australia", "mel", "Melbourne", -37.814, 144.963, 301, .Both)
+    ("AU", "Australia", "per", "Perth", -31.952, 115.861, 268, .Both)
+    ("AU", "Australia", "syd", "Sydney", -33.868, 151.207, 292, .Both)
+    ("AT", "Austria", "vie", "Vienna", 48.208, 16.372, 34, .Both)
+    ("BE", "Belgium", "bru", "Brussels", 50.850, 4.349, 27, .Both)
+    ("BR", "Brazil", "for", "Fortaleza", -3.717, -38.543, 211, .Both)
+    ("BR", "Brazil", "sao", "São Paulo", -23.547, -46.636, 208, .Both)
+    ("BG", "Bulgaria", "sof", "Sofia", 42.698, 23.324, 49, .Both)
+    ("CA", "Canada", "yyc", "Calgary", 51.050, -114.085, 144, .Both)
+    ("CA", "Canada", "mtr", "Montreal", 45.509, -73.588, 109, .Both)
+    ("CA", "Canada", "tor", "Toronto", 43.653, -79.384, 106, .Both)
+    ("CA", "Canada", "van", "Vancouver", 49.250, -123.119, 160, .Both)
+    ("CL", "Chile", "scl", "Santiago", -33.457, -70.648, 232, .Both)
+    ("CO", "Colombia", "bog", "Bogotá", 4.610, -74.082, 186, .Both)
+    ("HR", "Croatia", "zag", "Zagreb", 45.814, 15.978, 41, .Both)
+    ("CY", "Cyprus", "nic", "Nicosia", 35.173, 33.354, 69, .Mullvad)
+    ("CZ", "Czechia", "prg", "Prague", 50.088, 14.421, 30, .Both)
+    ("DK", "Denmark", "cph", "Copenhagen", 55.676, 12.566, 12, .Both)
+    ("EE", "Estonia", "tll", "Tallinn", 59.437, 24.754, 19, .Both)
+    ("FI", "Finland", "hel", "Helsinki", 60.170, 24.935, 16, .Both)
+    ("FR", "France", "bod", "Bordeaux", 44.841, -0.580, 39, .Both)
+    ("FR", "France", "mrs", "Marseille", 43.297, 5.381, 41, .Both)
+    ("FR", "France", "par", "Paris", 48.853, 2.349, 33, .Both)
+    ("DE", "Germany", "ber", "Berlin", 52.524, 13.411, 23, .Both)
+    ("DE", "Germany", "dus", "Dusseldorf", 51.223, 6.779, 26, .Mullvad)
+    ("DE", "Germany", "fra", "Frankfurt", 50.116, 8.684, 25, .Both)
+    ("DE", "Germany", "ham", "Hamburg", 53.551, 9.993, 24, .Both)
+    ("GR", "Greece", "ath", "Athens", 37.984, 23.728, 58, .Both)
+    ("HK", "Hong Kong", "hkg", "Hong Kong", 22.278, 114.175, 212, .Both)
+    ("HU", "Hungary", "bud", "Budapest", 47.498, 19.040, 38, .Both)
+    ("IN", "India", "maa", "Chennai", 13.088, 80.278, 169, .Mullvad)
+    ("IN", "India", "bom", "Mumbai", 19.073, 72.883, 143, .Mullvad)
+    ("ID", "Indonesia", "jkt", "Jakarta", -6.215, 106.845, 204, .Homelab)
+    ("IE", "Ireland", "dub", "Dublin", 53.333, -6.249, 44, .Both)
+    ("IL", "Israel", "tlv", "Tel Aviv", 32.081, 34.781, 74, .Homelab)
+    ("IT", "Italy", "mil", "Milan", 45.464, 9.190, 36, .Both)
+    ("IT", "Italy", "pmo", "Palermo", 38.117, 13.364, 45, .Mullvad)
+    ("IT", "Italy", "rom", "Rome", 41.892, 12.511, 39, .Both)
+    ("JP", "Japan", "osa", "Osaka", 34.694, 135.501, 251, .Both)
+    ("JP", "Japan", "tyo", "Tokyo", 35.690, 139.692, 248, .Both)
+    ("LV", "Latvia", "rix", "Riga", 56.946, 24.106, 22, .Mullvad)
+    ("LT", "Lithuania", "vno", "Vilnius", 54.689, 25.280, 24, .Mullvad)
+    ("MX", "Mexico", "qro", "Querétaro", 20.588, -100.388, 149, .Both)
+    ("NL", "Netherlands", "ams", "Amsterdam", 52.374, 4.890, 21, .Both)
+    ("NZ", "New Zealand", "akl", "Auckland", -36.849, 174.763, 318, .Both)
+    ("NG", "Nigeria", "los", "Lagos", 6.454, 3.395, 124, .Homelab)
+    ("NO", "Norway", "osl", "Oslo", 59.913, 10.746, 12, .Both)
+    ("NO", "Norway", "svg", "Stavanger", 58.970, 5.733, 17, .Both)
+    ("PL", "Poland", "waw", "Warsaw", 52.230, 21.012, 27, .Both)
+    ("PT", "Portugal", "lis", "Lisbon", 38.725, -9.150, 58, .Both)
+    ("RO", "Romania", "buh", "Bucharest", 44.432, 26.106, 48, .Both)
+    ("RS", "Serbia", "beg", "Belgrade", 44.804, 20.465, 41, .Mullvad)
+    ("SG", "Singapore", "sin", "Singapore", 1.290, 103.850, 176, .Both)
+    ("SK", "Slovakia", "bts", "Bratislava", 48.148, 17.107, 36, .Mullvad)
+    ("SI", "Slovenia", "lju", "Ljubljana", 46.051, 14.505, 39, .Mullvad)
+    ("ZA", "South Africa", "jnb", "Johannesburg", -26.202, 28.044, 188, .Both)
+    ("ES", "Spain", "bcn", "Barcelona", 41.389, 2.159, 54, .Both)
+    ("ES", "Spain", "mad", "Madrid", 40.416, -3.703, 52, .Both)
+    ("ES", "Spain", "vlc", "Valencia", 39.474, -0.380, 56, .Both)
+    ("SE", "Sweden", "got", "Gothenburg", 57.707, 11.967, 6, .Both)
+    ("SE", "Sweden", "mma", "Malmö", 55.606, 13.001, 11, .Both)
+    ("SE", "Sweden", "sto", "Stockholm", 59.329, 18.069, 9, .Both)
+    ("CH", "Switzerland", "zrh", "Zürich", 47.367, 8.550, 31, .Both)
+    ("TH", "Thailand", "bkk", "Bangkok", 13.754, 100.501, 192, .Homelab)
+    ("TR", "Turkey", "ist", "Istanbul", 41.014, 28.950, 61, .Both)
+    ("GB", "United Kingdom", "glw", "Glasgow", 55.865, -4.258, 40, .Both)
+    ("GB", "United Kingdom", "lon", "London", 51.509, -0.126, 34, .Both)
+    ("GB", "United Kingdom", "mnc", "Manchester", 53.481, -2.237, 38, .Both)
+    ("US", "United States", "qas", "Ashburn", 39.044, -77.487, 108, .Both)
+    ("US", "United States", "atl", "Atlanta", 33.749, -84.388, 119, .Both)
+    ("US", "United States", "bos", "Boston", 42.358, -71.060, 101, .Both)
+    ("US", "United States", "chi", "Chicago", 41.850, -87.650, 116, .Both)
+    ("US", "United States", "dal", "Dallas", 32.783, -96.807, 131, .Both)
+    ("US", "United States", "den", "Denver", 39.739, -104.985, 138, .Both)
+    ("US", "United States", "det", "Detroit", 42.331, -83.046, 118, .Mullvad)
+    ("US", "United States", "hou", "Houston", 29.763, -95.363, 133, .Both)
+    ("US", "United States", "lax", "Los Angeles", 34.052, -118.244, 162, .Both)
+    ("US", "United States", "txc", "McAllen", 26.203, -98.230, 141, .Mullvad)
+    ("US", "United States", "mia", "Miami", 25.774, -80.194, 124, .Both)
+    ("US", "United States", "nyc", "New York", 40.714, -74.006, 98, .Both)
+    ("US", "United States", "phx", "Phoenix", 33.448, -112.074, 151, .Both)
+    ("US", "United States", "rag", "Raleigh", 35.772, -78.639, 112, .Mullvad)
+    ("US", "United States", "slc", "Salt Lake City", 40.761, -111.891, 149, .Both)
+    ("US", "United States", "sjc", "San Jose", 37.339, -121.895, 159, .Both)
+    ("US", "United States", "sea", "Seattle", 47.606, -122.332, 158, .Both)
+    ("US", "United States", "uyk", "Secaucus", 40.790, -74.057, 99, .Mullvad)
+    ("UA", "Ukraine", "iev", "Kyiv", 50.455, 30.524, 45, .Homelab)
+]
+
+priv fn mullvad_servers(owner: u64, fleet: Fleet) -> Vec<Device> {
     let servers: Vec<Device> = []
-    for line in PLACES.lines() {
-        let parts = line.trim().split("|")
-        if parts.len() != 3 { continue }
-        for city in parts[2].split(",") {
-            let words = city.split(" ")
-            let city_code = words[words.len() - 1].clone()
-            let name = city[0..city.len() - city_code.len() - 1].clone()
-            for i in 1..4 + (servers.len() * 7 + 3) % 6 {
-                let number = 1_000 + servers.len()
-                servers.push(Device {
-                    number, name: "${std.text.lower(parts[1])}-${city_code}-wg-${digits(i, 3)}", os: "linux", owner, online: number % 17 != 3
-                    tags: ["tag:mullvad-exit-node"], offers_exit: true, vpn: true
-                    place: .Some(Place { country: parts[0].clone(), code: parts[1].clone(), city: name.clone(), city_code: std.text.upper(city_code), latitude: 0.0, longitude: 0.0, priority: 100 - (i * 13 + number) % 40 })
+    for (code, country, city_code, city, latitude, longitude, ms, available) in CITIES {
+        if available != .Both && available != fleet { continue }
+        for i in 1..4 + (servers.len() * 7 + 3) % 6 {
+            let number = 1_000 + servers.len()
+            servers.push(Device {
+                number, name: "${std.text.lower(code)}-$city_code-wg-${digits(i, 3)}", os: "linux", owner, online: i == 1 || number % 17 != 3
+                tags: ["tag:mullvad-exit-node"], offers_exit: true, vpn: true, latency_ms: ms.to_f64()
+                place: .Some(Place {
+                    country: country.clone(), code: code.clone(), city: city.clone(), city_code: std.text.upper(city_code)
+                    latitude, longitude, priority: 100 - (i * 13 + number) % 40
                 })
-            }
+            })
         }
     }
     move servers
@@ -70,7 +118,7 @@ priv fn mullvad_servers(owner: u64) -> Vec<Device> {
 
 priv fn with_mullvad(move account: Account) -> Account {
     account.peers.retain { device => device.place is .None }
-    for server in mullvad_servers(1999) { account.peers.push(server.clone()) }
+    account.peers.append_move(mullvad_servers(1999, .Mullvad))
     account.has_mullvad = true
     account.suggests = "fi-hel-wg-001"
     move account
