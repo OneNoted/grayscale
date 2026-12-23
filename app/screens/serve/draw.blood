@@ -100,12 +100,11 @@ struct Ports { key: str, title: str, about: str = "", things: Vec<exposure.Thing
 
 priv fn draw_dead(empty: Vec<Share>, gone: Vec<exposure.Thing>, shown: u64, s: State, w: grayscale.World, t: grayscale.Theme, across: u64, cell: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
     let count = empty.len() + gone.len()
-    let here = s.entries()
-    let stops = [1u64 for entry in w.dead_entries() if here.contains(entry)].len()
+    let stops = s.stops(empty)
     v.col("empty", ui.Box { style }) { mut v =>
         t.heading(mut v, "head", "Nothing behind them", "$count") { mut v =>
             if s.changing { v.row("busy", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.spinner(mut v, "sign", 14.0, t.c.muted) } }
-            else if stops > 1 { t.act(mut v, "stop", stop_words(stops, count), .Part, .StopDead) }
+            else if stops.len() > 1 { t.act(mut v, "stop", stop_words(stops.len(), count), .Part, .StopDead(stops)) }
         }
         draw_about(if empty.is_empty() { "These folders are still shared, but they aren’t on this computer any more." } else { "These addresses answer with an error. They start working again if something starts on the port." }, t, mut v)
         t.grid(mut v, "grid", shown, across, BETWEEN) { mut v, i => if i < empty.len() { draw_empty(empty[i], w, t, cell, mut v) } else { draw_folder(gone[i - empty.len()], s, w, t, cell, mut v) } }

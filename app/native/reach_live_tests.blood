@@ -16,3 +16,24 @@ test "a program that listens everywhere may be public on a computer with an addr
         }
     }
 }
+
+fn dead_ones() -> grayscale.State {
+    let entries: Vec<tailscale.Served> = [shared(443, "/", true), shared(8443, "/", false), shared(10_000, "/", false)]
+    let things = [exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: entry.url(), listens: entry.listener.port(), public: entry.funnel }, behind: .None }, reach: if entry.funnel { .Internet } else { .Tailnet }, about: exposure.About { life: .Nothing } } for entry in entries]
+    let s = showing(entries, report_of(things))
+    s.world.watch.entries = entries.clone()
+    move s
+}
+
+test "the button above a filtered list stops what the list shows, and nothing else" {
+    let s = dead_ones()
+    let w = opened(mut s)
+    told(mut s, .Serve(.Within(.Step(.Tailnet))))
+    w.invalidate()
+    wait(mut w, mut s)
+    let left = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left")
+    let (x, y) = middle(w, left.child("lists Reach.Tailnet").child("empty").child("head").child("stop"))
+    click(mut w, mut s, x, y)
+    let jobs = changes(s)
+    assert jobs.len() == 1 && jobs[0] is .Serve(.Change { change: .Remove(gone), .. }) && gone == [shared(8443, "/", false), shared(10_000, "/", false)]
+}

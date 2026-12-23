@@ -48,7 +48,7 @@ pub enum Msg {
     Submit
     Confirm
     Remove { entry: tailscale.Served }
-    StopDead
+    StopDead { entries: Vec<tailscale.Served> }
     Restore { removed: Vec<tailscale.Removed> }
     RestorePublic { removed: Vec<tailscale.Removed> }
     AskPublish { entry: tailscale.Served }

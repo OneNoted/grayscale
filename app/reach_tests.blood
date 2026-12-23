@@ -312,7 +312,7 @@ test "the dead ones land together from Overview, and the button says how many it
     s.screen = .Overview
     told(mut s, .Ask(grayscale.overview.place(s.world, .Serve(.ShowEmpty))))
     assert s.screen is .Serve && s.serve.within is .Empty
-    told(mut s, .Serve(.StopDead))
+    told(mut s, .Serve(.StopDead(s.serve.stops(g.empty))))
     assert changes(s).len() == 1
 }
 
