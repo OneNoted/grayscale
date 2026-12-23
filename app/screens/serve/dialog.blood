@@ -14,7 +14,9 @@ pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.V
             draw_warning("Make port $port public?", "Make public", shared, s.changing, .Publish(entry.clone()), w, t, mut v)
         }
         .Restore(removed) => t.dialog(mut v, "restore", width(w), .None, .Close) { mut v =>
-            draw_warning("Port ${removed.entry.listener.port()} is public now", "Share again", [url(removed.entry, w)], s.changing, .RestorePublic(removed.clone()), w, t, mut v)
+            let public = [gone.entry.clone() for gone in removed if s.is_public_port(gone.entry)]
+            let title = if public.len() == 1 { "Port ${public[0].listener.port()} is public now" } else { "Some of these ports are public now" }
+            draw_warning(title, "Share again", [url(entry, w) for entry in public], s.changing, .RestorePublic(removed.clone()), w, t, mut v)
         }
     }
 }

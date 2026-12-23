@@ -97,3 +97,53 @@ test "measuring every device of the homelab leaves the quiet ones quiet and wake
         }
     }
 }
+
+fn in_words(entries: Vec<tailscale.Served>) -> Vec<str> { [std.text.show(entry) for entry in serve.in_order(entries)] }
+
+fn undo_last(mut s: State) {
+    let undo: Option<Ask> = if s.toast is .Some(toast) && toast.offer is .Some(offer) && offer.label == "Undo" { .Some(offer.ask.clone()) } else { .None }
+    if move undo is .Some(ask) { grayscale.tests.told(mut s, .Ask(move ask)) }
+}
+
+test "all dead shares stop in one change, and one Undo brings every one back" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        faked.write_scene_proc(den.path("proc"), .Homelab)?
+        scope {
+            let server = fork { den.host_as(.Homelab) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { screen: .Serve, proc: den.path("proc") }
+                let settings = den.path("settings")
+                grayscale.tests.caught_up(mut s, look()?, 10)
+                grayscale.tests.carry_on(mut s, settings)
+                let before = tailscale.serve_config()?.entries
+                assert before.len() == 12 && s.world.dead_entries().len() == 8
+
+                grayscale.tests.told(mut s, .Serve(.StopDead))
+                assert [job.clone() for job in grayscale.tests.asked(s) if job is .Serve(.Change { .. })].len() == 1
+                provide { grayscale.tests.Meddler(served_page(9443, "/", "http://127.0.0.1:3000", false)) } { grayscale.tests.carry_on(mut s, settings) }
+                assert s.toast is .Some(toast) && toast.words == serve.MOVED
+                assert tailscale.serve_config()?.entries.len() == 13
+
+                grayscale.tests.told(mut s, .Serve(.StopDead))
+                grayscale.tests.carry_on(mut s, settings)
+                assert s.toast is .Some(toast) && toast.words == "Stopped sharing 8 addresses"
+                let left = tailscale.serve_config()?.entries
+                assert left.len() == 5 && left.any({ entry => entry.listener.port() == 8443 }) && !left.any({ entry => entry.url().ends_with("/api") })
+                assert s.world.dead_entries().is_empty() && !s.world.watch.findings.any({ finding => finding.fact is .DeadShares(_) })
+                grayscale.tests.told(mut s, .Serve(.StopDead))
+                assert !grayscale.tests.asked(s).any({ job => job is .Serve(.Change { .. }) })
+
+                undo_last(mut s)
+                grayscale.tests.carry_on(mut s, settings)
+                assert s.toast is .Some(toast) && toast.words == "Sharing 8 addresses again."
+                let after = [entry.clone() for entry in tailscale.serve_config()?.entries if entry.listener.port() != 9443]
+                assert in_words(after) == in_words(before)
+            }
+        }
+    }
+}

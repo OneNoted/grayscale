@@ -386,7 +386,7 @@ priv fn offered(entries: Vec<tailscale.Served>, shares: Vec<tailscale.Share>, ho
     move list
 }
 
-priv fn offer(entry: tailscale.Served, host: str) -> exposure.Entry {
+fn offer(entry: tailscale.Served, host: str) -> exposure.Entry {
     exposure.Entry {
         offer: match entry.target {
             .Proxy(url) => .App(url.clone())

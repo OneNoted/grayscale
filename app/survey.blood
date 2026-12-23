@@ -77,6 +77,15 @@ priv fn scan(proc: str, owners: Vec<exposure.Owner>) -> Option<exposure.Seen> ne
     exposure.scan(proc, never, owners) catch { std.sys.IoError { .. } => .None }
 }
 
+pub fn World.dead_entries(w: World) -> Vec<tailscale.Served> {
+    let .Some(report) = w.watch.exposed else { return [] }
+    let dead = report.dead()
+    let host = serve.host(w)
+    [entry.clone() for entry in w.watch.entries if serve.can_change(entry) && dead.any({ thing =>
+        thing.what is .Offered { entry: other, .. } && other.listens == entry.listener.port() && other.url == reached_at(entry, host) && other.offer == offer(entry, host).offer
+    })]
+}
+
 pub fn Watch.pressing(w: Watch) -> u64 {
     let count: u64 = 0
     for finding in w.findings { if !finding.is_quiet() { count += 1 } }
