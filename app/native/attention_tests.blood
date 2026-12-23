@@ -101,3 +101,45 @@ test "without a place to remember, urgent things are still said and nothing is c
         assert accept("/config", "a", found[0]) is .Failed(_)
     }
 }
+
+fn see_everything(proc: str, never: std.sync.WaitFlag) -> (Sight, exposure.Report) needs { tailscale.Daemon, std.sys.Fs, std.sys.Clock } fails { tailscale.ApiError, tailscale.ShareError, std.sys.IoError } {
+    let status = tailscale.status()?
+    let entries = tailscale.serve_config()?.entries.clone()
+    let shares = tailscale.shares()?
+    let seen = exposure.scan(proc, never)? ?? exposure.Seen {}
+    let report = exposure.report(seen, on_tailnet(status, .Some(tailscale.prefs()?), .Some(entries.clone()), shares))
+    let sight = Sight {
+        now: std.sys.Clock.wall(), status, lock: .Some(tailscale.lock_status()?), update: .Some(tailscale.check_for_update()?)
+        risky: risky_folders(entries, shares, "/home/maya"), entries: .Some(entries), tunnels: seen.tunnels.clone()
+    }
+    (move sight, move report)
+}
+
+test "a pretend tailnet and computer fill the exposure list and the findings" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        let proc = den.path("proc")
+        let settings = den.path("settings")
+        faked.write_proc(proc)?
+        scope {
+            let server = fork { den.host_as(.Eventful) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let (sight, report) = see_everything(proc, den.stop)?
+                assert [report.within(reach).len() for reach in [exposure.Reach.Internet, .Unknown, .Tailnet, .Networks, .ThisComputer]] == [1, 1, 3, 2, 14]
+                assert report.things[0].what is .Offered { behind, .. } && behind == .Some(exposure.Program.Named("node"))
+                assert finding_kinds(notice(settings, "a1b2", sight)) == ["update 1.108.2", "public 1", "Cloudflare Tunnel", "key expires"]
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "pretend/join" })?
+                let (later, _) = see_everything(proc, den.stop)?
+                let found = notice(settings, "a1b2", later)
+                assert finding_kinds(found) == ["update 1.108.2", "new thinkpad", "public 1", "Cloudflare Tunnel", "key expires"]
+                assert found[1].fact is .NewDevices(devices) && devices[0].owner == .Some("Theo Okafor")
+                for finding in found { assert accept(settings, "a1b2", finding) is .Done }
+                assert notice(settings, "a1b2", later).is_empty()
+            }
+        }
+    }
+}
