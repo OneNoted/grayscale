@@ -279,3 +279,11 @@ test "a home folder typed as ~ is never completed to a neighbour" {
     s.serve.draft.words = "/home/maya"
     assert s.serve.ending() == "-backup"
 }
+
+test "making one page private says so when a running command keeps the port public" {
+    let running = tailscale.Served { owner: .Command("a1"), ..shared(443, "/live", true) }
+    let s = serving([shared(443, "/", true), running.clone()])
+    told(mut s, .Serve(.Unpublish(shared(443, "/", true))))
+    finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Publish { entry: shared(443, "/", true), public: false }, entries: [shared(443, "/", false), move running] }))
+    assert s.toast is .Some(toast) && toast.words == "This is private now. Something else on port 443 is still public."
+}

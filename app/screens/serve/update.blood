@@ -161,7 +161,8 @@ priv fn State.report(s: State, change: Change, removed: Option<tailscale.Removed
             let port = entry.listener.port()
             if public { return [.Say { words: "Anyone on the internet can now open port ${port}.", ink: .Success, offer: .None }] }
             let undo = grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Republish { entry: entry.clone(), beside: s.beside(entry) }) }
-            [.Say { words: "Only your tailnet can open port $port now.", ink: .Success, offer: .Some(undo) }]
+            let words = if is_public_port(s.entries(), port) { "This is private now. Something else on port $port is still public." } else { "Only your tailnet can open port $port now." }
+            [.Say { words, ink: .Success, offer: .Some(undo) }]
         }
     }
 }
