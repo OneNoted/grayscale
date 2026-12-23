@@ -47,6 +47,8 @@ priv fn prepare_proc(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.write_text("$root/sys/net/ipv4/ip_local_port_range", "32768\t60999\n")?
     std.sys.write_text("$root/net/tcp6", table_head())?
     std.sys.write_text("$root/net/udp6", table_head())?
+    std.sys.write_text("$root/net/fib_trie", "Local:\n     |-- 100.64.0.11\n        /32 host LOCAL\n     |-- 127.0.0.1\n        /32 host LOCAL\n     |-- 192.168.1.54\n        /32 host LOCAL\n")?
+    std.sys.write_text("$root/net/if_inet6", "00000000000000000000000000000001 01 80 10 80       lo\nfe80000000000000505400fffee8ecd3 02 40 20 80     eth0\n")?
 }
 
 pub fn write_scene_proc(root: str, scene: Scene) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {

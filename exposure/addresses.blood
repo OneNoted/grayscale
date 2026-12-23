@@ -1,0 +1,48 @@
+namespace exposure
+
+pub fn is_public(ip: str) -> bool {
+    if ip.contains(":") { return is_public_v6(ip) }
+    let part = (std.sys.Ipv4Addr.parse(ip) catch { std.Malformed { .. } => { return true } }).octets()
+    let second = part[1]
+    match part[0] {
+        0 | 10 | 127 => false
+        100 => second < 64 || second > 127
+        169 => second != 254
+        172 => second < 16 || second > 31
+        192 => second != 168
+        first => first < 224
+    }
+}
+
+priv fn is_public_v6(ip: str) -> bool {
+    if ip == "::" || ip == "::1" { return false }
+    let part = (std.sys.Ipv6Addr.parse(ip) catch { std.Malformed { .. } => { return true } }).octets()
+    let (first, second) = (part[0], part[1])
+    !(first == 0xFC || first == 0xFD || first == 0xFF || (first == 0xFE && second >= 0x80 && second < 0xC0))
+}
+
+priv fn own_addresses(proc: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    let routes = small("$proc/net/fib_trie").lines()
+    if routes.is_empty() { return .None }
+    for i in 1..routes.len() {
+        let before = routes[i - 1].trim()
+        if routes[i].trim() == "/32 host LOCAL" && before.starts_with("|-- ") { note(mut found, before[4..before.len()].clone()) }
+    }
+    let table = std.sys.Fs.read("$proc/net/if_inet6") catch { e => { return if e.kind is .NotFound { .Some(found) } else { .None } } }
+    for line in std.text.from_utf8_lossy(table).lines() {
+        if line.trim().is_empty() { continue }
+        let bytes = std.enc.hex_decode_vec(line.trim().split(" ")[0]) catch { std.Malformed { .. } => { return .None } }
+        if bytes.len() != 16 { return .None }
+        let ip: [u8; 16] = [0; 16]
+        for i in 0..16 { ip[i] = bytes[i] }
+        note(mut found, std.sys.Ipv6Addr.from_octets(ip).text())
+    }
+    .Some(found)
+}
+
+priv fn note(mut found: Vec<str>, move ip: str) { if is_public(ip) && !found.contains(ip) { found.push(move ip) } }
+
+priv fn faces_out(port: Port, own: Vec<str>) -> bool {
+    port.sockets.any { socket => if is_everywhere(socket.ip) { own.any({ ip => socket.ip == "::" || !ip.contains(":") }) } else { is_public(socket.ip) } }
+}

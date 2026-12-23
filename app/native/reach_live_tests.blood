@@ -1,0 +1,18 @@
+namespace grayscale.tests
+
+test "a program that listens everywhere may be public on a computer with an address of its own on the internet" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let proc = std.path.join(folder.path(), "proc")
+        faked.write_scene_proc(proc, .Homelab)?
+        let never = std.sync.WaitFlag.new()
+        defer never.close()
+        let side = exposure.Tailnet { addresses: ["100.64.0.11"], open: true, ssh: .Some(false), entries: .Some([]) }
+        for (own, title) in [("192.168.1.54", "Nothing here is public"), ("203.0.113.7", "3 things may be public")] {
+            std.sys.write_text("$proc/net/fib_trie", "Main:\n  +-- 0.0.0.0/0 3 0 5\nLocal:\n     |-- 127.0.0.1\n        /32 host LOCAL\n     |-- $own\n        /32 host LOCAL\n")?
+            let .Some(seen) = exposure.scan(proc, never)? else { assert false; return }
+            assert headed(showing([], exposure.report(seen, side))) == title
+        }
+    }
+}

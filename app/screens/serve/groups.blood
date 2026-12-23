@@ -1,7 +1,7 @@
 namespace grayscale.serve
 
 @derive(Eq, Show)
-pub struct Share { pub entry: tailscale.Served, pub about: exposure.About = exposure.About {}, pub everywhere: bool = false }
+pub struct Share { pub entry: tailscale.Served, pub about: exposure.About = exposure.About {}, pub everywhere: bool = false, faces_out: bool = false }
 
 pub struct Groups {
     pub tall: Vec<Share> = []
@@ -11,15 +11,28 @@ pub struct Groups {
     pub near: Vec<exposure.Thing> = []
     pub here: Vec<exposure.Thing> = []
     pub apps: Vec<exposure.Thing> = []
-    pub maybe: Vec<str> = []
-    pub facing: u64 = 0
+    pub tunnels: Vec<str> = []
+    pub facing: Vec<str> = []
+}
+
+@derive(Copy, Eq)
+enum Tie { Off, Soon, On, Was }
+
+fn tie(w: grayscale.World) -> Tie {
+    match w.journey() {
+        .Connected => .On
+        .Lost => .Was
+        .Starting => .Soon
+        .Stopped => match w.known.backend { .Running => .On, .Starting => .Soon, _ => .Off }
+        _ => .Off
+    }
 }
 
 priv const PASSING: u64 = 32_768
 
 pub fn State.groups(s: State, w: grayscale.World) -> Groups {
     let g = Groups {}
-    if w.journey() is .Connected | .Lost {
+    if tie(w) != .Off {
         let entries = if s.shares is .Ready(entries) { entries.clone() } else { w.watch.entries.clone() }
         for entry in in_order(entries) {
             let share = joined(entry, w)
@@ -31,19 +44,27 @@ pub fn State.groups(s: State, w: grayscale.World) -> Groups {
     let .Some(report) = w.watch.exposed else { return move g }
     for thing in report.things {
         match thing.what {
-            .Offered { entry, .. } => if entry.offer is .Share { .. } { if thing.about.life is .Nothing { g.gone.push(thing.clone()) } else { g.also.push(thing.clone()) } }
-            .Tunnelled(tunnel) => g.maybe.push(grayscale.overview.tunnel_name(tunnel))
+            .Offered { entry, .. } => {
+                if thing.faces_out { note(mut g.facing, grayscale.name_for(thing.about, offer_name(entry.offer))) }
+                if entry.offer is .Share { .. } { if thing.about.life is .Nothing { g.gone.push(thing.clone()) } else { g.also.push(thing.clone()) } }
+            }
+            .Tunnelled(tunnel) => note(mut g.tunnels, grayscale.overview.tunnel_name(tunnel))
             .TailscaleSsh | .TailscaleWebClient => g.also.push(thing.clone())
             .Listening { .. } => match thing.reach {
-                .Networks => { if faces_out(thing) { g.maybe.push(called(thing)); g.facing += 1 }; g.near.push(thing.clone()) }
+                .Networks => { if thing.faces_out { note(mut g.facing, called(thing)) }; g.near.push(thing.clone()) }
                 .ThisComputer => { if is_app(thing) { g.apps.push(thing.clone()) }; g.here.push(thing.clone()) }
                 .Tailnet | .Internet | .Unknown => g.also.push(thing.clone())
             }
         }
     }
+    for share in g.tall { if share.faces_out { note(mut g.facing, shared_name(share)) } }
+    let public = [shared_name(share) for share in g.public()]
+    g.facing.retain { name => !public.contains(name) }
     g.apps.sort_by { a, b => std.num.min(a.about.folder.len(), 1).cmp(std.num.min(b.about.folder.len(), 1)).reverse() }
     move g
 }
+
+fn note(mut names: Vec<str>, move name: str) { if !names.contains(name) { names.push(move name) } }
 
 priv fn rank(share: Share) -> u64 { if share.entry.funnel { 0 } else if share.about.life is .Running { 1 } else { 2 } }
 
@@ -61,6 +82,7 @@ pub fn joined(entry: tailscale.Served, w: grayscale.World) -> Share {
         if !found { continue }
         share.about = thing.about.clone()
         share.everywhere = thing.firewall_may_block
+        share.faces_out = thing.faces_out
         if thing.what is .Offered { .. } { break }
     }
     move share
@@ -76,17 +98,6 @@ priv fn offers(offer: exposure.Offer, target: tailscale.ServeTarget) -> bool {
     }
 }
 
-priv fn faces_out(thing: exposure.Thing) -> bool {
-    thing.places.any { place => place is .Address(ip) && !is_ours(ip) && !grayscale.is_nearby(if ip.contains(":") { "[$ip]:1" } else { "$ip:1" }) }
-}
-
-priv fn is_ours(ip: str) -> bool {
-    if ip.contains(":") { return false }
-    let first = std.num.parse_u64(ip.split(".")[0]) ?? 0
-    let second = std.num.parse_u64(ip.split(".")[1]) ?? 0
-    first == 127 || first >= 224 || (first == 100 && second >= 64 && second < 128)
-}
-
 priv fn is_app(thing: exposure.Thing) -> bool {
     thing.tcp && thing.what is .Listening { number, program } && number < PASSING && program is .Named(_)
 }
@@ -96,6 +107,14 @@ pub fn Groups.public(g: Groups) -> Vec<Share> {
     for share in g.empty { if share.entry.funnel { list.push(share.clone()) } }
     move list
 }
+
+pub fn Groups.maybe(g: Groups) -> Vec<str> {
+    let list = g.tunnels.clone()
+    for name in g.facing { note(mut list, name.clone()) }
+    move list
+}
+
+pub fn Groups.wide(g: Groups) -> Vec<Share> { [share.clone() for share in g.tall if share.everywhere] }
 
 pub fn Groups.folders(g: Groups) -> u64 { [1u64 for thing in g.also if thing.what is .Offered { .. }].len() + g.gone.len() }
 
@@ -110,50 +129,57 @@ pub fn State.is_looking(s: State, w: grayscale.World) -> bool {
 
 pub fn State.missed(s: State, w: grayscale.World) -> Vec<str> {
     let missed: Vec<str> = []
-    let on = w.journey() is .Connected | .Lost
     let unseen = match w.watch.exposed { .Some(report) => report.unseen.clone(), .None => [] }
     if w.watch.exposed is .None { missed.push("this computer’s open ports and tunnels") }
-    if on && (!(s.shares is .Ready(_)) || unseen.contains(.ServeEntries)) { missed.push("what Tailscale shares") }
+    if tie(w) != .Off && (!(s.shares is .Ready(_)) || unseen.contains(.ServeEntries)) { missed.push("what Tailscale shares") }
     if unseen.contains(.OtherProgramsTunnels) { missed.push("tunnels run by other people on this computer") }
+    if unseen.contains(.OpenPorts) { missed.push("every open port") }
     move missed
 }
 
 pub fn State.head(s: State, g: Groups, w: grayscale.World) -> Head {
     if s.is_looking(w) { return Head { title: "Services", lead: "Looking at what this computer shares…" } }
-    let was = w.link is .Lost
+    let tie = tie(w)
     let public = g.public()
-    if public.len() == 1 {
-        return Head { title: "${shared_name(public[0])} ${if was { "was" } else { "is" }} public", lead: "Anyone who has the address can open it without signing in.${more_words(g)}" }
-    }
     if !public.is_empty() {
-        return Head { title: "${public.len()} things ${if was { "were" } else { "are" }} public", lead: "Anyone who has an address can open it without signing in.${more_words(g)}" }
+        let one = public.len() == 1
+        let name = if one { shared_name(public[0]) } else { "${public.len()} things" }
+        let is_now = match tie { .Was => if one { "was" } else { "were" }, .Soon => if one { "is about to be" } else { "are about to be" }, .On | .Off => if one { "is" } else { "are" } }
+        return Head { title: "$name $is_now public", lead: "Anyone who has ${if one { "the" } else { "an" }} address can open it without signing in${if tie is .Soon { ", as soon as Tailscale is connected" } else { "" }}.${more_words(g)}" }
     }
-    if !g.maybe.is_empty() { return Head { title: "${if g.maybe.len() == 1 { g.maybe[0].clone() } else { "${g.maybe.len()} things" }} may be public", lead: "${maybe_words(g)}${if w.journey() is .Connected | .Lost { "" } else { " ${lead(g, w)}" }}" } }
+    let maybe = g.maybe()
+    if !maybe.is_empty() { return Head { title: "${if maybe.len() == 1 { maybe[0].clone() } else { "${maybe.len()} things" }} may be public", lead: "${maybe_words(g)}${if tie is .On | .Was { "" } else { " ${lead(g, w)}" }}" } }
     let missed = s.missed(w)
     if !missed.is_empty() { return Head { title: "Grayscale can’t see everything", lead: "It couldn’t read ${grayscale.overview.listed(missed)}, so something could be public." } }
-    Head { title: if was { "Nothing here was public" } else { "Nothing here is public" }, lead: lead(g, w) }
+    Head { title: if tie is .Was { "Nothing here was public" } else { "Nothing here is public" }, lead: lead(g, w) }
 }
 
-priv fn more_words(g: Groups) -> str { if g.maybe.is_empty() { "" } else { " ${grayscale.overview.listed(g.maybe)} may share more." } }
+priv fn more_words(g: Groups) -> str {
+    let maybe = g.maybe()
+    if maybe.is_empty() { "" } else { " ${grayscale.overview.listed(maybe)} may share more." }
+}
 
 priv fn maybe_words(g: Groups) -> str {
-    let one = g.maybe.len() == 1
-    let names = grayscale.overview.listed(g.maybe)
-    if g.facing == g.maybe.len() { return "$names ${if one { "listens" } else { "listen" }} on an address that the internet can reach, unless a firewall stops it." }
-    "$names ${if one { "is" } else { "are" }} running, and Grayscale can’t see ${if g.facing > 0 { "who can reach them" } else if one { "what it shares" } else { "what they share" }}."
+    let maybe = g.maybe()
+    let one = maybe.len() == 1
+    let names = grayscale.overview.listed(maybe)
+    if g.tunnels.is_empty() { return "$names ${if one { "listens" } else { "listen" }} on an address that the internet can reach, unless a firewall stops it." }
+    "$names ${if one { "is" } else { "are" }} running, and Grayscale can’t see ${if !g.facing.is_empty() { "who can reach them" } else if one { "what it shares" } else { "what they share" }}."
 }
 
 priv fn lead(g: Groups, w: grayscale.World) -> str {
     match w.journey() {
         .Connected | .Lost => {}
+        .Starting => return "Your devices can’t open anything here until Tailscale is connected."
         .SignedOut | .Browser(_) => return "Your devices can’t open anything here until you sign in to Tailscale."
         .Approval => return "Your devices can’t open anything here until an admin approves this one."
         _ => return "Tailscale is off, so your devices can’t open anything here."
     }
     let count = g.open()
     if w.prefs() is .Some(prefs) && prefs.shields_up { return "This computer blocks incoming connections, so your devices can’t open anything here." }
-    if count == 0 { return if g.folders() == 0 { "Nothing is shared with your tailnet either." } else { "${grayscale.amount(g.folders(), "folder is", "folders are")} shared with your tailnet." } }
-    let words = "${grayscale.amount(count, "address is", "addresses are")} open to your tailnet"
+    let was = w.link is .Lost
+    if count == 0 { return if g.folders() == 0 { "Nothing ${if was { "was" } else { "is" }} shared with your tailnet either." } else { "${grayscale.amount(g.folders(), if was { "folder was" } else { "folder is" }, if was { "folders were" } else { "folders are" })} shared with your tailnet." } }
+    let words = "${grayscale.amount(count, if was { "address was" } else { "address is" }, if was { "addresses were" } else { "addresses are" })} open to your tailnet"
     let empty = g.empty.len()
     let gone = if g.gone.is_empty() { "" } else { " ${grayscale.amount(g.gone.len(), "shared folder is", "shared folders are")} gone." }
     if empty == 0 { return "$words.$gone" }

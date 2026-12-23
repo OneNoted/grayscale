@@ -51,7 +51,8 @@ priv fn draw_lists(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, 
     let all = s.within is .Everything
     let internet = s.within == .Step(.Internet)
     let tailnet = s.within == .Step(.Tailnet)
-    let tall = [share.clone() for share in (if internet { g.public() } else { g.tall }) if all || internet || (tailnet && !share.entry.funnel)]
+    let near = s.within == .Step(.Networks)
+    let tall = [share.clone() for share in (if internet { g.public() } else { g.tall }) if all || internet || (tailnet && !share.entry.funnel) || (near && share.everywhere)]
     let empty = [share.clone() for share in g.empty if !tailnet || !share.entry.funnel]
     let above: f32 = 0.0
     if s.shares is .Failed(why) && (all || tailnet || internet) { t.trouble(mut v, "failed", .Failed, .Danger, "Can’t see what is shared", why) { _v => () } }
@@ -67,10 +68,11 @@ priv fn draw_lists(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, 
         }
         above += HEAD + APART + SHARE * shown.to_f32()
     }
-    if internet && !g.maybe.is_empty() {
+    if internet && !(g.tunnels.is_empty() && g.facing.is_empty()) {
         v.col("maybe", ui.Box { style: rising(w, "maybe", above, mut v) }) { mut v =>
-            t.heading(mut v, "head", "Maybe public", "${g.maybe.len()}") { _v => () }
-            for i in 0..g.maybe.len() { v.row_ix(i, ui.Box {}) { mut v => t.trouble(mut v, "one", .Route, .Warning, g.maybe[i], if i < g.maybe.len() - g.facing { "It’s running, and Grayscale can’t see what it shares." } else { "It listens on an address that the internet can reach, unless a firewall stops it." }) { _v => () } } }
+            t.heading(mut v, "head", "Maybe public", "${g.tunnels.len() + g.facing.len()}") { _v => () }
+            for name in g.tunnels { t.trouble(mut v, "tunnel $name", .Route, .Warning, name, "It’s running, and Grayscale can’t see what it shares.") { _v => () } }
+            for name in g.facing { t.trouble(mut v, "facing $name", .Globe, .Warning, name, "It listens on an address that the internet can reach, unless a firewall stops it.") { _v => () } }
         }
     }
     let dead = empty.len() + g.gone.len()
@@ -84,13 +86,13 @@ priv fn draw_lists(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, 
     if all { lists.push(Ports { key: "apps", title: "Running, not shared", things: g.apps.clone(), shown: std.num.min(g.apps.len(), if g.apps.len() > 8 { 6 } else { 8 }), reach: .ThisComputer }) }
     if s.within == .Step(.ThisComputer) { lists.push(Ports { key: "here", title: "Only this computer", things: g.here.clone(), shown: g.here.len(), reach: .ThisComputer }) }
     if all || tailnet { lists.push(Ports { key: "also", title: "Also open to your tailnet", things: g.also.clone(), shown: if all { some(g.also.len()) } else { g.also.len() }, reach: .Tailnet }) }
-    if all || s.within == .Step(.Networks) { lists.push(Ports { key: "near", title: "Open on your local network", about: "And on any other network this computer joins, unless a firewall stops it.", things: g.near.clone(), shown: if all { some(g.near.len()) } else { g.near.len() }, reach: .Networks }) }
+    if all || near { lists.push(Ports { key: "near", title: "Open on your local network", about: "And on any other network this computer joins, unless a firewall stops it.", things: g.near.clone(), shown: if all { some(g.near.len()) } else { g.near.len() }, reach: .Networks }) }
     for list in lists {
         if list.things.is_empty() { continue }
         draw_ports(list, s, w, t, across, cell, rising(w, list.key, above, mut v), mut v)
         above += rows_height(list.shown, across)
     }
-    if !all { for step in s.steps(g, w) { if s.within == .Step(step.reach) && step.count == 0 { t.remark(mut v, "none", nothing(step)) } } }
+    if !all { for step in s.steps(g, w) { if s.within == .Step(step.reach) && step.count == 0 { t.remark(mut v, "none", nothing(step, w)) } } }
     above
 }
 
@@ -113,9 +115,9 @@ priv fn draw_dead(empty: Vec<Share>, gone: Vec<exposure.Thing>, shown: u64, s: S
 
 pub fn stop_words(stops: u64, count: u64) -> str { if stops == count { "Stop sharing all $count" } else { "Stop sharing $stops of them" } }
 
-priv fn nothing(step: Step) -> str {
+priv fn nothing(step: Step, w: grayscale.World) -> str {
     match step.reach {
-        .Internet | .Unknown => if step.sure { "Nothing here is public." } else { "Nothing here is certainly public. ${step.fact}." }
+        .Internet | .Unknown => if step.sure { if w.link is .Lost { "Nothing here was public when Tailscale last answered." } else { "Nothing here is public." } } else { "Nothing here is certainly public. ${step.fact}." }
         .Tailnet => "Nothing here is open to your tailnet."
         .Networks => "No ports are open on your local network."
         .ThisComputer => "No other ports are open."

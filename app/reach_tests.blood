@@ -53,15 +53,11 @@ test "nothing is promised while something that could be public couldn't be read"
 }
 
 test "a port that listens on an address of the internet is never called private" {
-    let near = exposure.Thing { places: [.Address("192.168.1.54"), .Address("fe80::1")], ..listening(9090, "prometheus", .Networks) }
-    assert headed(showing([], report_of([near.clone()]))) == "Nothing here is public"
-    let own = exposure.Thing { places: [.Address("100.100.4.2")], ..listening(9090, "prometheus", .Networks) }
-    assert headed(showing([], report_of([own]))) == "Nothing here is public"
+    for ips in [["192.168.1.54", "fe80::1"], ["100.100.4.2", "fd00::7"], ["127.0.0.1", "0.0.0.0"]] { assert headed(looked_at([], ips.to_vec())) == "Nothing here is public" }
     for ip in ["203.0.113.7", "2001:db8::7"] {
-        let far = exposure.Thing { places: [.Address(ip.clone())], ..near.clone() }
-        let facing = showing([], report_of([far]))
-        assert headed(facing) == "Prometheus may be public"
-        assert led(facing) == "Prometheus listens on an address that the internet can reach, unless a firewall stops it."
+        let facing = looked_at([], ["192.168.1.54", ip.clone()])
+        assert headed(facing) == "Node may be public"
+        assert led(facing) == "Node listens on an address that the internet can reach, unless a firewall stops it."
     }
 }
 
@@ -318,4 +314,114 @@ test "the dead ones land together from Overview, and the button says how many it
     assert s.screen is .Serve && s.serve.within is .Empty
     told(mut s, .Serve(.StopDead))
     assert changes(s).len() == 1
+}
+
+fn looked_at(entries: Vec<tailscale.Served>, ips: Vec<str>) -> grayscale.State {
+    let sockets = [exposure.Socket { protocol: .Tcp, ip: ip.clone() } for ip in ips]
+    let seen = exposure.Seen { sees_listeners: true, ports: [exposure.Port { number: 3000, program: .Named("node"), sockets }] }
+    let offers = [exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: entry.url(), listens: entry.listener.port(), public: entry.funnel } for entry in entries]
+    let s = showing(entries, exposure.report(seen, exposure.Tailnet { addresses: ["100.64.0.11"], open: true, ssh: .Some(false), entries: .Some(offers) }))
+    s.world.watch.entries = entries.clone()
+    move s
+}
+
+fn turned_to(mut s: grayscale.State, backend: tailscale.Backend) {
+    let status = same(s).status.clone()
+    status.backend = backend
+    let exposed = s.world.watch.exposed.clone()
+    synced(mut s, move status)
+    s.world.watch.exposed = move exposed
+}
+
+fn anyone(s: grayscale.State) -> str {
+    let steps = s.serve.steps(s.serve.groups(s.world), s.world)
+    "${if steps[0].sure { std.text.show(steps[0].count) } else { "?" }} ${steps[0].fact}"
+}
+
+test "sharing a program doesn't hide that it also listens on an address of the internet" {
+    for ip in ["203.0.113.7", "2001:db8::7"] {
+        for ports in [0u64, 1, 2] {
+            let entries = [shared([443u64, 8443][i], "/", false) for i in 0..ports]
+            let s = looked_at(entries, ["127.0.0.1", ip.clone()])
+            assert headed(s) == "Node may be public"
+            assert led(s) == "Node listens on an address that the internet can reach, unless a firewall stops it."
+            assert anyone(s) == "? Maybe through Node"
+        }
+        let both = looked_at([shared(443, "/", true), shared(8443, "/", false)], ["127.0.0.1", ip.clone()])
+        assert headed(both) == "Node is public"
+        assert led(both) == "Anyone who has the address can open it without signing in."
+    }
+    assert headed(looked_at([shared(443, "/", false)], ["127.0.0.1", "192.168.1.54"])) == "Nothing here is public"
+}
+
+test "while Tailscale is connecting, the page already says what will be public" {
+    let s = showing([shared(443, "/", true)], report_of([]))
+    turned_to(mut s, .Starting)
+    assert s.world.journey() is .Starting
+    assert headed(s) == "localhost:3000 is about to be public"
+    assert led(s) == "Anyone who has the address can open it without signing in, as soon as Tailscale is connected."
+    assert anyone(s) == "1 localhost:3000, once connected"
+    s.serve.shares = .Ready([shared(443, "/", false)])
+    assert headed(s) == "Nothing here is public"
+    assert led(s) == "Your devices can’t open anything here until Tailscale is connected."
+    let blind = grayscale.State { screen: .Serve }
+    synced(mut blind, network(.Starting))
+    blind.world.watch.exposed = .Some(report_of([]))
+    assert headed(blind) == "Grayscale can’t see everything"
+    assert anyone(blind) == "? Couldn’t check everything"
+}
+
+test "what is public stays public until Tailscale itself says that it is off" {
+    let s = showing([shared(443, "/", true)], report_of([]))
+    told(mut s, .Ask(.Connect(false)))
+    assert s.world.journey() is .Stopped
+    assert headed(s) == "localhost:3000 is public"
+    turned_to(mut s, .Stopped)
+    assert headed(s) == "Nothing here is public"
+}
+
+test "without contact the panel speaks of the past, like the title" {
+    let s = showing([shared(443, "/", false)], report_of([]))
+    lost(mut s, .Offline)
+    assert headed(s) == "Nothing here was public"
+    assert anyone(s) == "0 Nothing when Tailscale last answered"
+    assert led(s) == "1 address was open to your tailnet."
+    s.serve.shares = .Ready([])
+    assert led(s) == "Nothing was shared with your tailnet either."
+}
+
+test "a shared program that the local network can open too is counted there" {
+    let s = looked_at([shared(443, "/", false)], ["0.0.0.0"])
+    let steps = s.serve.steps(s.serve.groups(s.world), s.world)
+    assert ["${step.count} ${step.fact}" for step in steps] == ["0 Nothing", "1 1 share", "1 Node", "0 Nothing"]
+}
+
+test "ports that couldn't be seen are said when the computer has an address on the internet" {
+    let s = showing([], exposure.Report { things: [], unseen: [.OtherDevices, .FirewallRules, .OpenPorts] })
+    assert headed(s) == "Grayscale can’t see everything"
+    assert led(s) == "It couldn’t read every open port, so something could be public."
+    assert anyone(s) == "? Couldn’t check everything"
+}
+
+test "the title and the panel only promise that nothing is public when everything was seen" {
+    let far = exposure.Thing { faces_out: true, ..listening(9090, "prometheus", .Networks) }
+    let behind = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: shared(443, "/", false).url(), listens: 443 }, behind: .Some(.Named("node")) }, reach: .Tailnet, faces_out: true, about: exposure.About { program: "node", life: .Running } }
+    let blind: Vec<exposure.Unseen> = [.OtherDevices, .FirewallRules, .PassingUdp(3), .TailscaleSettings, .ServeEntries, .OtherProgramsTunnels, .OpenPorts]
+    for state in 0..5u64 {
+        for shares in 0..5u64 {
+            for seen in 0..5u64 {
+                for part in 0..blind.len() {
+                    let things: Vec<exposure.Thing> = match seen { 0 => [], 1 => [listening(22, "sshd", .Networks), listening(3000, "node", .ThisComputer)], 2 => [tunnelling()], 3 => [far.clone()], _ => [behind.clone()] }
+                    let s = showing([], exposure.Report { things, unseen: [blind[part].clone()] })
+                    s.serve.shares = match shares { 0 => .Ready([]), 1 => .Ready([shared(443, "/", false)]), 2 => .Ready([shared(443, "/", true)]), 3 => .Failed("no"), _ => .Unread }
+                    s.world.watch.entries = [shared(8443, "/", false)]
+                    match state { 0 => {}, 1 => lost(mut s, .Offline), 2 => turned_to(mut s, .Starting), 3 => turned_to(mut s, .Stopped), _ => told(mut s, .Ask(.Connect(false))) }
+                    let open = state != 3 && (shares >= 2 || part == 4)
+                    let safe = !open && seen < 2 && part < 5
+                    assert headed(s).starts_with("Nothing here") == safe
+                    assert anyone(s).starts_with("0 Nothing") == safe
+                }
+            }
+        }
+    }
 }

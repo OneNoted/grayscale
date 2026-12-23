@@ -409,7 +409,7 @@ priv fn on_tailnet(status: tailscale.Status, prefs: Option<tailscale.Prefs>, ent
     let host = without_dot(this.dns_name)
     exposure.Tailnet {
         addresses: this.ips.clone()
-        open: status.backend is .Running && !closed
+        open: status.backend is .Running | .Starting && !closed
         forwards_loopback: !status.has_interface
         own_ports: status.own_ports.clone()
         ssh: match prefs { .Some(known) => .Some(known.ssh), .None => .None }

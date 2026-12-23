@@ -19,6 +19,8 @@ pub struct Seen {
     pub hides_programs: bool = false
     pub passing_udp: u64 = 0
     pub sees_listeners: bool = false
+    pub addresses: Vec<str> = []
+    pub hides_addresses: bool = false
     pub daemon_since: Option<std.time.Timestamp> = .None
     pub owners: Vec<Owner> = []
 }
@@ -49,6 +51,7 @@ pub fn scan(proc: str, stop: std.sync.WaitFlag, known: Vec<Owner> = []) -> Optio
         if owner.program is .Named(name) { owners.insert(owner.inode.clone(), (name.clone(), owner.worker.clone())) }
     }
     let seen = Seen { passing_udp: found.passing_udp, hides_programs: command_of("$proc/1").is_empty(), sees_listeners: found.whole }
+    match own_addresses(proc) { .Some(own) => seen.addresses = own.clone(), .None => seen.hides_addresses = true }
     let running = processes(proc)?
     let forwards: Vec<Forward> = []
     let daemons: Vec<str> = []
