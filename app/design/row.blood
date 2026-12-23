@@ -18,6 +18,8 @@ pub struct Row {
     pub fact_type: Type = .Fact
     pub fact_ink: Ink = .Muted
     pub value: str = ""
+    pub value_type: Type = .Fact
+    pub value_ink: Ink = .Secondary
     pub acts: Acts = .Never
     pub chosen: bool = false
     pub phase: Phase = .Ready
@@ -53,7 +55,7 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
             v.row("side", ui.Box { w: .Hug, h: .Fill, gap: if shown { 4.0 } else { GAP }, align: .Center, pad: ui.Insets { right: if shown && !r.chosen { EDGE - REACH } else { EDGE } } }) { mut v =>
                 if shown { actions(mut v) } else {
                     if r.phase is .Busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
-                    if !r.value.is_empty() { t.word(mut v, "value", r.value, .Fact, if r.phase is .Off { .Muted } else { .Secondary }) }
+                    if !r.value.is_empty() { t.word(mut v, "value", r.value, r.value_type, if r.phase is .Off { .Muted } else { r.value_ink }) }
                 }
                 if r.chosen { t.icon(mut v, "check", .Check, ICON, t.c.accent) }
             }
@@ -61,6 +63,11 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
         if r.progress is .Some(progress) { t.thread(mut v, r.lead(), r.width_in(t) - r.lead(), progress) }
     }
     if live { holds(mut v, side, t.rolls) }
+}
+
+pub fn Theme.over<Msg>(t: Theme, mut v: ui.View<Msg>, key: str) -> bool {
+    let id = v.scope_id().child(key)
+    v.hover_within(id) || t.held == id.child("main").child("side")
 }
 
 priv fn Row.width_in(r: Row, t: Theme) -> f32 { if r.width > 0.0 { r.width } else { t.column } }
@@ -73,7 +80,7 @@ pub fn Row.spoken(r: Row) -> str {
 }
 
 priv fn Theme.row_words<Msg>(t: Theme, mut v: ui.View<Msg>, r: Row) {
-    let value = if r.value.is_empty() { 0.0 } else { v.measure_text(r.value, Type.Fact.font()) + GAP }
+    let value = if r.value.is_empty() { 0.0 } else { v.measure_text(r.value, r.value_type.font()) + GAP }
     let fact = if r.fact.is_empty() { 0.0 } else { std.f32.min(v.measure_text(r.fact, r.fact_type.font()), 120.0) + 10.0 }
     let room = std.f32.max(r.width_in(t) - r.lead() - std.f32.max(value, if r.acts is .Never { 0.0 } else { LEAST }) - fact, 80.0)
     let ink: Ink = if r.chosen { .Accent } else if r.phase is .Off { .Secondary } else { r.tint }

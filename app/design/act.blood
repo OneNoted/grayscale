@@ -7,9 +7,13 @@ pub fn Theme.bare(_t: Theme, id: ui.Id) -> ui.Style {
     ui.Style { bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), pad: ui.Insets.xy(REACH, 0.0), radius: 6.0, corners: .Squircle, focus_for: id }
 }
 
-pub fn Theme.act<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, move msg: Msg) {
+pub fn Theme.act<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, move msg: Msg) { t.act_in(mut v, key, words, kind, .Accent, move msg) }
+
+pub fn Theme.quiet_act<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, move msg: Msg) { t.act_in(mut v, key, words, kind, .Secondary, move msg) }
+
+priv fn Theme.act_in<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, resting: Ink, move msg: Msg) {
     let style = v.style(t.bare(v.scope_id().child(key)))
-    let ink = v.style(ui.Style { hover_color: .Some(ui.Color.mix_srgb(t.c.accent, t.c.text, 0.45)), inherit_hover: true, ..t.type_style(kind, .Accent) })
+    let ink = v.style(ui.Style { hover_color: .Some(if resting is .Accent { ui.Color.mix_srgb(t.c.accent, t.c.text, 0.45) } else { t.c.text }), inherit_hover: true, ..t.type_style(kind, resting) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style }) { mut v =>
         v.on_click(move msg)
         v.text_box("words", words, .Hug, .Fixed(kind.line()), ink)

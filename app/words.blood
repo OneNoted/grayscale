@@ -32,7 +32,7 @@ pub fn bytes(count: f64) -> str {
 
 pub fn speed_words(per_second: f32) -> str { "${bytes(per_second.to_f64())}/s" }
 
-priv fn span(seconds: i64) -> str {
+pub fn span(seconds: i64) -> str {
     let s = std.num.max(seconds, 0).to_u64()
     if s < 60 { "less than a minute" }
     else if s < 3600 { amount(s / 60, "minute", "minutes") }
