@@ -1,0 +1,45 @@
+namespace grayscale
+
+@derive(Copy, Eq)
+pub enum Type { Caption, Small, Label, Body, Strong, Lead, Title, Heading, Code }
+
+pub fn Type.font(kind: Type) -> ui.Font {
+    match kind {
+        .Caption => ui.Font.sized(12.0, LABEL)
+        .Small => ui.Font.sized(14.0, TEXT)
+        .Label => ui.Font.sized(14.0, LABEL)
+        .Body => ui.Font.sized(16.0, TEXT)
+        .Strong => ui.Font.sized(16.0, LABEL)
+        .Lead => ui.Font.sized(20.0, TEXT)
+        .Title => ui.Font.sized(24.0, HEADING)
+        .Heading => ui.Font.sized(32.0, HEADING)
+        .Code => ui.Font.sized(13.0, ui.FACE_MONO)
+    }
+}
+
+pub fn Type.line(kind: Type) -> f32 {
+    match kind {
+        .Caption => 16.0
+        .Small | .Label | .Code => 20.0
+        .Body | .Strong => 24.0
+        .Lead => 28.0
+        .Title => 32.0
+        .Heading => 40.0
+    }
+}
+
+pub fn Theme.type_style(t: Theme, kind: Type, ink: Ink) -> ui.Style {
+    ui.Style { font: kind.font(), color: .Some(t.ink(ink)) }
+}
+
+pub fn Theme.line<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, ink: Ink) {
+    v.text_box(key, words, .Fill, .Fixed(kind.line()), v.style(t.type_style(kind, ink)))
+}
+
+pub fn Theme.word<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, ink: Ink) {
+    v.text_box(key, words, .Hug, .Fixed(kind.line()), v.style(t.type_style(kind, ink)))
+}
+
+pub fn Theme.prose<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, ink: Ink) {
+    v.text_box(key, words, .Fill, .Hug, v.style(t.type_style(kind, ink)))
+}

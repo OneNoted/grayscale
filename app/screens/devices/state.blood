@@ -1,0 +1,54 @@
+namespace grayscale.devices
+
+pub const ROW: f32 = 56.0
+
+@derive(Copy, Eq, Show)
+pub enum Filter { All, Online, Mine, Tagged, Exits }
+
+pub const FILTERS: [Filter; 5] = [.All, .Online, .Mine, .Tagged, .Exits]
+
+pub fn Filter.title(f: Filter) -> str {
+    match f {
+        .All => "All"
+        .Online => "Online"
+        .Mine => "Mine"
+        .Tagged => "Tagged"
+        .Exits => "Exit nodes"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Order { Name, Recent, Traffic, Owner }
+
+pub const ORDERS: [Order; 4] = [.Name, .Recent, .Traffic, .Owner]
+
+pub fn Order.title(o: Order) -> str {
+    match o {
+        .Name => "Name"
+        .Recent => "Last seen"
+        .Traffic => "Traffic"
+        .Owner => "Owner"
+    }
+}
+
+pub struct State {
+    pub query: str = ""
+    pub filter: Filter = .All
+    pub order: Order = .Name
+    pub ordering: bool = false
+    pub chosen: Option<str> = .None
+    pub rows: Vec<u64> = []
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+}
+
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Search { query: str }
+    Show { filter: Filter }
+    Sort { order: Order }
+    ToggleOrders
+    Choose { device: str }
+    Close
+    Step { by: i64 }
+    Scroll { dy: f32 }
+}

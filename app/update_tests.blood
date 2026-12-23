@@ -1,11 +1,96 @@
 namespace grayscale.tests
 
 test "losing the daemon keeps the last known devices on screen" {
-    let state = grayscale.State {}
-    let cmds = ui.Cmds.new<grayscale.Msg>()
-    grayscale.update(mut state, .Arrived(.Synced(tailscale.Status { tailnet: "example.com" })), mut cmds)
-    grayscale.update(mut state, .Arrived(.Lost(.Offline)), mut cmds)
-    let .Some(status) = state.status else { assert false; return }
-    assert status.tailnet == "example.com"
-    assert state.lost is .Some(_)
+    let s = connected()
+    lost(mut s, .Offline)
+    assert s.world.journey() is .Lost
+    assert s.world.devices().len() == 5
+    assert names(s).len() == 5
+    synced(mut s, network(.Running))
+    assert s.world.journey() is .Connected
+}
+
+test "each daemon state leads to its own step" {
+    let s = grayscale.State {}
+    assert s.world.journey() is .Looking
+    lost(mut s, .Offline)
+    assert s.world.journey() is .Absent
+    lost(mut s, .Forbidden("status access denied"))
+    assert s.world.journey() is .Barred
+    synced(mut s, tailscale.Status { backend: .NeedsLogin })
+    assert s.world.journey() is .SignedOut
+    synced(mut s, tailscale.Status { backend: .NeedsLogin, auth_url: "https://login.example.com/a/1" })
+    assert s.world.journey() is .Browser(_)
+    synced(mut s, network(.NeedsApproval))
+    assert s.world.journey() is .Approval
+    synced(mut s, network(.Stopped))
+    assert s.world.journey() is .Stopped
+    synced(mut s, network(.Starting))
+    assert s.world.journey() is .Starting
+    synced(mut s, network(.Running))
+    assert s.world.journey() is .Connected
+}
+
+test "the switch turns at once and stays while stale news arrives" {
+    let s = connected()
+    told(mut s, .Ask(.Connect(false)))
+    assert s.jobs.contains(.Connect(false))
+    assert !s.world.is_on()
+    synced(mut s, network(.Running))
+    assert !s.world.is_on()
+    synced(mut s, network(.Stopped))
+    assert s.world.turn is .Settled
+    assert s.world.journey() is .Stopped
+}
+
+test "a refused switch goes back and explains why" {
+    let s = connected()
+    told(mut s, .Ask(.Connect(false)))
+    told(mut s, .Arrived(.Finished { job: .Connect(false), answer: .Forbidden }))
+    assert s.world.is_on()
+    assert s.overlay is .Operator
+    told(mut s, .Ask(.Dismiss))
+    told(mut s, .Ask(.Connect(false)))
+    told(mut s, .Arrived(.Finished { job: .Connect(false), answer: .Failed("Tailscale isn’t answering.") }))
+    assert s.world.is_on()
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "Tailscale isn’t answering."
+}
+
+test "pressing the switch twice asks the daemon once" {
+    let s = connected()
+    told(mut s, .Ask(.Connect(false)))
+    told(mut s, .Ask(.Connect(false)))
+    assert s.jobs.len() == 1
+}
+
+test "changing exit node can be undone" {
+    let s = connected()
+    told(mut s, .Ask(.UseExit("n4")))
+    told(mut s, .Arrived(.Finished { job: .UseExit { device: "n4", before: "" }, answer: .Done }))
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "Internet traffic now goes through amsterdam-exit."
+    let .Some(undo) = toast.undo else { assert false; return }
+    assert undo == grayscale.Ask.UseExit("")
+}
+
+test "signing in opens the browser once the address arrives" {
+    let s = grayscale.State {}
+    synced(mut s, tailscale.Status { backend: .NeedsLogin })
+    told(mut s, .Ask(.SignIn))
+    s.jobs = []
+    let waiting = tailscale.Status { backend: .NeedsLogin, auth_url: "https://login.example.com/a/1" }
+    synced(mut s, waiting.clone())
+    synced(mut s, move waiting)
+    assert s.jobs == [grayscale.Job.OpenPage("https://login.example.com/a/1")]
+}
+
+test "traffic is measured between two answers" {
+    let traffic = grayscale.Traffic {}
+    traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 1000, sent: 0, ..device("n2", "nas", true) }] }, 1_000_000_000)
+    traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 5000, sent: 200, ..device("n2", "nas", true) }] }, 3_000_000_000)
+    assert traffic.latest() == grayscale.Sample { down: 2000.0, up: 100.0 }
+    assert traffic.of("n2").len() == 1
+    traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 10, sent: 0, ..device("n2", "nas", true) }] }, 5_000_000_000)
+    assert traffic.latest() == grayscale.Sample {}
 }

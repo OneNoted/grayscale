@@ -1,0 +1,69 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub enum Job {
+    Connect { on: bool }
+    SignIn
+    StartService
+    Ping { device: str, address: str }
+    UseExit { device: str, before: str }
+    OpenPage { url: str }
+    ReadDesktop
+    Remember { choice: Choice }
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Done
+    Pong { words: str }
+    Desktop { scheme: Scheme, calm: bool }
+    Forbidden
+    Failed { why: str }
+}
+
+pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+    match job {
+        .Connect(on) => change("{\"WantRunning\":${on},\"WantRunningSet\":true}")
+        .UseExit { device, .. } => change("{\"ExitNodeID\":${std.json.encode(device)},\"ExitNodeIDSet\":true}")
+        .SignIn => tell(tailscale.Request { method: .Post, path: "login-interactive" })
+        .Ping { address, .. } => ping(address)
+        .StartService => start_service()
+        .OpenPage(url) => open_page(url)
+        .ReadDesktop => read_desktop()
+        .Remember(choice) => remember_choice(settings, choice)
+    }
+}
+
+priv fn change(prefs: str) -> Answer needs { tailscale.Daemon } {
+    tell(tailscale.Request { method: .Patch, path: "prefs", body: std.bytes.of_str(prefs) })
+}
+
+priv fn tell(request: tailscale.Request) -> Answer needs { tailscale.Daemon } {
+    try { let _ = tailscale.Daemon.call(request)?; Answer.Done } catch { error => refusal(error) }
+}
+
+priv fn refusal(error: tailscale.ApiError) -> Answer {
+    match error {
+        .Forbidden(_) => .Forbidden
+        .Offline => .Failed("Tailscale isn’t answering. Check that its service is running.")
+        .Refused { message, .. } => .Failed("Tailscale refused: ${message}.")
+        .Garbled(what) => .Failed("Grayscale couldn’t read ${what} from Tailscale.")
+    }
+}
+
+priv fn ping(address: str) -> Answer needs { tailscale.Daemon } {
+    let reply = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "ping?ip=${address}&type=disco" }) catch {
+        error => { return refusal(error) }
+    }
+    pong_from(reply.body) catch { std.json.Bad { .. } => .Failed("Grayscale couldn’t read the ping reply from Tailscale.") }
+}
+
+pub fn pong_from(body: [u8]) -> Answer fails { std.json.Bad } {
+    let c = std.json.Cursor.new(body)
+    let trouble = c.str_or("Err", "")?
+    if !trouble.is_empty() { return .Failed("No reply. ${trouble}.") }
+    let millis = c.f64_or("LatencySeconds", 0.0)? * 1000.0
+    let code = c.str_or("DERPRegionCode", "")?
+    let path = if code.is_empty() { "direct" } else { "relayed through ${place(code)}" }
+    .Pong("${std.text.fmt_f64_fixed(millis, if millis < 10.0 { 1 } else { 0 })} ms, ${path}")
+}

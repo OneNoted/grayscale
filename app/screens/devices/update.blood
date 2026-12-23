@@ -1,0 +1,123 @@
+namespace grayscale.devices
+
+pub const HEAD: f32 = 124.0
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return .Some(move ask)
+        .Search(query) => { s.query = move query; s.arrange(w); s.to_top() }
+        .Show(filter) => { s.filter = filter; s.arrange(w); s.to_top() }
+        .Sort(order) => { s.order = order; s.ordering = false; s.arrange(w); s.to_top() }
+        .ToggleOrders => s.ordering = !s.ordering
+        .Choose(device) => s.choose(device, w)
+        .Close => s.chosen = .None
+        .Step(by) => s.step(by, w)
+        .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
+    }
+    .None
+}
+
+pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - HEAD, ROW) }
+
+pub fn State.arrange(mut s: State, w: grayscale.World) {
+    let devices = w.devices()
+    let words = std.text.lower(s.query).split(" ")
+    let rows: Vec<u64> = []
+    for i in 0..devices.len() {
+        if s.filter.keeps(w, devices[i]) && matches(w, devices[i], words) { rows.push(i) }
+    }
+    sort(mut rows, s.order, w)
+    let offset = s.list.offset()
+    if rows.len() != s.list.len() {
+        s.list = ui.VList.from(rows.len(), 0, Vec.filled(rows.len(), ui.engine.units(ROW)), Vec.filled(rows.len(), false), 0.0, ROW)
+    }
+    s.list.view = ui.engine.units(list_height(w))
+    let _ = s.list.scroll_to(offset)
+    s.rows = move rows
+    if s.chosen is .Some(id) && w.device(id) is .None { s.chosen = .None }
+}
+
+priv fn State.to_top(mut s: State) { let _ = s.list.scroll_to(0) }
+
+pub fn State.choose(mut s: State, device: str, w: grayscale.World) {
+    if w.device(device) is .None { return }
+    s.chosen = .Some(device.clone())
+    s.show_chosen(w)
+}
+
+pub fn State.reveal(mut s: State, device: str, w: grayscale.World) {
+    s.query = ""
+    s.filter = .All
+    s.arrange(w)
+    s.choose(device, w)
+}
+
+priv fn State.row_of_chosen(s: State, w: grayscale.World) -> Option<u64> {
+    let .Some(id) = s.chosen else { return .None }
+    let devices = w.devices()
+    for row in 0..s.rows.len() { if devices[s.rows[row]].id == id { return .Some(row) } }
+    .None
+}
+
+priv fn State.step(mut s: State, by: i64, w: grayscale.World) {
+    if s.rows.is_empty() { return }
+    let last = s.rows.len().to_i64() - 1
+    let to = match s.row_of_chosen(w) {
+        .Some(row) => std.num.clamp(row.to_i64() + by, 0, last)
+        .None => if by > 0 { 0 } else { last }
+    }
+    s.chosen = .Some(w.devices()[s.rows[to.to_u64()]].id.clone())
+    s.show_chosen(w)
+}
+
+priv fn State.show_chosen(mut s: State, w: grayscale.World) {
+    let .Some(row) = s.row_of_chosen(w) else { return }
+    let height = ui.engine.units(ROW)
+    let top = row.to_i64() * height
+    let offset = s.list.offset()
+    if top < offset { let _ = s.list.scroll_to(top) }
+    else if top + height > offset + s.list.view { let _ = s.list.scroll_to(top + height - s.list.view) }
+}
+
+pub fn Filter.keeps(f: Filter, w: grayscale.World, peer: tailscale.Peer) -> bool {
+    match f {
+        .All => true
+        .Online => peer.online
+        .Mine => w.is_mine(peer)
+        .Tagged => !peer.tags.is_empty()
+        .Exits => peer.offers_exit
+    }
+}
+
+pub fn State.count(_s: State, filter: Filter, w: grayscale.World) -> u64 {
+    let count: u64 = 0
+    for peer in w.devices() { if filter.keeps(w, peer) { count += 1 } }
+    count
+}
+
+priv fn matches(w: grayscale.World, peer: tailscale.Peer, words: Vec<str>) -> bool {
+    for word in words {
+        if word.is_empty() { continue }
+        let hit = std.text.lower(peer.name).contains(word)
+            || std.text.lower(peer.os).contains(word)
+            || std.text.lower(w.owner_name(peer)).contains(word)
+            || peer.ips.any { ip => ip.contains(word) }
+            || peer.tags.any { tag => tag.contains(word) }
+        if !hit { return false }
+    }
+    true
+}
+
+priv fn sort(mut rows: Vec<u64>, order: Order, w: grayscale.World) {
+    let devices = w.devices()
+    let names = [std.text.lower(peer.name) for peer in devices]
+    rows.sort_by { (a: u64, b: u64) -> Ordering =>
+        let first = match order {
+            .Name => Ordering.Equal
+            .Recent => if devices[a].online != devices[b].online { if devices[a].online { Ordering.Less } else { Ordering.Greater } } else { devices[b].last_seen.cmp(devices[a].last_seen) }
+            .Traffic => (devices[b].received + devices[b].sent).cmp(devices[a].received + devices[a].sent)
+            .Owner => w.owner_name(devices[a]).cmp(w.owner_name(devices[b]))
+        }
+        if first is .Equal { names[a].cmp(names[b]) } else { first }
+    }
+}

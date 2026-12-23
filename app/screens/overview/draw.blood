@@ -1,0 +1,162 @@
+namespace grayscale.overview
+
+priv const ASIDE: f32 = 320.0
+priv const GAP: f32 = 32.0
+
+pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let pad = w.page_pad()
+    let room = std.f32.min(w.page_width() - pad * 2.0, 1200.0)
+    let wide = room >= 760.0
+    v.scroll("scroll", ui.Box.fill()) { mut v =>
+        v.col("page", ui.Box { align: .Center, pad: ui.Insets.all(pad) }) { mut v =>
+            v.col("content", ui.Box { w: .Fixed(room), gap: GAP }) { mut v =>
+                draw_title(w, t, mut v)
+                if !w.known.health.is_empty() { draw_health(w, t, mut v) }
+                if wide {
+                    let main = room - ASIDE - GAP
+                    v.row("columns", ui.Box { gap: GAP }) { mut v =>
+                        v.col("main", ui.Box { w: .Fixed(main), gap: GAP }) { mut v =>
+                            draw_traffic(s, w, t, main, mut v)
+                            draw_recent(s, w, t, main, mut v)
+                        }
+                        v.col("aside", ui.Box { w: .Fixed(ASIDE), gap: GAP }) { mut v =>
+                            draw_this(w, t, mut v)
+                            draw_exit(w, t, mut v)
+                        }
+                    }
+                } else {
+                    draw_traffic(s, w, t, room, mut v)
+                    draw_this(w, t, mut v)
+                    draw_exit(w, t, mut v)
+                    draw_recent(s, w, t, room, mut v)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_title(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let tailnet = if w.known.tailnet.is_empty() { "your network" } else { w.known.tailnet.clone() }
+    v.col("title", ui.Box { gap: 4.0 }) { mut v =>
+        t.line(mut v, "where", if w.link is .Lost { "Last seen on ${tailnet}" } else { "Connected to ${tailnet}" }, .Heading, .Text)
+        let who = if w.me() is .Some(me) { "Signed in as ${me.name}, ${me.login}. " } else { "" }
+        t.line(mut v, "who", "${who}${grayscale.amount(w.online_count(), "device", "devices")} online.", .Body, .Secondary)
+    }
+}
+
+priv fn draw_health(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("health", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..w.known.health.len() {
+            v.col_ix(i, ui.Box {}) { mut v => t.notice(mut v, "notice", .Warning, .Warning, w.known.health[i]) { _v => () } }
+        }
+    }
+}
+
+priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let total = w.traffic.total.view_of()
+    let shown = if s.scrub is .Some(at) { grayscale.sample_at(total, at) } else { w.traffic.latest() }
+    let size = ui.Size { w: width - 32.0, h: 160.0 }
+    t.section(mut v, "traffic", "Traffic") { mut v =>
+        v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
+            v.row("now", ui.Box { gap: 32.0 }) { mut v =>
+                draw_speed(t, "down", "Download", .ArrowDown, .Accent, shown.down, mut v)
+                draw_speed(t, "up", "Upload", .ArrowUp, .Success, shown.up, mut v)
+            }
+            v.col("graph", ui.Box {}) { mut v => t.area_graph(mut v, "area", size, w.traffic, s.scrub) }
+            v.on_input { move e =>
+                match e.kind {
+                    .Move => .Send(.Scrub(ui.clamp01(e.x / (size.w - grayscale.AXIS))))
+                    .Leave => .Send(.Leave)
+                    _ => .Pass
+                }
+            }
+            v.row("times", ui.Box { w: .Fixed(size.w - grayscale.AXIS) }) { mut v =>
+                t.line(mut v, "then", "2 minutes ago", .Caption, .Muted)
+                t.word(mut v, "now", "Now", .Caption, .Muted)
+            }
+        }
+    }
+}
+
+priv fn draw_speed(t: grayscale.Theme, key: str, label: str, icon: grayscale.Icon, ink: grayscale.Ink, speed: f32, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { w: .Fixed(136.0) }) { mut v =>
+        v.row("label", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+            t.icon(mut v, "icon", icon, 16.0, t.ink(ink))
+            t.line(mut v, "text", label, .Small, .Secondary)
+        }
+        t.line(mut v, "speed", grayscale.speed_words(speed), .Title, .Text)
+    }
+}
+
+priv fn draw_this(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let .Some(this) = w.known.this else { return }
+    t.section(mut v, "this", "This device") { mut v =>
+        v.row("who", ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            t.icon(mut v, "icon", grayscale.system_icon(this), 24.0, t.c.secondary)
+            v.col("names", ui.Box {}) { mut v =>
+                t.line(mut v, "name", this.name, .Strong, .Text)
+                t.line(mut v, "system", "${grayscale.system_name(this.os)}, Tailscale ${w.known.version}", .Caption, .Muted)
+            }
+        }
+        t.copyable(mut v, "dns", grayscale.without_dot(this.dns_name), w.copied) { what => .Ask(.Copy(what.clone())) }
+        for i in 0..this.ips.len() {
+            t.copyable(mut v, "ip-${i}", this.ips[i], w.copied) { what => .Ask(.Copy(what.clone())) }
+        }
+    }
+}
+
+priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let node = w.exit_node()
+    let offers = w.devices().to_vec().any { peer => peer.offers_exit }
+    t.section(mut v, "exit", "Exit node") { mut v =>
+        v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
+            v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                t.icon(mut v, "icon", .Exit, 24.0, if node is .Some(_) { t.c.accent } else { t.c.muted })
+                t.line(mut v, "name", match node { .Some(peer) => peer.name.clone(), .None => "None in use" }, .Strong, .Text)
+            }
+            let words = if node is .Some(_) { "All your internet traffic goes through this device." }
+                else if offers { "Your internet traffic leaves from this device." }
+                else { "No device in your network offers to be an exit node yet." }
+            t.prose(mut v, "words", words, .Small, .Secondary)
+            if node is .Some(_) || offers {
+                v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+                    if node is .Some(_) { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(""))) }
+                    if offers { t.button(mut v, "choose", if node is .Some(_) { "Change" } else { "Choose exit node" }, grayscale.Button {}, .Ask(.BrowseExits)) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_recent(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let devices = w.devices()
+    t.section(mut v, "recent", "Recent devices") { mut v =>
+        if s.recent.is_empty() {
+            v.col("alone", ui.Box { h: .Fixed(176.0) }) { mut v =>
+                t.empty(mut v, "empty", .Devices, "Only this device so far", "Install Tailscale on another device and sign in with the same account. It shows up here by itself.") { mut v =>
+                    t.button(mut v, "add", "Add a device", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage("https://tailscale.com/download")))
+                }
+            }
+        }
+        for i in s.recent {
+            if i >= devices.len() { continue }
+            let peer = devices[i]
+            t.row(mut v, peer.id, 48.0, false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
+                t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, t.c.secondary)
+                v.col("words", ui.Box { w: .Fill }) { mut v =>
+                    t.line(mut v, "name", peer.name, .Label, .Text)
+                    t.line(mut v, "path", if peer.active { grayscale.path_words(peer.route) } else { grayscale.seen(w.now, peer) }, .Caption, .Muted)
+                }
+                let samples = w.traffic.of(peer.id)
+                if width > 420.0 && grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: 96.0, h: 24.0 }, samples) }
+                t.dot(mut v, "dot", peer.online)
+            }
+        }
+        if w.devices().len() > RECENT + 1 {
+            t.row(mut v, "all", 40.0, false, .Ask(.Go(.Devices))) { mut v =>
+                t.line(mut v, "label", "See all ${w.devices().len()} devices", .Label, .Accent)
+                t.icon(mut v, "icon", .ChevronRight, 16.0, t.c.accent)
+            }
+        }
+    }
+}

@@ -1,0 +1,42 @@
+namespace grayscale.overview
+
+pub struct State {
+    pub scrub: Option<f32> = .None
+    pub recent: Vec<u64> = []
+}
+
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Scrub { at: f32 }
+    Leave
+}
+
+pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return .Some(move ask)
+        .Scrub(at) => s.scrub = .Some(at)
+        .Leave => s.scrub = .None
+    }
+    .None
+}
+
+pub const RECENT: u64 = 5
+
+pub fn State.refresh(mut s: State, w: grayscale.World) {
+    let devices = w.devices()
+    let left = [i for i in 0..devices.len() if !w.is_this(devices[i])]
+    s.recent = []
+    while s.recent.len() < RECENT && !left.is_empty() {
+        let best: u64 = 0
+        for i in 1..left.len() { if comes_first(devices[left[i]], devices[left[best]]) { best = i } }
+        s.recent.push(left[best])
+        let _ = left.try_remove(best)
+    }
+}
+
+priv fn comes_first(a: tailscale.Peer, b: tailscale.Peer) -> bool {
+    if a.online != b.online { return a.online }
+    if a.active != b.active { return a.active }
+    if a.online { return a.received + a.sent > b.received + b.sent }
+    a.last_seen.cmp(b.last_seen) is .Greater
+}

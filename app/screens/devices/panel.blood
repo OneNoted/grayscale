@@ -1,0 +1,99 @@
+namespace grayscale.devices
+
+pub fn draw_panel(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, back: bool, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { bg: .Some(t.c.panel) })
+    let pad: f32 = if back { w.page_pad() } else { 24.0 }
+    v.key(.Escape, ui.Mods {}, .Close)
+    v.col("panel", ui.Box { w: .Fixed(width), h: .Fill, style }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(72.0), gap: 12.0, align: .Center, pad: ui.Insets { left: if back { 12.0 } else { pad }, right: 16.0, top: 8.0 } }) { mut v =>
+            if back { t.icon_button(mut v, "back", .ChevronLeft, "Back to devices", .Ready, .Close) }
+            t.icon(mut v, "icon", grayscale.system_icon(peer), 24.0, t.c.secondary)
+            v.col("words", ui.Box { w: .Fill }) { mut v =>
+                t.line(mut v, "name", peer.name, .Strong, .Text)
+                v.row("state", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    t.dot(mut v, "dot", peer.online)
+                    t.line(mut v, "seen", grayscale.seen(w.now, peer), .Small, .Secondary)
+                }
+            }
+            if !back { t.icon_button(mut v, "close", .Close, "Close", .Ready, .Close) }
+        }
+        v.scroll("facts", ui.Box.fill()) { mut v =>
+            v.col("inner", ui.Box { gap: 24.0, pad: ui.Insets { left: pad - 8.0, right: pad - 8.0, top: 8.0, bottom: 24.0 } }) { mut v =>
+                draw_actions(peer, w, t, mut v)
+                draw_addresses(peer, w, t, mut v)
+                if !w.is_this(peer) { draw_connection(peer, w, t, std.f32.min(width - pad * 2.0, 560.0), mut v) }
+                draw_facts(peer, w, t, mut v)
+            }
+        }
+    }
+}
+
+priv fn draw_actions(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let other = !w.is_this(peer)
+    v.col("actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.row("main", ui.Box { gap: 8.0 }) { mut v =>
+            if other && peer.online && !peer.ips.is_empty() {
+                let job = grayscale.Job.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }
+                t.button(mut v, "ping", "Ping", grayscale.Button { icon: .Some(.Ping), phase: w.phase(job) }, .Ask(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }))
+            }
+            if peer.exit_node { t.button(mut v, "exit", "Stop using exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(""))) }
+            else if peer.offers_exit && peer.online && other { t.button(mut v, "exit", "Use as exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(peer.id.clone()))) }
+            t.button(mut v, "admin", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(admin_page(peer))))
+        }
+        if w.ping is .Some(pong) && pong.device == peer.id {
+            t.notice(mut v, "pong", if pong.reached { .Done } else { .Failed }, if pong.reached { .Success } else { .Danger }, if pong.reached { "Replied in ${pong.words}." } else { pong.words.clone() }) { _v => () }
+        }
+    }
+}
+
+pub fn admin_page(peer: tailscale.Peer) -> str {
+    if peer.ips.is_empty() { return grayscale.ADMIN }
+    "${grayscale.ADMIN}/${peer.ips[0]}"
+}
+
+priv fn draw_addresses(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("addresses", ui.Box { gap: 4.0 }) { mut v =>
+        draw_heading("Addresses", t, mut v)
+        v.col("list", ui.Box { w: .Fill }) { mut v =>
+            if !peer.dns_name.is_empty() { t.copyable(mut v, "dns", grayscale.without_dot(peer.dns_name), w.copied) { what => .Ask(.Copy(what.clone())) } }
+            for i in 0..peer.ips.len() { t.copyable(mut v, "ip-${i}", peer.ips[i], w.copied) { what => .Ask(.Copy(what.clone())) } }
+            if peer.runs_ssh { t.copyable(mut v, "ssh", "ssh ${peer.name}", w.copied) { what => .Ask(.Copy(what.clone())) } }
+        }
+    }
+}
+
+priv fn draw_heading(words: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("heading", ui.Box { pad: ui.Insets { left: 8.0, bottom: 4.0 } }) { mut v => t.line(mut v, "title", words, .Label, .Secondary) }
+}
+
+priv fn draw_connection(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    if !peer.online { return }
+    let samples = w.traffic.of(peer.id)
+    v.col("connection", ui.Box { gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        t.line(mut v, "title", "Connection", .Label, .Secondary)
+        v.row("path", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            t.icon(mut v, "icon", if peer.route is .Derp(_) | .PeerRelay(_) { .Relay } else { .Direct }, 20.0, if peer.active { t.c.accent } else { t.c.muted })
+            t.line(mut v, "words", grayscale.path_words(peer.route), .Strong, .Text)
+        }
+        t.prose(mut v, "detail", grayscale.path_detail(peer.route), .Small, .Secondary)
+        if grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: width, h: 56.0 }, samples) }
+        t.prose(mut v, "totals", "${grayscale.bytes(peer.received.to_f64())} received, ${grayscale.bytes(peer.sent.to_f64())} sent since Tailscale started.", .Small, .Secondary)
+    }
+}
+
+priv fn draw_facts(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("facts", ui.Box {}) { mut v =>
+        draw_heading("Details", t, mut v)
+        t.fact(mut v, "system", "System", grayscale.system_name(peer.os), .Text)
+        t.fact(mut v, "owner", "Owner", w.owner_name(peer), .Text)
+        if !peer.tags.is_empty() { t.fact(mut v, "tags", "Tags", std.text.join([tag.replace("tag:", "") for tag in peer.tags], ", "), .Text) }
+        if !peer.subnets.is_empty() { t.fact(mut v, "routes", "Routes", std.text.join(peer.subnets, ", "), .Text) }
+        match grayscale.expiry(w.now, peer) {
+            .Never => t.fact(mut v, "key", "Key expires", "Never", .Text)
+            .Later(words) => t.fact(mut v, "key", "Key expires", words, .Text)
+            .Soon(words) => t.fact(mut v, "key", "Key expires", words, .Warning)
+            .Past(words) => t.fact(mut v, "key", "Key", "${words}. Sign in on that device to renew it.", .Danger)
+        }
+        if grayscale.created(w.now, peer) is .Some(words) { t.fact(mut v, "added", "Added", words, .Text) }
+    }
+}

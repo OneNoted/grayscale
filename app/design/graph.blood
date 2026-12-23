@@ -1,0 +1,79 @@
+namespace grayscale
+
+pub fn peak(samples: [Sample]) -> f32 {
+    let top: f32 = 0.0
+    for sample in samples { top = std.f32.max(top, std.f32.max(sample.down, sample.up)) }
+    top
+}
+
+pub fn round_up(value: f32) -> f32 {
+    let step: f32 = 1000.0
+    while step * 10.0 < value { step = step * 10.0 }
+    for k in [1.0f32, 2.0, 5.0, 10.0] { if step * k >= value { return step * k } }
+    value
+}
+
+priv fn height_at(value: f32, top: f32, h: f32) -> f32 { h - 1.0 - (h - 3.0) * ui.clamp01(value / top) }
+
+pub fn Theme.sparkline<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, samples: [Sample]) {
+    v.canvas_static(key, size) { mut c =>
+        t.plot(mut c, ui.Rect.new(0.0, 0.0, size.w, size.h), samples, round_up(peak(samples)), 0.0)
+    }
+    v.decorative()
+}
+
+priv fn Theme.plot(t: Theme, mut c: ui.canvas.Ctx, area: ui.Rect, samples: [Sample], top: f32, shift: f32) {
+    if samples.len() < 2 { return }
+    let step = area.w / (HISTORY - 2).to_f32()
+    let start = area.right() - step * ((samples.len() - 1).to_f32() - shift)
+    let down = ui.canvas.StrokeStyle { width: 2.0, ink: t.c.accent, caps: ui.CAP_ROUND }
+    let up = ui.canvas.StrokeStyle { width: 1.5, ink: t.c.success, caps: ui.CAP_ROUND }
+    let floor = area.h
+    for i in 1..samples.len() {
+        let x0 = start + step * (i - 1).to_f32()
+        let x1 = start + step * i.to_f32()
+        let a = ui.canvas.Pt.new(x0, height_at(samples[i - 1].down, top, area.h))
+        let b = ui.canvas.Pt.new(x1, height_at(samples[i].down, top, area.h))
+        let light = t.c.accent.with_alpha(0.22)
+        let none = t.c.accent.with_alpha(0.02)
+        c.tri(a, b, ui.canvas.Pt.new(x0, floor), light, light, none, 0)
+        c.tri(b, ui.canvas.Pt.new(x1, floor), ui.canvas.Pt.new(x0, floor), light, none, none, 0)
+        c.line(ui.canvas.Pt.new(x0, height_at(samples[i - 1].up, top, area.h)), ui.canvas.Pt.new(x1, height_at(samples[i].up, top, area.h)), up)
+        c.line(a, b, down)
+    }
+}
+
+pub const AXIS: f32 = 72.0
+
+pub fn Theme.area_graph<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, traffic: Traffic, scrub: Option<f32>) {
+    let top = v.spring("${key}-top", round_up(peak(traffic.total)), ui.motion.REFLOW)
+    let count = traffic.count.to_f32()
+    let shift = count - v.spring("${key}-shift", count, ui.motion.REFLOW)
+    let plot = ui.Rect.new(0.0, 0.0, size.w - AXIS, size.h)
+    v.row(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), gap: 8.0 }) { mut v =>
+        v.canvas("plot", ui.Size { w: plot.w, h: plot.h }) { mut c, _time =>
+            c.set_clip(plot)
+            for i in 0..3u64 {
+                let y = height_at(i.to_f32() * 0.5, 1.0, plot.h)
+                c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(plot.w, y), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.line })
+            }
+            t.plot(mut c, plot, traffic.total, top, shift)
+            if scrub is .Some(at) {
+                let x = plot.w * at
+                c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, plot.h), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.edge })
+            }
+        }
+        v.col("axis", ui.Box { w: .Fixed(AXIS - 8.0), h: .Fill, justify: .SpaceBetween }) { mut v =>
+            let peak = round_up(peak(traffic.total))
+            t.line(mut v, "top", speed_words(peak), .Caption, .Muted)
+            t.line(mut v, "middle", speed_words(peak * 0.5), .Caption, .Muted)
+            t.line(mut v, "floor", "0", .Caption, .Muted)
+        }
+    }
+}
+
+pub fn sample_at(samples: [Sample], at: f32) -> Sample {
+    let last = (HISTORY - 2).to_f32()
+    let back = (last * (1.0 - at) + 0.5).to_u64()
+    if back >= samples.len() { Sample {} } else { samples[samples.len() - 1 - back] }
+}

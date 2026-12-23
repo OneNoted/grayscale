@@ -1,0 +1,155 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub enum Link {
+    Looking
+    Live
+    Lost
+    Missing { error: tailscale.ApiError }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Turn { Settled, Turning { on: bool } }
+
+@derive(Eq, Show)
+pub enum Journey {
+    Looking
+    Absent
+    Barred
+    Broken { what: str }
+    SignedOut
+    Browser { url: str }
+    Approval
+    Stopped
+    Starting
+    Connected
+    Lost
+}
+
+@derive(Copy, Eq)
+pub struct Viewport { pub w: f32, pub h: f32 }
+
+pub struct World {
+    pub link: Link = .Looking
+    pub known: tailscale.Status = tailscale.Status {}
+    pub turn: Turn = .Settled
+    pub traffic: Traffic = Traffic {}
+    pub now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
+    pub known_at: std.time.Timestamp = std.time.Timestamp { ns: 0 }
+    pub copied: str = ""
+    pub running: Vec<Job> = []
+    pub ping: Option<Pong> = .None
+    pub window: Viewport = Viewport { w: 1100.0, h: 720.0 }
+}
+
+pub struct Pong { pub device: str, pub words: str, pub reached: bool }
+
+pub fn World.journey(w: World) -> Journey {
+    match w.link {
+        .Looking => .Looking
+        .Missing(error) => match error {
+            .Offline => .Absent
+            .Forbidden(_) => .Barred
+            .Refused { status, .. } => .Broken("Tailscale answered with error ${status}.")
+            .Garbled(what) => .Broken("Grayscale couldn’t read ${what} from Tailscale.")
+        }
+        .Lost => .Lost
+        .Live => match w.known.backend {
+            .NeedsLogin => if w.known.auth_url.is_empty() { .SignedOut } else { .Browser(w.known.auth_url.clone()) }
+            .NeedsApproval => .Approval
+            .Running => if w.turn is .Turning(on) && !on { .Stopped } else { .Connected }
+            .Starting => if w.turn is .Turning(on) && !on { .Stopped } else { .Starting }
+            .Stopped | .NoState => if w.turn is .Turning(on) && on { .Starting } else { .Stopped }
+        }
+    }
+}
+
+pub fn World.is_on(w: World) -> bool { w.journey() is .Connected | .Starting | .Lost }
+
+pub fn World.can_turn(w: World) -> bool { w.journey() is .Connected | .Starting | .Stopped }
+
+pub fn World.is_running(w: World, job: Job) -> bool { w.running.contains(job) }
+
+pub fn World.devices(w: World) -> [tailscale.Peer] { w.known.peers.view_of() }
+
+pub fn World.device(w: World, id: str) -> Option<view tailscale.Peer> {
+    let devices = w.devices()
+    for i in 0..devices.len() { if devices[i].id == id { return .Some(devices[i]) } }
+    .None
+}
+
+pub fn World.is_this(w: World, peer: tailscale.Peer) -> bool {
+    let .Some(this) = w.known.this else { return false }
+    this.id == peer.id
+}
+
+pub fn World.exit_node(w: World) -> Option<view tailscale.Peer> {
+    let devices = w.devices()
+    for i in 0..devices.len() { if devices[i].exit_node { return .Some(devices[i]) } }
+    .None
+}
+
+pub fn World.owner(w: World, id: u64) -> Option<view tailscale.User> {
+    for i in 0..w.known.users.len() { if w.known.users[i].id == id { return .Some(w.known.users[i]) } }
+    .None
+}
+
+pub fn World.is_mine(w: World, peer: tailscale.Peer) -> bool {
+    let .Some(this) = w.known.this else { return false }
+    peer.tags.is_empty() && peer.user_id == this.user_id
+}
+
+pub fn World.online_count(w: World) -> u64 {
+    let count: u64 = 0
+    for peer in w.devices() { if peer.online { count += 1 } }
+    count
+}
+
+pub fn World.arrive(mut w: World, move status: tailscale.Status, now: std.time.Timestamp, tick: u64) {
+    w.now = now
+    w.known_at = now
+    w.traffic.note(status, tick)
+    if status.this is .Some(this) && !this.id.is_empty() { status.peers.insert(0, this.clone()) ?? () }
+    if w.turn is .Turning(on) && on == (status.backend is .Running) { w.turn = .Settled }
+    w.known = move status
+    w.link = .Live
+}
+
+pub fn World.lose(mut w: World, move error: tailscale.ApiError, now: std.time.Timestamp) {
+    w.now = now
+    w.turn = .Settled
+    w.link = match w.link {
+        .Live | .Lost => .Lost
+        .Looking | .Missing(_) => .Missing(move error)
+    }
+}
+
+pub fn World.owner_name(w: World, peer: tailscale.Peer) -> str {
+    if !peer.tags.is_empty() { return "Tagged device" }
+    match w.owner(peer.user_id) {
+        .Some(user) => if user.name.is_empty() { user.login.clone() } else { user.name.clone() }
+        .None => "Unknown owner"
+    }
+}
+
+pub const BANNER: f32 = 56.0
+pub const SIDEBAR: f32 = 232.0
+pub const RAIL: f32 = 72.0
+
+pub fn World.is_narrow(w: World) -> bool { w.window.w < 940.0 }
+
+pub fn World.page_width(w: World) -> f32 { w.window.w - (if w.is_narrow() { RAIL } else { SIDEBAR }) }
+
+pub fn World.page_pad(w: World) -> f32 { if w.page_width() < 768.0 { 24.0 } else { 32.0 } }
+
+pub fn World.page_height(w: World) -> f32 {
+    if w.link is .Lost { w.window.h - BANNER } else { w.window.h }
+}
+
+pub fn World.me(w: World) -> Option<view tailscale.User> {
+    match w.known.this { .Some(this) => w.owner(this.user_id), .None => .None }
+}
+
+pub fn World.exit_phase(w: World) -> Phase {
+    if w.running.any({ job => job is .UseExit { .. } }) { .Busy } else { .Ready }
+}

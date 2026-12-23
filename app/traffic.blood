@@ -1,0 +1,67 @@
+namespace grayscale
+
+pub const HISTORY: u64 = 60
+
+@derive(Copy, Eq, Show)
+pub struct Sample { pub down: f32 = 0.0, pub up: f32 = 0.0 }
+
+pub struct Meter {
+    received: u64
+    sent: u64
+    pub samples: Vec<Sample> = []
+}
+
+pub struct Traffic {
+    tick: u64 = 0
+    pub count: u64 = 0
+    pub total: Vec<Sample> = []
+    meters: Map<str, Meter> = Map.new()
+}
+
+pub fn Traffic.of(t: Traffic, device: str) -> Vec<Sample> {
+    match t.meters.get_view(device) {
+        .Some(meter) => meter.samples.clone()
+        .None => []
+    }
+}
+
+pub fn Traffic.latest(t: Traffic) -> Sample {
+    if t.total.is_empty() { Sample {} } else { t.total[t.total.len() - 1] }
+}
+
+pub fn Traffic.note(mut t: Traffic, status: tailscale.Status, tick: u64) {
+    let seconds = if t.tick == 0 || tick <= t.tick { 0.0f32 } else { ((tick - t.tick).to_f64() / 1_000_000_000.0).to_f32() }
+    t.tick = tick
+    let sum = Sample {}
+    let next: Map<str, Meter> = Map.new()
+    for peer in status.peers {
+        let samples: Vec<Sample> = []
+        if t.meters.remove(peer.id) is .Some(meter) {
+            samples = move meter.samples
+            if seconds > 0.0 {
+                let sample = Sample {
+                    down: speed(meter.received, peer.received, seconds)
+                    up: speed(meter.sent, peer.sent, seconds)
+                }
+                sum.down += sample.down
+                sum.up += sample.up
+                if !samples.is_empty() || sample.down > 0.0 || sample.up > 0.0 { keep(mut samples, sample) }
+            }
+        }
+        next.insert(peer.id.clone(), Meter { received: peer.received, sent: peer.sent, samples: move samples })
+    }
+    t.meters = move next
+    if seconds > 0.0 {
+        keep(mut t.total, sum)
+        t.count += 1
+    }
+}
+
+priv fn speed(before: u64, after: u64, seconds: f32) -> f32 {
+    if after <= before { 0.0 } else { (after - before).to_f32() / seconds }
+}
+
+priv fn keep(mut samples: Vec<Sample>, sample: Sample) {
+    if samples.len() >= HISTORY { let _ = samples.try_remove(0) }
+    samples.push(sample)
+}

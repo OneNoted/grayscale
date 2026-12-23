@@ -1,0 +1,30 @@
+namespace grayscale.tests
+
+test "sizes read as a person would write them" {
+    assert grayscale.bytes(0.0) == "0 B"
+    assert grayscale.bytes(1500.0) == "1.5 KB"
+    assert grayscale.bytes(999_600.0) == "1.0 MB"
+    assert grayscale.speed_words(24_000_000.0) == "24 MB/s"
+}
+
+test "options change what the window opens with" {
+    let o = grayscale.Options.parse(["--socket", "/tmp/x", "--theme", "light", "--size", "720x480", "--screen", "devices/nas"])
+    assert o.socket == "/tmp/x"
+    assert o.choice == .Some(grayscale.Choice.Light)
+    assert o.w == 720.0 && o.h == 480.0
+    assert o.open == "devices/nas"
+    assert grayscale.Options.parse([]).socket == tailscale.SOCKET
+}
+
+test "the desktop decides between dark and light, and how much moves" {
+    let reply = "{\"type\":\"a{sa{sv}}\",\"data\":[{\"org.freedesktop.appearance\":{\"color-scheme\":{\"type\":\"u\",\"data\":2}},\"org.gnome.desktop.interface\":{\"enable-animations\":{\"type\":\"b\",\"data\":false}}}]}"
+    assert grayscale.desktop_from(reply) == grayscale.Answer.Desktop { scheme: .Light, calm: true }
+    assert grayscale.desktop_from("") == grayscale.Answer.Desktop { scheme: .Dark, calm: false }
+}
+
+test "a ping says how long it took and which way it went" {
+    let direct = std.bytes.of_str("{\"LatencySeconds\":0.0123,\"Endpoint\":\"203.0.113.9:41641\"}")
+    assert grayscale.pong_from(direct)? == grayscale.Answer.Pong("12 ms, direct")
+    let relayed = std.bytes.of_str("{\"LatencySeconds\":0.0042,\"DERPRegionCode\":\"hel\"}")
+    assert grayscale.pong_from(relayed)? == grayscale.Answer.Pong("4.2 ms, relayed through Helsinki")
+}

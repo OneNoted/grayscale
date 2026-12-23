@@ -1,0 +1,89 @@
+namespace grayscale
+
+@derive(Copy, Eq, Show)
+pub enum Choice { Dark, Light, Desktop }
+
+pub fn Choice.name(c: Choice) -> str {
+    match c { .Dark => "dark", .Light => "light", .Desktop => "desktop" }
+}
+
+pub fn Choice.named(name: str) -> Option<Choice> {
+    match name.trim() {
+        "dark" => .Some(.Dark)
+        "light" => .Some(.Light)
+        "desktop" => .Some(.Desktop)
+        _ => .None
+    }
+}
+
+pub fn Choice.next(c: Choice) -> Choice {
+    match c { .Dark => .Light, .Light => .Desktop, .Desktop => .Dark }
+}
+
+pub fn settings_folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(folder) && !folder.is_empty() { return std.path.join(folder, "grayscale") }
+    std.path.join(std.sys.Env.var("HOME") ?? "", ".config/grayscale")
+}
+
+pub fn remembered_choice(settings: str) -> Option<Choice> needs { std.sys.Fs } {
+    let words = std.sys.Fs.read_text(std.path.join(settings, "theme")) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => { return .None }
+    }
+    Choice.named(words)
+}
+
+pub fn remember_choice(settings: str, choice: Choice) -> Answer needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(settings)?
+        std.sys.Fs.write_atomic(std.path.join(settings, "theme"), std.bytes.of_str(choice.name()))?
+        Answer.Done
+    } catch { std.sys.IoError { .. } => Answer.Failed("Grayscale couldn’t save your theme choice in ${settings}.") }
+}
+
+priv fn launch(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    for word in args { std.sys.arg(mut command, word) }
+    std.sys.timeout(mut command, 30_000_000_000)
+    let out = std.sys.Process.run(command) catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => { return .None }
+    }
+    .Some(move out.stdout)
+}
+
+pub fn open_page(url: str) -> Answer needs { std.sys.Process } {
+    if launch("xdg-open", [url.clone()]) is .Some(_) { .Done } else { .Failed("Grayscale couldn’t open a browser. Go to ${url} yourself.") }
+}
+
+pub fn start_service() -> Answer needs { std.sys.Process } {
+    if launch("systemctl", ["start", "tailscaled"]) is .Some(_) { .Done } else { .Failed("The Tailscale service didn’t start. Run “sudo systemctl start tailscaled” in a terminal to see why.") }
+}
+
+pub fn read_desktop() -> Answer needs { std.sys.Process } {
+    let reply = launch("busctl", [
+        "--user", "--json=short", "call", "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"
+        "org.freedesktop.portal.Settings", "ReadAll", "as", "2", "org.freedesktop.appearance", "org.gnome.desktop.interface"
+    ]) ?? ""
+    desktop_from(reply)
+}
+
+pub fn desktop_from(reply: str) -> Answer {
+    let light = setting(reply, "color-scheme").starts_with("2")
+    let calm = setting(reply, "reduced-motion").starts_with("1") || setting(reply, "enable-animations").starts_with("false")
+    .Desktop { scheme: if light { .Light } else { .Dark }, calm }
+}
+
+priv fn setting(reply: str, name: str) -> str {
+    let marker = "\"${name}\":{\"type\":"
+    let at = reply.find(marker) catch { NotFound {} => { return "" } }
+    let value = reply.find_from("\"data\":", at) catch { NotFound {} => { return "" } }
+    let from = value + 7
+    reply[from..std.num.min(from + 8, reply.len())].clone()
+}
+
+pub fn Choice.icon(c: Choice) -> Icon {
+    match c { .Dark => .Moon, .Light => .Sun, .Desktop => .Desktop }
+}
+
+pub fn Choice.invitation(c: Choice) -> str {
+    match c { .Dark => "Use the dark theme", .Light => "Use the light theme", .Desktop => "Follow the desktop’s theme" }
+}

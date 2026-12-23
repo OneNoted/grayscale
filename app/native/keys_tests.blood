@@ -1,0 +1,47 @@
+namespace grayscale.tests
+
+fn press(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, key: ui.KeyIn, mods: ui.Mods) {
+    w.input_with(mut s, .Key { key, mods }, grayscale.draw, { mut s, move msg, move cmds =>
+        grayscale.update(mut s, move msg, mut cmds)
+        move cmds
+    })
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+}
+
+fn opened(mut s: grayscale.State) -> ui.Scene<grayscale.Msg> {
+    let w = ui.Scene.open<grayscale.Msg>(1024, 1100.0, 720.0)
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+    move w
+}
+
+test "Ctrl K opens the palette and Escape closes it" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert s.overlay is .Palette(_)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .None
+    assert s.screen is .Devices
+}
+
+test "the keyboard walks the device list and closes the details" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: '2' }, ui.Mods { cmd: true })
+    assert s.screen is .Devices
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert s.devices.chosen == .Some("n5")
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.devices.chosen is .None
+}
+
+test "Tab reaches the palette button first, never the switch" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Space, ui.Mods {})
+    assert s.overlay is .Palette(_)
+    assert s.jobs.is_empty()
+}

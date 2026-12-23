@@ -2,6 +2,7 @@ Package {
     name: "grayscale"
     entry: "grayscale.main"
     deps: [
+        Dep { name: "fuzzy" }
         Dep { name: "tailscale", caps: [.Net] }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

@@ -1,0 +1,25 @@
+namespace grayscale
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Overview, Devices }
+
+pub const SCREENS: [Screen; 2] = [.Overview, .Devices]
+
+pub fn Screen.title(s: Screen) -> str {
+    match s {
+        .Overview => "Overview"
+        .Devices => "Devices"
+    }
+}
+
+pub fn Screen.icon(s: Screen) -> Icon {
+    match s {
+        .Overview => .Overview
+        .Devices => .Devices
+    }
+}
+
+pub fn Screen.named(name: str) -> Option<Screen> {
+    for screen in SCREENS { if std.text.lower(screen.title()) == name { return .Some(screen) } }
+    .None
+}

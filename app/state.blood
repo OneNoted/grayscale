@@ -1,0 +1,199 @@
+namespace grayscale
+
+pub enum Overlay {
+    None
+    Palette { state: palette.State }
+    Operator
+    Shortcuts
+}
+
+pub struct Toast { pub id: u64, pub words: str, pub ink: Ink, pub undo: Option<Ask> }
+
+pub struct State {
+    pub world: World = World {}
+    pub theme: Theme = Theme.of(.Dark)
+    pub choice: Choice = .Desktop
+    pub desktop: Scheme = .Dark
+    pub calm: bool = false
+    pub screen: Screen = .Overview
+    pub overview: overview.State = overview.State {}
+    pub devices: devices.State = devices.State {}
+    pub overlay: Overlay = .None
+    pub toast: Option<Toast> = .None
+    pub jobs: Vec<Job> = []
+    pub clipboard: Option<str> = .None
+    opening: str = ""
+    signing_in: bool = false
+    toasts: u64 = 0
+}
+
+pub enum Msg {
+    Arrived { event: Event }
+    Ask { ask: Ask }
+    Overview { msg: overview.Msg }
+    Devices { msg: devices.Msg }
+    Palette { msg: palette.Msg }
+    Resized { info: ui.WindowInfo }
+    Expire { toast: u64 }
+    Uncopy { text: str }
+    OpenFirst
+}
+
+pub fn State.start(options: Options, remembered: Option<Choice>) -> State {
+    let s = State { calm: options.calm, opening: options.open.clone() }
+    s.choice = options.choice ?? remembered ?? .Desktop
+    s.world.window = Viewport { w: options.w, h: options.h }
+    s.wear()
+    if options.choice is .None { s.jobs.push(.ReadDesktop) }
+    move s
+}
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Arrived(event) => s.receive(move event, mut cmds)
+        .Ask(ask) => s.grant(move ask, mut cmds)
+        .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Devices(inner) => if devices.update(mut s.devices, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Palette(inner) => s.steer(move inner, mut cmds)
+        .Resized(info) => {
+            s.world.window = Viewport { w: info.w, h: info.h }
+            s.devices.arrange(s.world)
+            if info.focused && s.choice is .Desktop { s.jobs.push(.ReadDesktop) }
+        }
+        .OpenFirst => s.open_first(mut cmds)
+        .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
+        .Uncopy(text) => if s.world.copied == text { s.world.copied = "" }
+    }
+}
+
+priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
+    match move event {
+        .Synced { status, now, tick } => {
+            s.world.arrive(move status, now, tick)
+            s.devices.arrange(s.world)
+            s.overview.refresh(s.world)
+            if s.signing_in && s.world.journey() is .Browser(url) {
+                s.signing_in = false
+                s.jobs.push(.OpenPage(url))
+            }
+            if !s.opening.is_empty() { cmds.after(std.time.millis(150), .OpenFirst) }
+        }
+        .Lost { error, now } => {
+            s.world.lose(move error, now)
+            s.devices.arrange(s.world)
+        }
+        .Finished { job, answer } => {
+            s.world.running.retain { other => other != job }
+            s.settle(job, answer, mut cmds)
+        }
+    }
+}
+
+priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.opening.is_empty() { return }
+    let parts = std.mem.replace(mut s.opening, "").split("/")
+    s.overlay = .None
+    cmds.focus(ui.Id.none())
+    if parts[0] == "palette" { s.grant(.OpenPalette, mut cmds) }
+    if parts[0] == "shortcuts" { s.overlay = .Shortcuts }
+    if parts[0] == "operator" { s.overlay = .Operator }
+    if Screen.named(parts[0]) is .Some(screen) { s.screen = screen }
+    if parts.len() < 2 { return }
+    for peer in s.world.devices() {
+        if peer.name == parts[1] { cmds.send(.Ask(.Reveal(peer.id.clone()))) }
+    }
+}
+
+priv fn State.settle(mut s: State, job: Job, answer: Answer, mut cmds: ui.Cmds<Msg>) {
+    if answer is .Done {
+        if job is .UseExit { device, before } {
+            let words = if device.is_empty() { "Stopped using an exit node." } else { "Internet traffic now goes through ${s.device_name(device)}." }
+            s.say(words, .Success, .Some(.UseExit(before.clone())), mut cmds)
+        }
+        return
+    }
+    if job is .Connect(_) { s.world.turn = .Settled }
+    if job is .SignIn { s.signing_in = false }
+    match answer {
+        .Pong(words) => s.world.ping = .Some(Pong { device: pinged(job), words: words.clone(), reached: true })
+        .Desktop { scheme, calm } => {
+            s.desktop = scheme
+            s.calm = s.calm || calm
+            s.wear()
+        }
+        .Forbidden => s.overlay = .Operator
+        .Failed(why) => if job is .Ping { .. } {
+            s.world.ping = .Some(Pong { device: pinged(job), words: why.clone(), reached: false })
+        } else { s.say(why, .Danger, .None, mut cmds) }
+        .Done => {}
+    }
+}
+
+priv fn pinged(job: Job) -> str { if job is .Ping { device, .. } { device.clone() } else { "" } }
+
+priv fn State.device_name(s: State, id: str) -> str {
+    match s.world.device(id) { .Some(peer) => peer.name.clone(), .None => "that device" }
+}
+
+priv fn State.start_job(mut s: State, move job: Job) {
+    if s.world.is_running(job) { return }
+    s.world.running.push(job.clone())
+    s.jobs.push(move job)
+}
+
+pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
+    if s.overlay is .Palette(_) { s.overlay = .None }
+    match move ask {
+        .Go(screen) => s.screen = screen
+        .Reveal(device) => { s.screen = .Devices; s.devices.reveal(device, s.world) }
+        .Connect(on) => if s.world.can_turn() {
+            s.world.turn = .Turning(on)
+            s.start_job(.Connect(on))
+        }
+        .SignIn => { s.signing_in = true; s.start_job(.SignIn) }
+        .StartService => s.start_job(.StartService)
+        .Retry => s.world.link = .Looking
+        .Copy(text) => {
+            s.world.copied = text.clone()
+            s.clipboard = .Some(text.clone())
+            cmds.after(std.time.millis(1600), .Uncopy(move text))
+        }
+        .OpenPage(url) => s.jobs.push(.OpenPage(move url))
+        .Ping { device, address } => { s.world.ping = .None; s.start_job(.Ping { device: move device, address: move address }) }
+        .UseExit(device) => {
+            let before = match s.world.exit_node() { .Some(node) => node.id.clone(), .None => "" }
+            s.toast = .None
+            s.start_job(.UseExit { device: move device, before })
+        }
+        .Paint(choice) => { s.choice = choice; s.wear(); s.jobs.push(.Remember(choice)); if choice is .Desktop { s.jobs.push(.ReadDesktop) } }
+        .BrowseExits => { s.screen = .Devices; let _ = devices.update(mut s.devices, .Show(.Exits), s.world) }
+        .FindDevice => { s.screen = .Devices; cmds.focus(devices.field()) }
+        .OpenPalette => {
+            s.overlay = .Palette(palette.State.open(s.world, s.choice))
+            cmds.focus(palette.field())
+        }
+        .ShowOperator => s.overlay = .Operator
+        .ShowShortcuts => s.overlay = .Shortcuts
+        .Dismiss => { s.overlay = .None; s.toast = .None }
+    }
+}
+
+priv fn State.steer(mut s: State, move msg: palette.Msg, mut cmds: ui.Cmds<Msg>) {
+    let chosen: Option<Ask> = .None
+    let overlay = std.mem.replace(mut s.overlay, .None)
+    if move overlay is .Palette(state) {
+        chosen = palette.update(mut state, move msg)
+        s.overlay = .Palette(move state)
+    }
+    if chosen is .Some(ask) { s.grant(ask, mut cmds) }
+}
+
+priv fn State.say(mut s: State, words: str, ink: Ink, move undo: Option<Ask>, mut cmds: ui.Cmds<Msg>) {
+    s.toasts += 1
+    s.toast = .Some(Toast { id: s.toasts, words: words.clone(), ink, undo: move undo })
+    if ink != .Danger { cmds.after(std.time.millis(6000), .Expire(s.toasts)) }
+}
+
+priv fn State.wear(mut s: State) {
+    s.theme.wear(match s.choice { .Dark => .Dark, .Light => .Light, .Desktop => s.desktop })
+}

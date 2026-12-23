@@ -1,0 +1,127 @@
+namespace grayscale.palette
+
+pub const LIMIT: u64 = 50
+pub const SHOWN: u64 = 7
+
+pub struct Entry {
+    pub icon: grayscale.Icon
+    pub title: str
+    pub hint: str
+    pub ask: grayscale.Ask
+}
+
+pub struct State {
+    pub query: str = ""
+    pub entries: Vec<Entry> = []
+    pub hits: Vec<u64> = []
+    pub at: u64 = 0
+}
+
+pub enum Msg {
+    Search { query: str }
+    Step { by: i64 }
+    Pick { hit: u64 }
+    PickCurrent
+}
+
+pub fn State.open(w: grayscale.World, choice: grayscale.Choice) -> State {
+    let s = State { entries: entries(w, choice) }
+    s.rank()
+    move s
+}
+
+pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
+    match move msg {
+        .Search(query) => { s.query = move query; s.at = 0; s.rank() }
+        .Step(by) => if !s.hits.is_empty() {
+            let count = s.hits.len().to_i64()
+            s.at = ((s.at.to_i64() + by + count) % count).to_u64()
+        }
+        .Pick(hit) => { s.at = hit; return s.current() }
+        .PickCurrent => return s.current()
+    }
+    .None
+}
+
+pub fn State.current(s: State) -> Option<grayscale.Ask> {
+    if s.at >= s.hits.len() { return .None }
+    .Some(s.entries[s.hits[s.at]].ask.clone())
+}
+
+pub fn State.first(s: State) -> u64 { if s.at < SHOWN { 0 } else { s.at + 1 - SHOWN } }
+
+priv fn State.rank(mut s: State) {
+    if s.query.trim().is_empty() {
+        s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)]
+        return
+    }
+    let lines = ["${entry.title} ${entry.hint}" for entry in s.entries]
+    let matcher = fuzzy.Matcher.new(.Insensitive)
+    s.hits = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
+}
+
+priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    for screen in grayscale.SCREENS {
+        out.push(Entry { icon: screen.icon(), title: screen.title(), hint: "Go to screen", ask: .Go(screen) })
+    }
+    if w.can_turn() {
+        let on = w.is_on()
+        out.push(Entry { icon: .Power, title: if on { "Disconnect" } else { "Connect" }, hint: "Tailscale", ask: .Connect(!on) })
+    }
+    if w.journey() is .SignedOut { out.push(Entry { icon: .Key, title: "Sign in", hint: "Tailscale", ask: .SignIn }) }
+    if w.exit_node() is .Some(node) {
+        out.push(Entry { icon: .Exit, title: "Stop using exit node", hint: node.name.clone(), ask: .UseExit("") })
+    }
+    if w.known.this is .Some(this) && !this.ips.is_empty() {
+        out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
+    }
+    let next = choice.next()
+    out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })
+    out.push(Entry { icon: .External, title: "Open the admin console", hint: "In your browser", ask: .OpenPage(grayscale.ADMIN) })
+    out.push(Entry { icon: .Command, title: "Keyboard shortcuts", hint: "Ctrl /", ask: .ShowShortcuts })
+    for peer in w.devices() {
+        out.push(Entry { icon: grayscale.system_icon(peer), title: peer.name.clone(), hint: if peer.online { "Online" } else { "Offline" }, ask: .Reveal(peer.id.clone()) })
+    }
+    for peer in w.devices() {
+        if !peer.offers_exit || !peer.online || peer.exit_node { continue }
+        out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .UseExit(peer.id.clone()) })
+    }
+    move out
+}
+pub fn field() -> ui.Id { ui.key("palette").child("place").child("panel").child("search").child("slot").child("field") }
+
+pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
+    let width = std.f32.min(560.0, w.window.w - 48.0)
+    let top = std.f32.max(24.0, (w.window.h - 420.0) * 0.3)
+    t.dialog(mut v, "palette", width, .Some(top), .Ask(.Dismiss)) { mut v =>
+        v.key(.Down, ui.Mods {}, .Palette(.Step(1)))
+        v.key(.Up, ui.Mods {}, .Palette(.Step(-1)))
+        v.key(.Enter, ui.Mods {}, .Palette(.PickCurrent))
+        v.col("top", ui.Box { pad: ui.Insets.all(8.0) }) { mut v =>
+            t.search(mut v, "search", grayscale.SearchBox { label: "Find a device, a screen or an action", value: s.query.clone(), shortcut: "Esc" }, .Palette(.Search(""))) { move query => .Palette(.Search(move query)) }
+        }
+        v.col("hits", ui.Box { h: .Fixed(40.0 * SHOWN.to_f32()), pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            if s.hits.is_empty() {
+                t.empty(mut v, "none", .Search, "Nothing matches “${s.query}”", "Try a device name, a screen or an action such as “exit node”.") { _v => {} }
+            }
+            let first = s.first()
+            for hit in first..std.num.min(first + SHOWN, s.hits.len()) { draw_hit(s, hit, t, mut v) }
+        }
+        v.row("foot", ui.Box { h: .Fixed(36.0), gap: 16.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            t.word(mut v, "count", grayscale.amount(s.hits.len(), "result", "results"), .Caption, .Muted)
+            v.space()
+            t.word(mut v, "keys", "Up and Down to choose, Enter to open", .Caption, .Muted)
+        }
+    }
+}
+
+priv fn draw_hit(s: State, hit: u64, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
+    let entry = s.entries[s.hits[hit]]
+    let chosen = hit == s.at
+    t.row(mut v, "hit-${hit}", 40.0, chosen, .Palette(.Pick(hit))) { mut v =>
+        t.icon(mut v, "icon", entry.icon, 20.0, if chosen { t.c.accent } else { t.c.secondary })
+        t.line(mut v, "title", entry.title, .Label, .Text)
+        v.text_box("hint", entry.hint, .Hug, .Fixed(16.0), v.style(t.type_style(.Caption, .Muted)))
+    }
+}

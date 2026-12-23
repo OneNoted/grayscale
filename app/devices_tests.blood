@@ -1,0 +1,72 @@
+namespace grayscale.tests
+
+test "devices are listed by name, this one included" {
+    assert names(connected()) == ["amsterdam-exit", "ipad", "jonas-laptop", "nas", "workbench"]
+}
+
+test "search matches names, owners, tags and addresses" {
+    let s = connected()
+    told(mut s, .Devices(.Search("JONAS")))
+    assert names(s) == ["jonas-laptop"]
+    told(mut s, .Devices(.Search("storage")))
+    assert names(s) == ["nas"]
+    told(mut s, .Devices(.Search("mira ipad")))
+    assert names(s) == ["ipad"]
+    told(mut s, .Devices(.Search("nothing")))
+    assert names(s).is_empty()
+}
+
+test "filters and search work together" {
+    let s = connected()
+    told(mut s, .Devices(.Show(.Online)))
+    assert names(s) == ["amsterdam-exit", "nas", "workbench"]
+    told(mut s, .Devices(.Search("nas")))
+    assert names(s) == ["nas"]
+    told(mut s, .Devices(.Show(.Exits)))
+    assert names(s).is_empty()
+    told(mut s, .Devices(.Search("")))
+    assert names(s) == ["amsterdam-exit"]
+    told(mut s, .Devices(.Show(.Mine)))
+    assert names(s) == ["ipad", "workbench"]
+}
+
+test "last seen puts online devices first, then the most recent" {
+    let s = connected()
+    told(mut s, .Devices(.Sort(.Recent)))
+    assert names(s) == ["amsterdam-exit", "nas", "workbench", "ipad", "jonas-laptop"]
+}
+
+test "arrow keys walk the list and stop at its ends" {
+    let s = connected()
+    told(mut s, .Devices(.Step(1)))
+    assert s.devices.chosen == .Some("n4")
+    told(mut s, .Devices(.Step(1)))
+    assert s.devices.chosen == .Some("n5")
+    told(mut s, .Devices(.Step(50)))
+    assert s.devices.chosen == .Some("n1")
+    told(mut s, .Devices(.Step(1)))
+    assert s.devices.chosen == .Some("n1")
+}
+
+test "the chosen row scrolls into view in a long list" {
+    let status = network(.Running)
+    for i in 0..400u64 { status.peers.push(device("m${i}", "edge-${i + 1000}", true)) }
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    told(mut s, .Devices(.Step(-1)))
+    let shown = s.devices.list.shown()
+    assert shown.end == 405
+    assert shown.end - shown.first < 20
+    told(mut s, .Devices(.Search("edge-1200")))
+    assert s.devices.list.shown().first == 0
+}
+
+test "news keeps the chosen device until it leaves the network" {
+    let s = connected()
+    told(mut s, .Ask(.Reveal("n2")))
+    assert s.screen is .Devices
+    synced(mut s, network(.Running))
+    assert s.devices.chosen == .Some("n2")
+    synced(mut s, tailscale.Status { backend: .Running, this: .Some(device("n1", "workbench", true)) })
+    assert s.devices.chosen is .None
+}
