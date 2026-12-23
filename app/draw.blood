@@ -26,10 +26,10 @@ priv fn shortcuts(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'f' }, ctrl, .Ask(.FindDevice))
     v.key(.Char { ch: 'b' }, ctrl, .Ask(.Fold))
     v.key(.Char { ch: 'e' }, ctrl, .Ask(s.open_ways()))
-    v.key(.Char { ch: '/' }, ctrl, .Ask(.ShowShortcuts))
+    either_way(mut v, '/', ctrl, .Ask(.ShowShortcuts))
     v.key(.Char { ch: 'q' }, ctrl, .Ask(.Quit))
     let screens = screens()
-    for i in 0..screens.len() { v.key(.Char { ch: '1' + i.to_u32() }, ctrl, .Ask(.Go(screens[i]))) }
+    for i in 0..screens.len() { either_way(mut v, '1' + i.to_u32(), ctrl, .Ask(.Go(screens[i]))) }
 }
 
 priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {

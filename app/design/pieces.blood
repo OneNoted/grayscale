@@ -81,3 +81,8 @@ priv fn broken<Msg>(mut v: ui.View<Msg>, words: str, width: f32, font: ui.Font) 
     move lines
 }
 
+
+pub fn either_way<Msg: std.Clone>(mut v: ui.View<Msg>, ch: u32, mods: ui.Mods, move msg: Msg) {
+    v.key(.Char { ch }, mods, msg.clone())
+    v.key(.Char { ch }, ui.Mods { shift: true, ..mods }, move msg)
+}

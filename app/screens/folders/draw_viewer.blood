@@ -26,8 +26,8 @@ pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: gr
         if subject.kind is .Picture {
             v.key(.Left, ui.Mods {}, .Eye(.Turn(-1)))
             v.key(.Right, ui.Mods {}, .Eye(.Turn(1)))
-            v.key(.Char { ch: '+' }, ui.Mods {}, .Eye(.Zoom { by: 1.5, x: 0.0, y: 0.0 }))
-            v.key(.Char { ch: '-' }, ui.Mods {}, .Eye(.Zoom { by: 0.667, x: 0.0, y: 0.0 }))
+            for closer in [43u32, 61] { grayscale.either_way(mut v, closer, ui.Mods {}, .Eye(.Zoom { by: 1.5, x: 0.0, y: 0.0 })) }
+            grayscale.either_way(mut v, '-', ui.Mods {}, .Eye(.Zoom { by: 0.667, x: 0.0, y: 0.0 }))
         } else if subject.kind is .Words {
             for step in [(ui.KeyIn.Down, 72.0f32), (ui.KeyIn.Up, -72.0), (ui.KeyIn.PageDown, 480.0), (ui.KeyIn.PageUp, -480.0), (ui.KeyIn.End, 100_000_000.0), (ui.KeyIn.Home, -100_000_000.0)] { v.key(step.0, ui.Mods {}, .Eye(.Scroll(step.1))) }
         }

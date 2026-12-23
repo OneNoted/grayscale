@@ -508,3 +508,31 @@ test "the address is changed from the keyboard" {
     assert !s.serve.draft.placing
     assert address(s) == "https://$HOST/app"
 }
+
+test "Ctrl / and the digits work where they need Shift" {
+    for mods in [ui.Mods { cmd: true }, ui.Mods { cmd: true, shift: true }] {
+        let s = connected()
+        let w = opened(mut s)
+        press(mut w, mut s, .Char { ch: '3' }, mods)
+        assert s.screen is .Exits
+        press(mut w, mut s, .Char { ch: '/' }, mods)
+        assert s.overlay is .Shortcuts
+    }
+}
+
+test "a picture is enlarged with + or =, with and without Shift" {
+    for (ch, mods) in [(43u32, ui.Mods {}), (43, ui.Mods { shift: true }), (61, ui.Mods {})] {
+        let s = received()
+        answered(mut s, .Waiting([waiting("a.jpg")]))
+        let w = opened(mut s)
+        told(mut s, .Files(.Look("a.jpg")))
+        let id = s.folders.running[0].id
+        let .Some(slot) = ui.ExternalSlot.new(1) else { assert false; return }
+        told(mut s, .Peeked(.Hung { id, image: ui.ImageId.external(slot), w: 900, h: 600, from_w: 1800, from_h: 1200, soft: false }))
+        w.invalidate()
+        wait(mut w, mut s)
+        press(mut w, mut s, .Char { ch }, mods)
+        let .Some(viewer) = s.folders.viewer else { assert false; return }
+        assert viewer.zoom > 1.4
+    }
+}
