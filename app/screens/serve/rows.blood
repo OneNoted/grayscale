@@ -36,7 +36,7 @@ priv fn reacts(mut v: ui.View<Msg>, id: ui.Id, acts: ui.Id, has_menu: bool) {
     } }
 }
 
-priv fn draw_share(share: Share, s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_share(share: Share, s: State, w: grayscale.World, t: grayscale.Theme, width: f32, moves: bool, mut v: ui.View<Msg>) {
     let entry = share.entry
     let address = url(entry, w)
     let key = "share $address"
@@ -47,10 +47,9 @@ priv fn draw_share(share: Share, s: State, w: grayscale.World, t: grayscale.Them
     let lit = v.spring("$key-lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
     let name = shared_name(share)
     let side = std.f32.clamp(width * 0.46, 160.0, 372.0)
-    let calm = w.window.resized
     let style = v.style(ui.Style {
         radius: grayscale.RADIUS_FLOAT, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: .Some(t.c.pressed)
-        animate: !calm, fade_enter: !calm, fade_exit: !calm, snap_children: true
+        animate: moves, fade_enter: !w.window.resized, snap_children: true
     })
     v.stack(key, ui.Box { h: .Fixed(SHARE), style }) { mut v =>
         v.on_click(.Ask(if opens(entry) { .OpenPage(address.clone()) } else { .Copy(address.clone()) }))

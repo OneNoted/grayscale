@@ -51,6 +51,9 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
                 .Blur => .Send(.Ask(.Release))
                 _ => .Pass
             } }
+            for (one, words, back) in [("save", if why.is_empty() { "Save" } else { "Try again" }, 72.0f32), ("delete", "Delete", 38.0), ("stop", "Stop", 38.0), ("folder", "Open its folder", 38.0)] {
+                if v.is_hovered(signs.child(one)) { v.col("hint", ui.Box { pad: ui.Insets { left: size.w - back } }) { mut v => v.stack("over", ui.Box.fixed(30.0, 30.0)) { mut v => t.tip(mut v, words, .Above, 30.0, 30.0) } } }
+            }
             t.menu_from(mut v, tile, .Right, 200.0, 46.0, menu)
         }
         v.row("name", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .End }) { mut v =>

@@ -4,10 +4,6 @@ fn listening(number: u64, program: str, reach: exposure.Reach) -> exposure.Thing
     exposure.Thing { what: .Listening { number, program: if program.is_empty() { .Unseen } else { .Named(program.clone()) } }, reach, places: [if reach is .Networks { .Everywhere } else { .Loopback }], firewall_may_block: reach is .Networks }
 }
 
-fn offering(url: str, reach: exposure.Reach) -> exposure.Thing {
-    exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: url.clone(), listens: 443, public: reach is .Internet }, behind: .None }, reach, on_tailnet: true }
-}
-
 fn tunnelling() -> exposure.Thing { exposure.Thing { what: .Tunnelled(exposure.Tunnel { kind: .Cloudflare }), reach: .Unknown } }
 
 fn report_of(things: Vec<exposure.Thing>) -> exposure.Report { exposure.Report { things: things.clone(), unseen: [.OtherDevices, .FirewallRules] } }

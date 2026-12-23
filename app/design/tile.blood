@@ -1,31 +1,5 @@
 namespace grayscale
 
-pub const TILE: f32 = 112.0
-pub const TILE_GAP: f32 = 8.0
-priv const DISC: f32 = 60.0
-
-pub fn tiles_across(column: f32) -> u64 { ((column + EDGE * 2.0 + TILE_GAP) / (TILE + TILE_GAP)).to_u64() }
-
-pub fn Theme.tile<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, name: str, move msg: Msg) {
-    let id = v.scope_id().child(key)
-    let lit = v.spring("${key}-lit", if v.hover_within(id) || t.held == id { 1.0 } else { 0.0 }, POINT)
-    let style = v.style(ui.Style {
-        radius: RADIUS_FLOAT, corners: .Squircle, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: .Some(t.c.pressed), focus_for: id
-        pad: ui.Insets { left: 4.0, right: 4.0, top: 14.0, bottom: 12.0 }
-    })
-    v.col(key, ui.Box { w: .Fixed(TILE), h: .Hug, gap: 10.0, align: .Center, style }) { mut v =>
-        v.on_click(move msg)
-        v.describe(0, name)
-        let disc = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.mix_srgb(t.c.layer, t.c.accent, lit)) })
-        v.row("disc", ui.Box { w: .Fixed(DISC), h: .Fixed(DISC), align: .Center, justify: .Center, style: disc }) { mut v =>
-            t.icon(mut v, "icon", icon, 26.0, ui.Color.mix_srgb(t.c.text, t.c.on_accent, lit))
-        }
-        let ink = ui.Color.mix_srgb(t.c.secondary, t.c.text, lit)
-        v.text_box("name", name, .Fill, .Fixed(18.0), v.style(ui.Style { font: Type.Part.font(), color: .Some(ink), text_align: .Some(.Center) }))
-    }
-    holds(mut v, id)
-}
-
 pub const BADGE: f32 = 44.0
 
 pub fn letter_of(name: str) -> str {
