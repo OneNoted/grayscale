@@ -63,7 +63,7 @@ pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, pace: std.sync.Ato
 }
 
 pub fn work(mailbox: Mailbox, tickets: std.sync.Channel<Ticket>, nudges: std.sync.Channel<bool>, quit: std.sync.WaitFlag, settings: str)
-    needs { tailscale.Daemon, std.sys.Clock, std.sys.Process, std.sys.Fs, Wake }
+    needs { tailscale.Daemon, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Poll, Wake }
 {
     loop {
         let ticket = tickets.recv() catch { std.sync.ChannelClosed { .. } => { return } }

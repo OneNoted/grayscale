@@ -166,6 +166,7 @@ priv fn hear(mut c: Client, mut world: World) needs { std.sys.Fs } {
                 return
             }
             if c.asks_folders {
+                if answer_page(asked) is .Some(page) { say(mut c, page); return }
                 if !(backend_of(world) is .Running) { c.gone = true; return }
                 let reply = answer_folders(world, asked)
                 if reply.late > 0 { c.late = .Some(Late { due: world.tick + reply.late, reply }); c.stage = .Ignored; return }

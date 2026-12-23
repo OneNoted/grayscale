@@ -1,0 +1,25 @@
+namespace tailscale
+
+pub fn first_answer(at: str, words: str, most: u64, until: u64, enough: |[u8]| -> bool) -> Option<Vec<u8>> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let never = std.sync.WaitFlag.new()
+    defer never.close()
+    let heard: Option<Vec<u8>> = try {
+        let .Some(wire) = reach(at, never, left_ms(until))? else { return .None }
+        defer wire.close()
+        wire.patience_ms = .Some(left_ms(until))
+        let _ = wire.send(std.bytes.Bytes.from_vec(std.bytes.of_str(words)), never)?
+        while wire.received.len() < most && std.sys.Clock.now() < until && !enough(wire.received.view_of()) {
+            wire.patience_ms = .Some(left_ms(until))
+            let got = wire.receive(never) catch { _ => Received.End }
+            if !(got is .More) { break }
+        }
+        wire.received.truncate(most)
+        .Some(std.mem.replace(mut wire.received, std.bytes.Bytes.new()).into_vec())
+    } catch { _ => .None }
+    move heard
+}
+
+priv fn left_ms(until: u64) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if now >= until { 1 } else { (until - now) / 1_000_000 + 1 }
+}

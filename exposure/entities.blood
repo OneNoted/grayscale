@@ -1,0 +1,39 @@
+namespace exposure
+
+priv const LONGEST_ENTITY: u64 = 10
+
+priv const ENTITIES: [(str, u32); 61] = [
+    ("amp", 38), ("lt", 60), ("gt", 62), ("quot", 34), ("apos", 39), ("nbsp", 160), ("ndash", 8211), ("mdash", 8212), ("middot", 183), ("bull", 8226)
+    ("hellip", 8230), ("lsquo", 8216), ("rsquo", 8217), ("ldquo", 8220), ("rdquo", 8221), ("laquo", 171), ("raquo", 187), ("copy", 169), ("reg", 174), ("trade", 8482)
+    ("times", 215), ("rarr", 8594), ("larr", 8592), ("deg", 176), ("szlig", 223), ("agrave", 224), ("aacute", 225), ("acirc", 226), ("atilde", 227), ("auml", 228)
+    ("aring", 229), ("aelig", 230), ("ccedil", 231), ("egrave", 232), ("eacute", 233), ("ecirc", 234), ("euml", 235), ("iacute", 237), ("icirc", 238), ("iuml", 239)
+    ("ntilde", 241), ("oacute", 243), ("ocirc", 244), ("otilde", 245), ("ouml", 246), ("oslash", 248), ("uacute", 250), ("ucirc", 251), ("uuml", 252), ("yuml", 255)
+    ("Auml", 196), ("Aring", 197), ("AElig", 198), ("Ccedil", 199), ("Eacute", 201), ("Ntilde", 209), ("Ouml", 214), ("Oslash", 216), ("Uuml", 220), ("Agrave", 192)
+    ("Egrave", 200)
+]
+
+priv fn without_entities(words: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < words.len() {
+        let mark = words.find_from("&", at) ?? words.len()
+        out.push(words[at..mark])
+        if mark == words.len() { break }
+        let end = words.find_from(";", mark) ?? words.len()
+        let letter: Option<u32> = if end < words.len() && end - mark <= LONGEST_ENTITY { entity(words[mark + 1..end]) } else { .None }
+        if letter is .Some(c) { std.text.push_scalar(mut out, c); at = end + 1 } else { out.push("&"); at = mark + 1 }
+    }
+    move out
+}
+
+priv fn entity(name: str) -> Option<u32> {
+    if name.starts_with("#") {
+        let hex = name.starts_with("#x") || name.starts_with("#X")
+        let digits = name[(if hex { 2 } else { 1 })..name.len()].clone()
+        let code = std.num.parse_u64_radix(digits, if hex { 16 } else { 10 }) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+        if code >= 0x80 && code < 0xA0 { return .Some(std.text.windows_1252_char(code.to_u8())) }
+        return if code == 0 || code > 0x10FFFF || code >= 0xD800 && code <= 0xDFFF { .Some(0xFFFD) } else { .Some(code.to_u32()) }
+    }
+    for one in ENTITIES { if one.0 == name { return .Some(one.1) } }
+    .None
+}

@@ -40,7 +40,7 @@ weigh() {
     if [ -n "$display" ] && [ -S "$room/pretend.sock" ]; then break; fi
     sleep 0.1
   done
-  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" "${arguments[@]}" > "$room/app.log" 2>&1 &
+  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" --pages "127.0.0.1:$port" "${arguments[@]}" > "$room/app.log" 2>&1 &
   window=$!
   sleep "$settle"
   if [ "$screen" = closed ]; then

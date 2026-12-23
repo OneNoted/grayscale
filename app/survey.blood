@@ -120,6 +120,9 @@ fn State.see(mut s: State, surveyed: Surveyed) {
     s.world.watch.findings = surveyed.findings.clone()
     s.world.watch.failed = surveyed.exposed is .None
     s.world.watch.exposed = surveyed.exposed.clone()
+    s.drop_old_titles()
+    s.name_pages()
+    s.read_pages()
     if surveyed.entries is .Some(entries) {
         s.world.watch.entries = entries.clone()
         if !s.serve.changing { s.serve.shares = .Ready(entries.clone()) }

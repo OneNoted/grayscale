@@ -138,7 +138,7 @@ test "nothing is called dead unless every listener could be seen" {
         let folder = std.r#test.TempDir.with_prefix("exposure")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let p = Pretend.at(folder.path())?
-        let targets: Vec<str> = ["http://127.0.0.1:3000", "http://localhost:4000", "http://192.168.1.20:3000", "unix:/run/app.sock", "http://127.0.0.1:5000"]
+        let targets: Vec<str> = ["http://127.0.0.1:3000", "http://localhost:4000", "http://127.0.0.1.example.com:3000", "unix:/run/app.sock", "http://127.0.0.1:5000"]
         p.table("tcp", ["0100007F:0BB8 00000000:0000 0A 1000 1"])?
         p.table("tcp6", ["00000000000000000000000001000000:1388 00000000000000000000000000000000:0000 0A 1000 2"])?
         assert lives(p, targets)? == [exposure.Life.Running, .Nothing, .Unknown, .Unknown, .Nothing]

@@ -1,0 +1,103 @@
+namespace grayscale.tests
+
+fn shared_page(address: str, mark: str) -> exposure.Thing {
+    exposure.Thing {
+        what: .Offered { entry: exposure.Entry { offer: .App(address.clone()), url: "https://workbench.example.com/", listens: 443 }, behind: .Some(.Named("node")) }
+        reach: .Tailnet, about: exposure.About { program: "node", life: if mark.is_empty() { .Nothing } else { .Running }, mark: mark.clone() }
+    }
+}
+
+fn found_running(mut s: grayscale.State, move things: Vec<exposure.Thing>) {
+    let survey = grayscale.Job.Survey(grayscale.Survey { account: "", proc: "", home: "", now: s.world.now })
+    finished(mut s, survey, .Surveyed(grayscale.Surveyed { findings: [], exposed: .Some(exposure.Report { things, unseen: [] }) }))
+}
+
+fn pages_asked(s: grayscale.State) -> Vec<str> { [match job { .ReadTitle { address, mark, .. } => "$address $mark", _ => "" } for job in asked(s) if job is .ReadTitle { .. }] }
+
+fn titles_shown(s: grayscale.State) -> Vec<str> { match s.world.watch.exposed { .Some(report) => [thing.about.title.clone() for thing in report.things], .None => [] } }
+
+fn title_came(mut s: grayscale.State, words: str) {
+    let job = [job.clone() for job in asked(s) if job is .ReadTitle { .. }][0].clone()
+    s.jobs.clear()
+    finished(mut s, job, .Titled(words.clone()))
+}
+
+fn at_a_page() -> grayscale.State {
+    let s = connected()
+    s.pages = "127.0.0.1:9"
+    move s
+}
+
+test "each shared page is asked for its title once, one after the other" {
+    let s = at_a_page()
+    let things: Vec<exposure.Thing> = [shared_page("http://127.0.0.1:3000", "10 1"), shared_page("http://127.0.0.1:5173", "11 1"), shared_page("http://127.0.0.1:3000", "10 1")]
+    found_running(mut s, things.clone())
+    assert pages_asked(s) == ["http://127.0.0.1:3000 10 1"]
+    title_came(mut s, "Grafana")
+    assert titles_shown(s) == ["Grafana", "", "Grafana"]
+    assert pages_asked(s) == ["http://127.0.0.1:5173 11 1"]
+    title_came(mut s, "")
+    assert pages_asked(s).is_empty()
+    found_running(mut s, things)
+    assert titles_shown(s) == ["Grafana", "", "Grafana"] && pages_asked(s).is_empty()
+}
+
+test "another program behind the same port is asked again, and never wears the old title" {
+    let s = at_a_page()
+    found_running(mut s, [shared_page("http://127.0.0.1:3000", "10 1")])
+    title_came(mut s, "Grafana")
+    found_running(mut s, [shared_page("http://127.0.0.1:3000", "10 2")])
+    assert titles_shown(s) == [""] && pages_asked(s) == ["http://127.0.0.1:3000 10 2"]
+    let late = asked(s)[0].clone()
+    found_running(mut s, [shared_page("http://127.0.0.1:3000", "12 7")])
+    s.jobs.clear()
+    finished(mut s, late, .Titled("Grafana"))
+    assert titles_shown(s) == [""] && pages_asked(s) == ["http://127.0.0.1:3000 12 7"]
+}
+
+test "nothing is asked of a port that is not a page, not shared, or has nobody behind it" {
+    let s = at_a_page()
+    let listening = exposure.Thing { what: .Listening { number: 3000, program: .Named("node") }, reach: .ThisComputer, about: exposure.About { life: .Running, mark: "10 1" } }
+    found_running(mut s, [
+        listening, shared_page("http://127.0.0.1:3001", ""), shared_page("https://127.0.0.1:8443", "11 1"), shared_page("https+insecure://localhost:8443", "11 1")
+        shared_page("127.0.0.1:5432", "12 1"), shared_page("http://192.168.1.20:80", "13 1")
+    ])
+    assert pages_asked(s).is_empty()
+}
+
+test "pages are left alone while nobody looks at them" {
+    let things: Vec<exposure.Thing> = [shared_page("http://127.0.0.1:3000", "10 1")]
+    let nowhere = connected()
+    found_running(mut nowhere, things.clone())
+    assert pages_asked(nowhere).is_empty()
+    let s = at_a_page()
+    told(mut s, .Ask(.Go(.Settings)))
+    found_running(mut s, things.clone())
+    assert pages_asked(s).is_empty()
+    told(mut s, .Ask(.Go(.Serve)))
+    assert pages_asked(s).len() == 1
+    let hidden = at_a_page()
+    told(mut hidden, .Seen(false))
+    found_running(mut hidden, things)
+    assert pages_asked(hidden).is_empty()
+    told(mut hidden, .Seen(true))
+    assert pages_asked(hidden).len() == 1
+}
+
+test "a title that arrives after the account changed is dropped" {
+    let s = at_a_page()
+    belong(mut s, .Known { all: [], current: "a" })
+    found_running(mut s, [shared_page("http://127.0.0.1:3000", "10 1")])
+    let late = [ticket.id for ticket in s.jobs if ticket.job is .ReadTitle { .. }][0]
+    belong(mut s, .Known { all: [], current: "b" })
+    s.jobs.clear()
+    returned(mut s, late, .Titled("Grafana"))
+    found_running(mut s, [shared_page("http://127.0.0.1:3000", "10 1")])
+    assert titles_shown(s) == [""] && pages_asked(s).len() == 1
+}
+
+test "a pretend Tailscale never leads to the real ports" {
+    assert grayscale.Options.parse([]).pages == grayscale.THEMSELVES
+    assert grayscale.Options.parse(["--socket", "/tmp/pretend.sock"]).pages == ""
+    assert grayscale.Options.parse(["--socket", "/tmp/pretend.sock", "--pages", "127.0.0.1:4000"]).pages == "127.0.0.1:4000"
+}

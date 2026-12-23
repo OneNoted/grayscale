@@ -1,0 +1,14 @@
+namespace faked
+
+priv const PAGES: [(str, str); 4] = [("3000", "Grafana"), ("4321", "Field notes"), ("5173", "atlas"), ("8384", "Syncthing")]
+
+priv fn answer_page(asked: Asked) -> Option<Reply> {
+    if asked.method != "GET" { return .None }
+    let port = asked.host[(std.text.rfind(asked.host, ":") ?? asked.host.len())..asked.host.len()].clone()
+    for page in PAGES {
+        if port != ":${page.0}" { continue }
+        if page.1 == "Grafana" && asked.path == "/" { return .Some(Reply { status: 302, location: "/login" }) }
+        return .Some(Reply { kind: "text/html; charset=utf-8", body: std.bytes.of_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>${page.1}</title></head><body></body></html>") })
+    }
+    .None
+}

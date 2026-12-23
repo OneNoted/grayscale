@@ -174,7 +174,7 @@ test "making a public page private moves it to the tailnet on Exposure" {
     }
 }
 
-fn learned(mut s: State, settings: str) -> Vec<Notice> needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { tailscale.ApiError } {
+fn learned(mut s: State, settings: str) -> Vec<Notice> needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError } {
     grayscale.tests.told(mut s, .Arrived(.Synced { look: look()?, now: std.sys.Clock.wall(), asked: std.sys.Clock.now(), tick: std.sys.Clock.now() }))
     let rung: Vec<Notice> = []
     for ticket in std.mem.replace(mut s.jobs, []) { if ticket.job is .Survey(_) { grayscale.tests.returned(mut s, ticket.id, ticket.perform(settings)) } }

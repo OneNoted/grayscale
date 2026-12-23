@@ -119,7 +119,11 @@ priv fn address(words: str) -> Option<(str, u64)> {
     .Some((move text, port))
 }
 
-priv fn is_loopback(ip: str) -> bool { ip == "::1" || ip.starts_with("127.") }
+priv fn is_loopback(ip: str) -> bool {
+    if !ip.starts_with("127.") { return ip == "::1" }
+    for i in 0..ip.len() { if ip.byte(i) != '.' && !std.text.is_ascii_digit(ip.byte(i)) { return false } }
+    true
+}
 
 priv fn is_everywhere(ip: str) -> bool { ip == "::" || ip == "0.0.0.0" }
 

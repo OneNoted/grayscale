@@ -1,0 +1,61 @@
+namespace grayscale
+
+pub const THEMSELVES: str = "themselves"
+
+@derive(Eq, Show)
+pub struct Title { pub mark: str, pub words: str }
+
+pub layer Loopback(move door: str, move until: u64): exposure.Pages needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn ask(at: str, words: str, most: u64) -> Option<Vec<u8>> {
+        tailscale.first_answer(if door == THEMSELVES { at } else { door }, words, most, until) { bytes => exposure.says_enough(bytes) }
+    }
+}
+
+fn read_title(address: str, door: str) -> Answer needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let until = std.sys.Clock.now() + exposure.PAGE_MS * 1_000_000
+    provide { Loopback(door.clone(), until) } { .Titled(exposure.page_title(address)) }
+}
+
+priv fn page_of(thing: exposure.Thing) -> str {
+    if !(thing.about.life is .Running) || thing.about.mark.is_empty() { return "" }
+    let .Offered { entry, .. } = thing.what else { return "" }
+    let .App(address) = entry.offer else { return "" }
+    if exposure.Spot.of(address) is .Some(_) { address.clone() } else { "" }
+}
+
+fn State.name_pages(mut s: State) {
+    let .Some(report) = s.world.watch.exposed else { return }
+    let report = report.clone()
+    for thing in mut report.things {
+        let page = page_of(thing)
+        if !page.is_empty() && s.titles.get_view(page) is .Some(title) && title.mark == thing.about.mark { thing.about.title = title.words.clone() }
+    }
+    s.world.watch.exposed = .Some(move report)
+}
+
+fn State.read_pages(mut s: State) {
+    let shown = !s.unseen && s.screen is .Overview | .Serve | .Exposure
+    if !shown || s.pages.is_empty() || !(s.world.journey() is .Connected) || s.world.running.any({ ticket => ticket.job is .ReadTitle { .. } }) { return }
+    let .Some(report) = s.world.watch.exposed else { return }
+    let next: Option<Job> = .None
+    for thing in report.things {
+        let page = page_of(thing)
+        if page.is_empty() || (s.titles.get_view(page) is .Some(title) && title.mark == thing.about.mark) { continue }
+        next = .Some(.ReadTitle { address: page, mark: thing.about.mark.clone(), door: s.pages.clone() })
+        break
+    }
+    if next is .Some(job) { s.start_job(job.clone()) }
+}
+
+fn State.keep_title(mut s: State, job: Job, words: str) {
+    let .ReadTitle { address, mark, .. } = job else { return }
+    s.titles.insert(address.clone(), Title { mark: mark.clone(), words: words.clone() })
+    s.name_pages()
+    s.read_pages()
+}
+
+fn State.drop_old_titles(mut s: State) {
+    let .Some(report) = s.world.watch.exposed else { return }
+    let pages = [page_of(thing) for thing in report.things]
+    for page in s.titles.keys() { if !pages.contains(page) { let _ = s.titles.remove(page) } }
+}
