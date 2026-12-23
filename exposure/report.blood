@@ -1,0 +1,181 @@
+namespace exposure
+
+@derive(Copy, Eq, Show)
+pub enum Reach { Internet, Unknown, Tailnet, Networks, ThisComputer }
+
+@derive(Eq, Show)
+pub enum Place { Everywhere, Tailnet, Address { ip: str }, Loopback }
+
+@derive(Eq, Show)
+pub enum Offer {
+    App { address: str }
+    Folder { path: str }
+    Text { body: str }
+    Redirect { url: str }
+    Share { name: str, path: str }
+}
+
+@derive(Eq, Show)
+pub struct Entry { pub offer: Offer, pub url: str = "", pub listens: u64 = 0, pub public: bool = false }
+
+@derive(Eq, Show)
+pub struct Tailnet {
+    pub addresses: Vec<str> = []
+    pub open: bool = false
+    pub forwards_loopback: bool = false
+    pub own_ports: Vec<u64> = []
+    pub ssh: Option<bool> = .None
+    pub web_client: bool = false
+    pub entries: Option<Vec<Entry>> = .None
+}
+
+@derive(Eq, Show)
+pub enum What {
+    Offered { entry: Entry, behind: Option<Program> }
+    Listening { number: u64, program: Program }
+    Tunnelled { tunnel: Tunnel }
+    TailscaleSsh
+    TailscaleWebClient
+}
+
+@derive(Eq, Show)
+pub struct Thing {
+    pub what: What
+    pub reach: Reach
+    pub places: Vec<Place> = []
+    pub on_tailnet: bool = false
+    pub firewall_may_block: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Unseen {
+    OtherDevices
+    FirewallRules
+    OtherProgramsTunnels
+    ServeEntries
+    TailscaleSettings
+    PassingUdp { sockets: u64 }
+}
+
+@derive(Eq, Show)
+pub struct Report { pub things: Vec<Thing>, pub unseen: Vec<Unseen> }
+
+pub fn report(seen: Seen, tailnet: Tailnet) -> Report {
+    let things: Vec<Thing> = []
+    let entries: Vec<Entry> = if tailnet.open { tailnet.entries.clone() ?? [] } else { [] }
+    let addresses = [plain(ip) for ip in tailnet.addresses]
+    let ports: Vec<Port> = []
+    for port in seen.ports {
+        let own = tailnet.own_ports.contains(port.number) || entries.any({ entry => entry.listens == port.number })
+        let sockets = [socket.clone() for socket in port.sockets if !(own && addresses.contains(socket.ip))]
+        if !sockets.is_empty() { ports.push(Port { number: port.number, program: port.program.clone(), sockets }) }
+    }
+    let offered: Vec<bool> = [false for _ in ports]
+    for entry in entries {
+        let thing = Thing { what: .Offered { entry: entry.clone(), behind: .None }, reach: if entry.public { .Internet } else { .Tailnet }, on_tailnet: true }
+        if behind(entry, ports) is .Some(at) {
+            offered[at] = true
+            thing.what = .Offered { entry: entry.clone(), behind: .Some(ports[at].program.clone()) }
+            thing.places = places(ports[at], addresses)
+            thing.firewall_may_block = is_on_a_network(thing.places)
+        }
+        things.push(move thing)
+    }
+    for tunnel in seen.tunnels {
+        if tunnel.kind is .TailscaleFunnel && tailnet.entries is .Some(_) { continue }
+        things.push(Thing { what: .Tunnelled(tunnel.clone()), reach: .Unknown })
+    }
+    if tailnet.open && tailnet.ssh == .Some(true) { things.push(Thing { what: .TailscaleSsh, reach: .Tailnet, on_tailnet: true }) }
+    if tailnet.open && tailnet.web_client { things.push(Thing { what: .TailscaleWebClient, reach: .Tailnet, on_tailnet: true }) }
+    for i in 0..ports.len() { if !offered[i] { things.push(listening(ports[i], tailnet, addresses)) } }
+    things.sort_by { a, b => a.reach.rank().cmp(b.reach.rank()) }
+    Report { things, unseen: unseen(seen, tailnet) }
+}
+
+pub fn Report.within(r: Report, reach: Reach) -> Vec<Thing> { [thing.clone() for thing in r.things if thing.reach == reach] }
+
+pub fn Thing.key(thing: Thing) -> str {
+    match thing.what {
+        .Offered { entry, .. } => match entry.offer {
+            .App(address) => "app ${entry.url} $address"
+            .Folder(path) => "folder ${entry.url} $path"
+            .Text(_) => "text ${entry.url}"
+            .Redirect(url) => "redirect ${entry.url} $url"
+            .Share { name, path } => "share $name $path"
+        }
+        .Listening { number, program } => "port $number ${program_name(program)} ${std.text.join([place_name(place) for place in thing.places], " ")}"
+        .Tunnelled(tunnel) => "tunnel ${tunnel.kind.name()} ${tunnel.through}"
+        .TailscaleSsh => "tailscale ssh"
+        .TailscaleWebClient => "tailscale web client"
+    }
+}
+
+priv fn program_name(program: Program) -> str { match program { .Named(name) => name.clone(), .Unseen => "" } }
+
+priv fn place_name(place: Place) -> str { match place { .Everywhere => "everywhere", .Tailnet => "tailnet", .Address(ip) => ip.clone(), .Loopback => "loopback" } }
+
+priv fn Reach.rank(reach: Reach) -> u64 {
+    match reach { .Internet => 0, .Unknown => 1, .Tailnet => 2, .Networks => 3, .ThisComputer => 4 }
+}
+
+priv fn listening(port: Port, tailnet: Tailnet, addresses: Vec<str>) -> Thing {
+    let places = places(port, addresses)
+    let forwarded = tailnet.forwards_loopback && port.sockets.any { socket => socket.ip == "127.0.0.1" }
+    let on_tailnet = tailnet.open && (forwarded || places.contains(.Everywhere) || places.contains(.Tailnet))
+    let on_a_network = is_on_a_network(places)
+    Thing {
+        what: .Listening { number: port.number, program: port.program.clone() }
+        reach: if on_a_network { .Networks } else if on_tailnet { .Tailnet } else { .ThisComputer }
+        places, on_tailnet, firewall_may_block: on_a_network
+    }
+}
+
+priv fn is_on_a_network(places: Vec<Place>) -> bool { places.any { place => place is .Everywhere | .Address(_) } }
+
+priv fn places(port: Port, addresses: Vec<str>) -> Vec<Place> {
+    let found: Vec<Place> = []
+    for socket in port.sockets {
+        let place: Place = if is_everywhere(socket.ip) { .Everywhere } else if is_loopback(socket.ip) { .Loopback } else if addresses.contains(socket.ip) { .Tailnet } else { .Address(socket.ip.clone()) }
+        if !found.contains(place) { found.push(move place) }
+    }
+    move found
+}
+
+priv fn plain(ip: str) -> str {
+    let parsed = std.sys.IpAddr.parse(ip) catch { std.Malformed { .. } => { return ip.clone() } }
+    parsed.text()
+}
+
+priv fn behind(entry: Entry, ports: Vec<Port>) -> Option<u64> {
+    let .App(address) = entry.offer else { return .None }
+    let .Some((host, number)) = host_and_port(address) else { return .None }
+    let local = host == "localhost" || is_loopback(host) || is_everywhere(host)
+    ports.find_index { port => port.number == number && port.sockets.any({ socket =>
+        socket.protocol is .Tcp && (socket.ip == host || is_everywhere(socket.ip) && local || is_loopback(socket.ip) && local)
+    }) }
+}
+
+pub fn host_and_port(address: str) -> Option<(str, u64)> {
+    let scheme = address.find("://") ?? address.len()
+    let rest = if scheme == address.len() { address.clone() } else { address[scheme + 3..address.len()].clone() }
+    rest = rest[0..rest.find("/") ?? rest.len()].clone()
+    let colon = std.text.rfind(rest, ":") ?? rest.len()
+    if colon == rest.len() || rest.ends_with("]") {
+        if scheme == address.len() { return .None }
+        return .Some((unbracketed(rest), if address.starts_with("https") { 443 } else { 80 }))
+    }
+    let port = std.num.parse_u64(rest[colon + 1..rest.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    let host = unbracketed(rest[0..colon].clone())
+    .Some((move host, port))
+}
+
+priv fn unbracketed(host: str) -> str { host.replace("[", "").replace("]", "") }
+
+priv fn unseen(seen: Seen, tailnet: Tailnet) -> Vec<Unseen> {
+    let list: Vec<Unseen> = [.OtherDevices, .FirewallRules]
+    if seen.hides_programs { list.push(.OtherProgramsTunnels) }
+    if tailnet.open && tailnet.entries is .None { list.push(.ServeEntries) }
+    if tailnet.open && tailnet.ssh is .None { list.push(.TailscaleSettings) }
+    if seen.passing_udp > 0 { list.push(.PassingUdp(seen.passing_udp)) }
+    move list
+}

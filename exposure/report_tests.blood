@@ -1,0 +1,108 @@
+namespace exposure.tests
+
+fn port(number: u64, program: str, ips: Vec<str>) -> exposure.Port {
+    exposure.Port { number, program: if program.is_empty() { .Unseen } else { .Named(program.clone()) }, sockets: [exposure.Socket { protocol: .Tcp, ip: ip.clone() } for ip in ips] }
+}
+
+fn app(address: str, public: bool) -> exposure.Entry { exposure.Entry { offer: .App(address.clone()), url: "https://aurora.example.com/", listens: 443, public } }
+
+fn open() -> exposure.Tailnet { exposure.Tailnet { addresses: ["100.64.0.11", "fd7a:115c:a1e0:0:0:0:0:b"], open: true, ssh: .Some(false), entries: .Some([]) } }
+
+fn lines(report: exposure.Report) -> Vec<str> { [line(thing) for thing in report.things] }
+
+fn line(thing: exposure.Thing) -> str {
+    let what = match thing.what {
+        .Offered { entry, behind } => "offer ${entry.url} ${match behind { .Some(.Named(name)) => name.clone(), .Some(.Unseen) => "?", .None => "-" }}"
+        .Listening { number, program } => "$number ${match program { .Named(name) => name.clone(), .Unseen => "?" }}"
+        .Tunnelled(tunnel) => tunnel.kind.name()
+        .TailscaleSsh => "ssh"
+        .TailscaleWebClient => "web"
+    }
+    let marks = "${if thing.on_tailnet { " tailnet" } else { "" }}${if thing.firewall_may_block { " blockable" } else { "" }}"
+    "${std.text.show(thing.reach).replace("Reach.", "")}: $what$marks"
+}
+
+test "ports are grouped by who can reach them" {
+    let seen = exposure.Seen { ports: [
+        port(631, "", ["127.0.0.1", "::1"]), port(3000, "node", ["127.0.0.1"]), port(5432, "postgres", ["0.0.0.0", "::"])
+        port(8384, "syncthing", ["100.64.0.11"]), port(9090, "", ["192.168.1.54"]), port(9091, "", ["fd7a:115c:a1e0::b"])
+    ] }
+    assert lines(exposure.report(seen, open())) == [
+        "Tailnet: 8384 syncthing tailnet", "Tailnet: 9091 ? tailnet"
+        "Networks: 5432 postgres tailnet blockable", "Networks: 9090 ? blockable"
+        "ThisComputer: 631 ?", "ThisComputer: 3000 node"
+    ]
+}
+
+test "an entry and the port it points to are one thing with both facts" {
+    let seen = exposure.Seen { ports: [port(443, "", ["100.64.0.11", "fd7a:115c:a1e0::b"]), port(3000, "node", ["0.0.0.0"]), port(5173, "vite", ["::1"])] }
+    let tailnet = open()
+    tailnet.entries = .Some([app("http://127.0.0.1:3000", true), app("localhost:5173", false)])
+    let report = exposure.report(seen, tailnet)
+    assert lines(report) == ["Internet: offer https://aurora.example.com/ node tailnet blockable", "Tailnet: offer https://aurora.example.com/ vite tailnet"]
+    assert report.things[0].places == [exposure.Place.Everywhere]
+    assert report.things[1].places == [exposure.Place.Loopback]
+}
+
+test "a server that shares its port number with Tailscale stays in the list" {
+    let seen = exposure.Seen { ports: [port(443, "", ["100.64.0.11", "0.0.0.0"]), port(41113, "", ["100.64.0.11"])] }
+    let tailnet = open()
+    tailnet.own_ports = [41113]
+    tailnet.entries = .Some([exposure.Entry { offer: .Folder("/srv/photos"), url: "https://aurora.example.com/photos", listens: 443 }])
+    assert lines(exposure.report(seen, tailnet)) == ["Tailnet: offer https://aurora.example.com/photos - tailnet", "Networks: 443 ? tailnet blockable"]
+}
+
+test "an entry that points at another computer or at nothing has no program" {
+    let seen = exposure.Seen { ports: [port(3000, "node", ["127.0.0.1"])] }
+    let tailnet = open()
+    tailnet.entries = .Some([app("http://192.168.1.20:3000", false), app("http://localhost:4000", false)])
+    assert lines(exposure.report(seen, tailnet)) == [
+        "Tailnet: offer https://aurora.example.com/ - tailnet", "Tailnet: offer https://aurora.example.com/ - tailnet", "ThisComputer: 3000 node"
+    ]
+}
+
+test "nothing is called reachable through a tailnet that is off or closed" {
+    let seen = exposure.Seen { ports: [port(3000, "node", ["127.0.0.1"]), port(5432, "postgres", ["0.0.0.0"]), port(8384, "syncthing", ["100.64.0.11"])] }
+    let tailnet = open()
+    tailnet.open = false
+    tailnet.ssh = .Some(true)
+    tailnet.entries = .Some([app("http://127.0.0.1:3000", true)])
+    assert lines(exposure.report(seen, tailnet)) == ["Networks: 5432 postgres blockable", "ThisComputer: 3000 node", "ThisComputer: 8384 syncthing"]
+}
+
+test "without a network interface of its own, Tailscale hands visitors to the loopback address" {
+    let seen = exposure.Seen { ports: [port(53, "", ["127.0.0.53"]), port(3000, "node", ["127.0.0.1"]), port(3001, "node", ["::1"])] }
+    let tailnet = open()
+    tailnet.forwards_loopback = true
+    assert lines(exposure.report(seen, tailnet)) == ["Tailnet: 3000 node tailnet", "ThisComputer: 53 ?", "ThisComputer: 3001 node"]
+}
+
+test "a tunnel is running and its reach is unknown" {
+    let seen = exposure.Seen { tunnels: [exposure.Tunnel { kind: .Cloudflare }, exposure.Tunnel { kind: .TailscaleFunnel }] }
+    let tailnet = open()
+    tailnet.ssh = .Some(true)
+    assert lines(exposure.report(seen, tailnet)) == ["Unknown: Cloudflare Tunnel", "Tailnet: ssh tailnet"]
+    tailnet.entries = .None
+    let blind = exposure.report(seen, tailnet)
+    assert lines(blind) == ["Unknown: Cloudflare Tunnel", "Unknown: Tailscale Funnel", "Tailnet: ssh tailnet"]
+    assert blind.unseen.contains(.ServeEntries)
+}
+
+test "what can't be seen is always said" {
+    let nothing = exposure.report(exposure.Seen {}, exposure.Tailnet {})
+    assert nothing.things.is_empty()
+    assert nothing.unseen == [exposure.Unseen.OtherDevices, .FirewallRules]
+    let blind = exposure.report(exposure.Seen { hides_programs: true, passing_udp: 4 }, exposure.Tailnet { open: true })
+    assert blind.unseen == [exposure.Unseen.OtherDevices, .FirewallRules, .OtherProgramsTunnels, .ServeEntries, .TailscaleSettings, .PassingUdp(4)]
+}
+
+test "addresses are read the way people and Tailscale write them" {
+    assert exposure.host_and_port("http://127.0.0.1:3000") == .Some(("127.0.0.1", 3000))
+    assert exposure.host_and_port("https+insecure://localhost:8443/admin") == .Some(("localhost", 8443))
+    assert exposure.host_and_port("localhost:5432") == .Some(("localhost", 5432))
+    assert exposure.host_and_port("http://[::1]:8080/") == .Some(("::1", 8080))
+    assert exposure.host_and_port("http://[::1]") == .Some(("::1", 80))
+    assert exposure.host_and_port("https://localhost") == .Some(("localhost", 443))
+    assert exposure.host_and_port("unix:/run/app.sock") == .None
+    assert exposure.host_and_port("localhost") == .None
+}
