@@ -1,9 +1,13 @@
 namespace grayscale.exits
 
-pub fn draw_row(s: State, at: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn draw_slot(s: State, row: Row, at: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col(row.key(at), ui.Box { h: .Fixed(row.height()) }) { mut v => draw_row(s, row, at, w, t, mut v) }
+}
+
+priv fn draw_row(s: State, row: Row, at: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let here = s.at is .Some(chosen) && chosen == at
     let node = w.picked_node()
-    match s.rows[at] {
+    match row {
         .Trouble => draw_trouble(w, t, mut v)
         .Straight => {
             let icon: grayscale.Icon = match w.known.this { .Some(this) => grayscale.system_icon(this), .None => .Laptop }
@@ -13,10 +17,10 @@ pub fn draw_row(s: State, at: u64, w: grayscale.World, t: grayscale.Theme, mut v
             let chosen = w.picked() is .Automatic
             let closest = if chosen { node } else { w.suggestion() }
             let fact = match closest { .Some(peer) => "Tailscale picks the closest, now ${w.short_name_of(peer)}", .None => "Tailscale picks the closest" }
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Refresh), name: "Automatic", fact, chosen, here }, .Some(.Use(.Automatic))) { _v => () }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Automatic", fact, chosen, here }, .Some(.Use(.Automatic))) { _v => () }
         }
         .Suggested(device) => if w.node(device) is .Some(peer) {
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Refresh), name: "Suggested", fact: w.long_name_of(peer), here }, .Some(.Press(at))) { _v => () }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Suggested", fact: w.long_name_of(peer), here }, .Some(.Press(at))) { _v => () }
         }
         .Heading { words, measures, .. } => v.col("heading", ui.Box { h: .Fill, justify: .End }) { mut v =>
             t.section(mut v, "part", words, { mut v =>

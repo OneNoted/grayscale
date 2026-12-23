@@ -332,7 +332,7 @@ test "the places used last come before the long list, and stay put while choosin
     assert !lines(s).contains("# Last used")
     told(mut s, .Ask(.Go(.Exits)))
     let at = lines(s).view_of().find_index({ line => line == "# Last used" }) ?? 0
-    assert at > 0 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "# Mullvad VPN"
+    assert at > 0 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "# Options"
     let before = lines(s)
     choose(mut s, .Country("FI"))
     settled(mut s, .Device("fi-hel-wg-001"))
@@ -360,4 +360,25 @@ test "Mullvad’s servers are in no list of devices" {
     told(mut s, .Ask(.Go(.Devices)))
     assert names(s).len() == 5
     assert !commands(mut s).any({ title => title.contains("-wg-") })
+}
+
+test "the options come before the long list of Mullvad" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+    let all = lines(s)
+    let options = all.find_index({ line => line == "# Options" }) ?? 99
+    assert all[options + 1..options + 4].to_vec() == ["near you", "offer", "# Mullvad VPN"]
+}
+
+test "a country opens and closes in place, and scrolling ends the motion" {
+    let s = vpn()
+    told(mut s, .Exits(.Toggle("true/SE")))
+    let .Some(opened) = s.exits.fold.clone() else { assert false; return }
+    assert opened.open && opened.rows.len() == 3 && s.exits.rows[opened.at] is .Place(place) && place.title == "Gothenburg"
+    told(mut s, .Exits(.Toggle("true/SE")))
+    let .Some(closed) = s.exits.fold.clone() else { assert false; return }
+    assert !closed.open && closed.at == opened.at && closed.rows.len() == 3
+    assert s.exits.folds == 0.0
+    told(mut s, .Exits(.Scroll(10.0)))
+    assert s.exits.fold is .None
 }

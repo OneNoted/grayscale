@@ -17,6 +17,7 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     if w.trouble() is .Some(_) { rows.push(.Trouble) }
     if words.is_empty() { s.list_all(w, mut rows) } else { find(s, w, words, mut rows) }
     rows.push(.End)
+    if rows.len() != s.rows.len() { s.fold = .None }
     s.rows = move rows
     if s.at is .Some(at) && (at >= s.rows.len() || !s.rows[at].is_choice()) { s.at = .None }
     if !words.is_empty() && s.at is .None { s.at = s.rows.find_index { row => row.is_choice() } }
@@ -45,19 +46,19 @@ priv fn State.list_all(s: State, w: grayscale.World, mut rows: Vec<Row>) {
         for country in by_place(devices, far) { s.add_country(devices, country, false, mut rows) }
     }
     if own.is_empty() && !w.has_vpn() { rows.push(.Gap); rows.push(.NoNodes) }
+    if w.has_vpn() { s.add_recent(w, mut rows) }
+    if w.prefs() is .Some(_) {
+        rows.push(.Heading { words: "Options", measures: false, tight: false })
+        rows.push(.NearYou)
+        rows.push(.Offer)
+    }
     if w.has_vpn() {
-        s.add_recent(w, mut rows)
         rows.push(.Heading { words: "Mullvad VPN", measures: false, tight: false })
         let servers = w.servers()
         for country in by_place(servers, [i for i in 0..servers.len()]) { s.add_country(servers, country, true, mut rows) }
     } else {
         rows.push(.Gap)
         rows.push(.NoVpn)
-    }
-    if w.prefs() is .Some(_) {
-        rows.push(.Heading { words: "Options", measures: false, tight: false })
-        rows.push(.NearYou)
-        rows.push(.Offer)
     }
 }
 

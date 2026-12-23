@@ -33,7 +33,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         }
         .Press(row) => return s.press(row, w)
         .PressCurrent => if s.at is .Some(at) { return s.press(at, w) }
-        .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
+        .Scroll(dy) => { s.fold = .None; let _ = s.list.scroll_by(dy) }
         .Measure => {
             if is_measuring(s, w) { s.waiting = []; return [] }
             let devices = w.devices()
@@ -46,7 +46,11 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
 
 priv fn State.toggle(mut s: State, place: str, w: grayscale.World) {
     if s.open.find_index({ other => other == place }) is .Some(i) { let _ = s.open.try_remove(i) } else { s.open.push(place.clone()) }
+    let before = std.mem.replace(mut s.rows, [])
+    let from = ui.engine.points(s.list.offset())
     s.arrange(w)
+    s.fold = fold_between(before, s.rows, place, from)
+    if s.fold is .Some(fold) { s.folds += if fold.open { 1.0 } else { -1.0 } }
 }
 
 priv fn State.press(mut s: State, at: u64, w: grayscale.World) -> Vec<grayscale.Ask> {
