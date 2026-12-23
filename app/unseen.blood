@@ -36,21 +36,13 @@ fn keep_watch(mut state: State, lines: Lines, mut halts: Halts, options: Options
     let c = Clockwork { now: std.sys.Clock.now() }
     c.tell(mut state, .Seen(false))
     loop {
+        if state.leaving { return false }
         hand_over(mut state, lines, mut halts, options)
         let heard = lines.inbox.recv_timeout(c.wait())
         c.now = std.sys.Clock.now()
         if move heard is .Ok(event) { c.tell(mut state, .Arrived(move event)) }
         c.fire(mut state)
-        if state.leaving || !is_there(options.seat) { return false }
+        if !options.here.is_present() { return false }
         if std.mem.replace(mut state.called, false) { return true }
     }
-}
-
-priv fn is_there(seat: str) -> bool needs { std.sys.Fs } { !seat.starts_with("/") || (std.sys.Fs.exists(seat) ?? true) }
-
-pub fn find_seat() -> str needs { std.sys.Env } {
-    if std.sys.Env.var("WAYLAND_DISPLAY") is .Some(name) && !name.is_empty() {
-        return if name.starts_with("/") { name.clone() } else { std.path.join(std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", name) }
-    }
-    std.sys.Env.var("DISPLAY") ?? ""
 }

@@ -9,7 +9,7 @@ pub enum Event {
     Files { news: files.News }
     Dressed { tones: Option<Tones> }
     Called { screen: str }
-    Replaced
+    Replaced { waits: bool, shows: bool }
     Peeked { id: u64, sight: folders.Sight }
 }
 

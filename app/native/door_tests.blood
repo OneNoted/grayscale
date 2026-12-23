@@ -4,39 +4,148 @@ fn entry_name(move entry: Entry) -> str needs { std.sys.Fs, std.sys.Net } {
     match move entry { .Mine(door) => { door.close(); "Mine" }, .Theirs => "Theirs", .Alone => "Alone" }
 }
 
+fn heard(inbox: std.sync.Channel<Event>) -> str {
+    match inbox.recv_timeout(200_000_000) {
+        .Ok(event) => match event { .Called(screen) => "called $screen", .Replaced { waits, shows } => "replaced waits $waits shows $shows", _ => "something else" }
+        .Err(_) => "nothing"
+    }
+}
+
+fn answers(folder: str, here: Here, carries: bool, callers: Vec<Caller>) -> Vec<str>
+    needs { std.tasks.Tasks, Wake, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+{
+    let found: Vec<str> = []
+    let entry = come_in(folder, "grayscale", Caller { seat: here.seat.clone() })
+    let door: Option<Door> = match move entry { .Mine(own) => .Some(move own), .Theirs | .Alone => .None }
+    if move door is .Some(door) {
+        let inbox = std.sync.Channel.unbounded<Event>()
+        let window = std.sync.Shared.new_atomic<u64>(0)
+        let stop = std.sync.WaitFlag.new()
+        let carrying = std.sync.Atomic.new<u64>(if carries { 1 } else { 0 })
+        scope {
+            let greeter = fork {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                mind_door(mailbox, door, here, carrying, stop)
+                mailbox.close()
+            }
+            for caller in callers {
+                nudge_door(door.path)
+                found.push("${std.text.show(knock(door.path, caller, std.sys.Clock.now() + 1_000_000_000)).replace("Reply.", "")}, ${heard(inbox)}")
+                if caller.version == VERSION && caller.seat == here.seat && !here.is_replaced() { found.push(entry_name(come_in(folder, "grayscale", caller))); let _ = heard(inbox) }
+            }
+            stop.notify_all()
+            nudge_door(door.path)
+            std.tasks.Task.join_ok(move greeter)
+        }
+        door.close()
+        inbox.release()
+        window.release_atomic()
+        stop.close()
+    }
+    move found
+}
+
 test "the first one keeps the door, a second one calls and leaves, and a stale door is replaced" {
     provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
         let folder = std.r#test.TempDir.with_prefix("grayscale")?
         defer std.r#test.TempDir.close_quiet(move folder)
         std.sys.write_text(folder.join("grayscale.sock")?, "left behind")?
-        let inbox = std.sync.Channel.unbounded<Event>()
-        defer inbox.release()
-        let window = std.sync.Shared.new_atomic<u64>(0)
-        defer window.release_atomic()
-        let stop = std.sync.WaitFlag.new()
-        defer stop.close()
-        let .Mine(door) = come_in(folder.path(), "grayscale", Caller { seat: "one" }) else { assert false; return }
-        scope {
-            let greeter = fork {
-                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                mind_door(mailbox, door, "one", stop)
-                mailbox.close()
-            }
-            defer { stop.notify_all(); nudge_door(door.path); std.tasks.Task.join_ok(move greeter) }
-            assert entry_name(come_in(folder.path(), "grayscale", Caller { seat: "one", screen: "files" })) == "Theirs"
-            assert inbox.recv_timeout(1_000_000_000) is .Ok(.Called(screen)) && screen == "files"
-            assert entry_name(come_in(folder.path(), "grayscale", Caller { seat: "one", shows: false })) == "Theirs"
-            nudge_door(door.path)
-            assert knock(door.path, Caller { seat: "two" }) is .Moving
-            assert inbox.recv_timeout(1_000_000_000) is .Ok(.Replaced)
-        }
-        door.close()
+        let callers = [Caller { seat: "one", screen: "files" }, Caller { seat: "one", shows: false }, Caller { seat: "two" }]
+        assert answers(folder.path(), Here { seat: "one" }, false, callers.to_vec()) == [
+            "Yes, called files", "Theirs", "Yes, nothing", "Theirs", "Moving, replaced waits false shows true"
+        ]
         assert !std.sys.Fs.exists(folder.join("grayscale.sock")?)?
-        let .Mine(next) = come_in(folder.path(), "grayscale", Caller { seat: "two" }) else { assert false; return }
-        next.close()
+        assert entry_name(come_in(folder.path(), "grayscale", Caller { seat: "two" })) == "Mine"
         assert entry_name(come_in("", "grayscale", Caller {})) == "Alone"
         assert entry_name(come_in(folder.join("missing")?, "grayscale", Caller {})) == "Alone"
     }
+}
+
+test "another version makes the old one go, at once or when its files are done" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let here = Here { seat: "one" }
+        let callers = [Caller { seat: "one", version: "0.0.1" }, Caller { seat: "one", version: "99.0.0", shows: false }, Caller { seat: "two" }]
+        assert answers(folder.path(), here, false, callers.to_vec()) == ["Moving, replaced waits false shows true", "Moving, replaced waits false shows false", "Moving, replaced waits false shows true"]
+        assert answers(folder.path(), here, true, callers.to_vec()) == ["Busy, replaced waits true shows true", "Busy, replaced waits true shows false", "Moving, replaced waits false shows true"]
+    }
+}
+
+test "a copy whose own program was replaced or removed goes, also for a caller of its own version" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let program = folder.join("program")?
+        std.sys.write_text(program, "old")?
+        let here = Here.at("one", program)
+        let caller = Caller { seat: "one" }
+        assert answers(folder.path(), here, false, [caller.clone()].to_vec())[0] == "Yes, called "
+        std.sys.write_text(folder.join("new")?, "new")?
+        std.sys.Fs.rename(folder.join("new")?, program)?
+        assert answers(folder.path(), here, false, [caller.clone()].to_vec()) == ["Moving, replaced waits false shows true"]
+        std.sys.Fs.remove(program)?
+        assert answers(folder.path(), here, true, [caller].to_vec()) == ["Busy, replaced waits true shows true"]
+        assert !(Here.at("one", folder.join("never there")?)).is_replaced()
+    }
+}
+
+test "someone who never answers, or answers a letter at a time, is not waited for" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let entry = come_in(folder.path(), "grayscale", Caller {})
+        let asked = std.sys.Clock.now()
+        assert entry_name(come_in(folder.path(), "grayscale", Caller {})) == "Alone"
+        let took = std.sys.Clock.now() - asked
+        assert took >= 3_500_000_000 && took < 5_000_000_000
+        assert entry_name(move entry) == "Mine"
+        assert dribbled(200_000_000)? < 400_000_000
+    }
+}
+
+fn dribbled(patience_ns: u64) -> u64 needs { std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let (near, far) = std.sys.Unix.pair_nonblocking()?
+    let took: u64 = 0
+    let words = "unread"
+    scope {
+        let dribble = fork { for _ in 0..12 { std.sys.Net.send(far, std.bytes.of_str("a").view_of()) ?? (); std.sys.Clock.sleep(std.time.millis(50)) } }
+        let began = std.sys.Clock.now()
+        words = read_line(near, began + patience_ns) ?? "failed"
+        took = std.sys.Clock.now() - began
+        std.tasks.Task.join_ok(move dribble)
+    }
+    std.sys.Net.close_quiet(move near)
+    std.sys.Net.close_quiet(move far)
+    if words.is_empty() { took } else { 1_000_000_000_000 }
+}
+
+test "a desktop that was left and entered again is another one, although its socket has the same name" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let place = folder.join("wayland-1")?
+        std.sys.write_text(place, "")?
+        let first = Here.at(place, "")
+        assert first.is_present() && Here.at(place, "") == first
+        std.sys.write_text(folder.join("keeps the inode")?, "")?
+        std.sys.Fs.remove(place)?
+        assert !first.is_present()
+        std.sys.Clock.sleep(std.time.millis(20))
+        std.sys.write_text(place, "")?
+        assert !first.is_present() && Here.at(place, "").seat != first.seat
+        assert Here.at("other-machine:10.0", "").is_present()
+        assert Here.at(folder.join("not a file")?, "").is_present()
+    }
+}
+
+test "the desktop is known by its socket, on Wayland and on X11" {
+    assert seat_place("wayland-1", "/run/user/1000", ":0") == "/run/user/1000/wayland-1"
+    assert seat_place("/elsewhere/wayland-0", "/run/user/1000", "") == "/elsewhere/wayland-0"
+    assert seat_place("", "/run/user/1000", ":0") == "/tmp/.X11-unix/X0"
+    assert seat_place("", "", ":12.1") == "/tmp/.X11-unix/X12"
+    assert seat_place("", "", "unix:3") == "/tmp/.X11-unix/X3"
+    for far in ["localhost:10.0", "", ":", ":x", "a:b:c"] { assert seat_place("", "", far) == far }
 }
 
 test "starting at login writes one file and removes it again" {

@@ -19,7 +19,7 @@ pub struct Options {
     pub help: bool = false
     pub drawing: bool = false
     pub play: str = ""
-    pub seat: str = ""
+    pub here: Here = Here {}
     pub wardrobe: Wardrobe = Wardrobe {}
 }
 

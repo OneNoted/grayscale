@@ -17,6 +17,7 @@ priv fn hand_over(mut state: State, lines: Lines, mut halts: Halts, options: Opt
     for ticket in std.mem.replace(mut state.jobs, []) { lines.send(ticket.clone()) }
     for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
     lines.keep_pace(state.pace(options.every_ms))
+    lines.keep_carrying(state.is_needed())
 }
 
 priv fn sharpness(mut runner: ui.app.Runner<ui.app.Main, Msg>, state: State, drawing: bool) -> Option<ui.WindowInfo> needs { ui.WindowHost } {
@@ -74,7 +75,7 @@ fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, mo
     scope {
         let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, settings) }) }
-        if door is .Some(_) { crew.push_linear(fork { lines.greet(door, options.seat) }) }
+        if door is .Some(_) { crew.push_linear(fork { lines.greet(door, options.here) }) }
         let hidden = options.hidden && state.world.wishes.stay
         loop {
             if !hidden {
@@ -110,8 +111,8 @@ pub fn main() -> u8 {
         let _ = Heap.tune(TRIM_THRESHOLD, 2_097_152)
         let options = Options.parse(std.os.args())
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
-        options.seat = find_seat()
-        let caller = Caller { shows: !options.hidden, seat: options.seat.clone(), screen: options.open.clone() }
+        options.here = find_here()
+        let caller = Caller { shows: !options.hidden, seat: options.here.seat.clone(), screen: options.open.clone() }
         let entry: Entry = if options.drawing { .Alone } else { come_in(std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", door_name(options.socket), caller) }
         let door: Option<Door> = match move entry { .Mine(own) => .Some(move own), .Alone => .None, .Theirs => return 0 }
         defer { if move door is .Some(own) { own.close() } }

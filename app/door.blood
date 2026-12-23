@@ -1,20 +1,22 @@
 namespace grayscale
 
 @derive(Eq, Show)
-pub struct Caller { pub shows: bool = true, pub seat: str = "", pub screen: str = "" }
+pub struct Caller { pub shows: bool = true, pub seat: str = "", pub screen: str = "", pub version: str = VERSION }
 
 pub struct Door { pub path: str, latch: std.os.Fd, listener: std.os.Fd }
 
 pub enum Entry { Mine { door: Door }, Theirs, Alone }
 
 @derive(Copy, Eq, Show)
-priv enum Reply { Yes, Moving, Silent }
+priv enum Reply { Yes, Busy, Moving, Silent }
 
-priv const TRIES: u64 = 40
+priv const PATIENCE_NS: u64 = 4_000_000_000
 priv const TRY_MS: i64 = 50
+priv const BUSY_MS: i64 = 1000
 priv const LISTENS_NS: u64 = 1_000_000_000
 priv const ANSWERS_NS: u64 = 2_000_000_000
 priv const LONGEST_CALL: u64 = 1024
+priv const CALLERS: i32 = 128
 
 pub fn door_name(socket: str) -> str {
     if socket == tailscale.SOCKET { return "grayscale" }
@@ -23,12 +25,12 @@ pub fn door_name(socket: str) -> str {
     "grayscale-$sum"
 }
 
-pub fn Caller.encode(c: Caller) -> str { "${if c.shows { "show" } else { "stay" }}\t${one_word(c.seat)}\t${one_word(c.screen)}\n" }
+pub fn Caller.encode(c: Caller) -> str { "${if c.shows { "show" } else { "stay" }}\t${one_word(c.seat)}\t${one_word(c.screen)}\t${one_word(c.version)}\n" }
 
 pub fn Caller.decode(line: str) -> Option<Caller> {
     let parts = line.split("\t")
-    if parts.len() != 3 || !(parts[0] == "show" || parts[0] == "stay") { return .None }
-    .Some(Caller { shows: parts[0] == "show", seat: parts[1].clone(), screen: parts[2].clone() })
+    if parts.len() < 4 || !(parts[0] == "show" || parts[0] == "stay") { return .None }
+    .Some(Caller { shows: parts[0] == "show", seat: parts[1].clone(), screen: parts[2].clone(), version: parts[3].clone() })
 }
 
 priv fn one_word(text: str) -> str { text.replace("\t", " ").replace("\n", " ") }
@@ -36,18 +38,31 @@ priv fn one_word(text: str) -> str { text.replace("\t", " ").replace("\n", " ") 
 pub fn come_in(folder: str, name: str, caller: Caller) -> Entry needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     if folder.is_empty() { return .Alone }
     let path = std.path.join(folder, "$name.sock")
-    for _ in 0..TRIES {
+    let asks = caller.clone()
+    let until = std.sys.Clock.now() + PATIENCE_NS
+    loop {
         match take_door(std.path.join(folder, "$name.lock"), path) {
             .Ok(.Some(door)) => return .Mine(move door)
             .Ok(.None) => {}
             .Err(_) => return .Alone
         }
-        match knock(path, caller) {
-            .Yes => return .Theirs
-            .Moving | .Silent => std.sys.Clock.sleep(std.time.millis(TRY_MS))
+        if std.sys.Clock.now() >= until { return .Alone }
+        let pause = TRY_MS
+        match knock(path, asks, until) {
+            .Yes => {
+                if asks == caller { return .Theirs }
+                asks = caller.clone()
+                continue
+            }
+            .Busy => {
+                until = std.sys.Clock.now() + PATIENCE_NS
+                asks.shows = false
+                pause = BUSY_MS
+            }
+            .Moving | .Silent => {}
         }
+        std.sys.Clock.sleep(std.time.millis(pause))
     }
-    .Alone
 }
 
 priv fn take_door(lock: str, path: str) -> Result<Option<Door>, std.sys.IoError> needs { std.sys.Fs, std.sys.Unix, std.sys.Net } {
@@ -60,7 +75,7 @@ priv fn take_door(lock: str, path: str) -> Result<Option<Door>, std.sys.IoError>
             return .Ok(.None)
         }
         if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
-        let listener = std.sys.Unix.listen(path, 8)?
+        let listener = std.sys.Unix.listen(path, CALLERS)?
         errdefer std.sys.Net.close_quiet(move listener)
         std.sys.Net.set_nonblocking(listener, true)?
         .Ok(.Some(Door { path: path.clone(), latch: move latch, listener: move listener }))
@@ -74,13 +89,13 @@ pub fn Door.close(move door: Door) needs { std.sys.Fs, std.sys.Net } {
     std.sys.Fs.close_quiet(move latch)
 }
 
-priv fn knock(path: str, caller: Caller) -> Reply needs { std.sys.Unix, std.sys.Net, std.sys.Poll } {
+priv fn knock(path: str, caller: Caller, until: u64) -> Reply needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     try {
         let fd = std.sys.Unix.connect(path)?
         defer std.sys.Net.close_quiet(move fd)
         std.sys.Net.set_nonblocking(fd, true)?
         std.sys.Net.send(fd, std.bytes.of_str(caller.encode()).view_of())?
-        match read_line(fd, ANSWERS_NS)? { "yes" => .Yes, "moving" => .Moving, _ => .Silent }
+        match read_line(fd, std.num.min(until, std.sys.Clock.now() + ANSWERS_NS))? { "yes" => .Yes, "busy" => .Busy, "moving" => .Moving, _ => .Silent }
     } catch { std.sys.IoError { .. } => .Silent }
 }
 
@@ -89,7 +104,7 @@ pub fn nudge_door(path: str) needs { std.sys.Unix, std.sys.Net } {
     std.sys.Net.close_quiet(move fd)
 }
 
-priv fn read_line(fd: std.os.Fd, patience_ns: u64) -> str needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+priv fn read_line(fd: std.os.Fd, until: u64) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     defer { std.sys.Poll.close(mut poller) ?? () }
     std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
@@ -98,8 +113,9 @@ priv fn read_line(fd: std.os.Fd, patience_ns: u64) -> str needs { std.sys.Net, s
     loop {
         let got: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut heard, 512)?) } catch { e => if e.kind is .WouldBlock { .None } else { .Some(0) } }
         if got is .None {
+            let now = std.sys.Clock.now()
             events.clear()
-            if std.sys.Poll.wait(mut poller, mut events, .Some(patience_ns))? == 0 { return "" }
+            if now >= until || std.sys.Poll.wait(mut poller, mut events, .Some(until - now))? == 0 { return "" }
             continue
         }
         let words = std.text.from_utf8(heard.view_of().to_vec()) catch { std.Malformed { .. } => { return "" } }
@@ -109,11 +125,13 @@ priv fn read_line(fd: std.os.Fd, patience_ns: u64) -> str needs { std.sys.Net, s
     }
 }
 
-pub fn mind_door(mailbox: Mailbox, door: Door, seat: str, stop: std.sync.WaitFlag) needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll } {
-    attend(mailbox, door, seat, stop) ?? ()
+pub fn mind_door(mailbox: Mailbox, door: Door, here: Here, carrying: std.sync.Atomic<u64>, stop: std.sync.WaitFlag) needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
+    attend(mailbox, door, here, carrying, stop) ?? ()
 }
 
-priv fn attend(mailbox: Mailbox, door: Door, seat: str, stop: std.sync.WaitFlag) needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+priv fn attend(mailbox: Mailbox, door: Door, here: Here, carrying: std.sync.Atomic<u64>, stop: std.sync.WaitFlag)
+    needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
+{
     let poller = std.sys.Poll.open()?
     defer { std.sys.Poll.close(mut poller) ?? () }
     std.sys.Poll.register_fd(mut poller, door.listener.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
@@ -126,15 +144,24 @@ priv fn attend(mailbox: Mailbox, door: Door, seat: str, stop: std.sync.WaitFlag)
             let .Some(fd) = move accepted else { break }
             defer std.sys.Net.close_quiet(move fd)
             if stop.is_set() { return }
-            answer_call(mailbox, fd, seat) ?? ()
+            answer_call(mailbox, fd, here, carrying.load(.Acquire) != 0) ?? ()
         }
     }
 }
 
-priv fn answer_call(mailbox: Mailbox, fd: std.os.Fd, seat: str) needs { Wake, std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+priv fn answer_call(mailbox: Mailbox, fd: std.os.Fd, here: Here, carries: bool) needs { Wake, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Net.set_nonblocking(fd, true)?
-    let .Some(caller) = Caller.decode(read_line(fd, LISTENS_NS)?) else { return }
-    let moving = !caller.seat.is_empty() && caller.seat != one_word(seat)
-    std.sys.Net.send(fd, std.bytes.of_str(if moving { "moving\n" } else { "yes\n" }).view_of())?
-    if moving { mailbox.post(.Replaced) } else if caller.shows { mailbox.post(.Called(caller.screen.clone())) }
+    let .Some(caller) = Caller.decode(read_line(fd, std.sys.Clock.now() + LISTENS_NS)?) else { return }
+    let elsewhere = !caller.seat.is_empty() && caller.seat != one_word(here.seat)
+    let outdated = caller.version != VERSION || here.is_replaced()
+    if elsewhere || (outdated && !carries) {
+        std.sys.Net.send(fd, std.bytes.of_str("moving\n").view_of())?
+        mailbox.post(.Replaced { waits: false, shows: caller.shows })
+    } else if outdated {
+        std.sys.Net.send(fd, std.bytes.of_str("busy\n").view_of())?
+        mailbox.post(.Replaced { waits: true, shows: caller.shows })
+    } else {
+        std.sys.Net.send(fd, std.bytes.of_str("yes\n").view_of())?
+        if caller.shows { mailbox.post(.Called(caller.screen.clone())) }
+    }
 }

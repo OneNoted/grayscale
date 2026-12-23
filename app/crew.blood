@@ -20,6 +20,7 @@ pub struct Lines {
     busy: std.sync.Atomic<u64>
     pace: std.sync.Atomic<u64>
     purse: folders.Purse
+    carrying: std.sync.Atomic<u64>
 }
 
 pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
@@ -37,6 +38,7 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
         busy: std.sync.Atomic.new<u64>(CREW.len() + greeters)
         pace: std.sync.Atomic.new<u64>(every_ms)
         purse: folders.Purse.new()
+        carrying: std.sync.Atomic.new<u64>(0)
     }
 }
 
@@ -57,6 +59,8 @@ pub fn Lines.close(move l: Lines) {
 pub fn Lines.keep_pace(l: Lines, every_ms: u64) {
     if l.pace.swap(every_ms, .AcqRel) > every_ms { let _ = l.nudges.try_send(true) }
 }
+
+pub fn Lines.keep_carrying(l: Lines, carries: bool) { l.carrying.store(if carries { 1 } else { 0 }, .Release) }
 
 pub fn Lines.send(l: Lines, move ticket: Ticket) {
     let _ = if ticket.job.is_aside() { l.aside.try_send(move ticket) } else { l.jobs.try_send(move ticket) }
@@ -84,9 +88,9 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
     l.sign_off()
 }
 
-fn Lines.greet(l: Lines, door: Option<Door>, seat: str) needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+fn Lines.greet(l: Lines, door: Option<Door>, here: Here) needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
     let mailbox = Mailbox { events: l.inbox.sink(), window: l.window.share() }
-    if door is .Some(own) { mind_door(mailbox, own, seat, l.stop) }
+    if door is .Some(own) { mind_door(mailbox, own, here, l.carrying, l.stop) }
     mailbox.close()
     l.sign_off()
 }

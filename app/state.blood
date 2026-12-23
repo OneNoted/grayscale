@@ -42,6 +42,7 @@ pub struct State {
     pub unseen: bool = false
     pub called: bool = false
     pub leaving: bool = false
+    pub outdated: bool = false
     meant: Option<Way> = .None
     pub proc: str = ""
     update_asked: i64 = 0
@@ -141,6 +142,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
     s.make_room()
+    if s.outdated && !s.leaving && !s.is_needed() { s.grant(.Quit, mut cmds) }
 }
 
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
@@ -195,7 +197,13 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             if !screen.is_empty() { s.opening = move screen; cmds.send(.OpenFirst) }
             s.called = true
         }
-        .Replaced => s.grant(.Quit, mut cmds)
+        .Replaced { waits, shows } => {
+            if !waits { s.grant(.Quit, mut cmds); return }
+            s.outdated = true
+            if !shows { return }
+            s.called = true
+            s.explain_update(mut cmds)
+        }
         .Files(news) => s.grant_all(s.files.hear(move news, s.shows(.Files)), mut cmds)
         .Peeked { .. } => {}
     }
@@ -209,7 +217,12 @@ priv fn State.be_seen(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
     if s.toast is .Some(toast) && toast.ink != .Danger { s.toast = .None }
     if !s.bell.files.is_empty() { cmds.after(std.time.millis(FILES_MS), .Settle(s.bell.batch)) }
     if on { s.look(mut cmds) }
+    if on && s.outdated { s.explain_update(mut cmds) }
 }
+
+pub fn State.is_needed(s: State) -> bool { s.files.is_carrying() || (s.outdated && !s.unseen && s.files.has_failed()) }
+
+priv fn State.explain_update(mut s: State, mut cmds: ui.Cmds<Msg>) { s.say("The new version opens when your files are done.", .Accent, .None, mut cmds) }
 
 priv fn State.shows(s: State, screen: Screen) -> bool { !s.unseen && s.screen == screen }
 

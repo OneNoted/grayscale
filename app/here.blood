@@ -1,0 +1,30 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Here { pub place: str = "", pub seat: str = "", pub program: str = "", pub mark: str = "" }
+
+pub fn find_here() -> Here needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let place = seat_place(std.sys.Env.var("WAYLAND_DISPLAY") ?? "", std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", std.sys.Env.var("DISPLAY") ?? "")
+    Here.at(place, std.sys.Process.self_path() ?? "")
+}
+
+pub fn Here.at(place: str, program: str) -> Here needs { std.sys.Fs } { Here { place: place.clone(), seat: seat_at(place), program: program.clone(), mark: file_mark(program) } }
+
+pub fn seat_place(wayland: str, folder: str, display: str) -> str {
+    if !wayland.is_empty() { return if wayland.starts_with("/") { wayland.clone() } else { std.path.join(folder, wayland) } }
+    let parts = display.split(":")
+    if parts.len() != 2 || !(parts[0].is_empty() || parts[0] == "unix") { return display.clone() }
+    let number = std.num.parse_u64(parts[1].split(".")[0]) catch { std.Malformed { .. } | std.Overflow { .. } => { return display.clone() } }
+    "/tmp/.X11-unix/X$number"
+}
+
+priv fn seat_at(place: str) -> str needs { std.sys.Fs } {
+    if !place.starts_with("/") { return place.clone() }
+    match look_at(place) { .Some(stat) => "$place ${stat.inode} ${stat.modified.ns}", .None => place.clone() }
+}
+
+priv fn file_mark(path: str) -> str needs { std.sys.Fs } { match look_at(path) { .Some(stat) => "${stat.dev} ${stat.inode}", .None => "" } }
+
+pub fn Here.is_present(h: Here) -> bool needs { std.sys.Fs } { h.seat == h.place || seat_at(h.place) == h.seat }
+
+pub fn Here.is_replaced(h: Here) -> bool needs { std.sys.Fs } { !h.mark.is_empty() && file_mark(h.program) != h.mark }

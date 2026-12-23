@@ -66,6 +66,10 @@ pub enum Msg {
     Close
 }
 
+pub fn State.is_carrying(s: State) -> bool { s.transfers.any { x => !x.is_over() } }
+
+pub fn State.has_failed(s: State) -> bool { s.transfers.any { x => x.stage is .Over(.Refused(_)) } }
+
 pub fn State.waiting(s: State) -> Vec<tailscale.WaitingFile> { if s.inbox is .Ready(files) { files.clone() } else { [] } }
 
 pub fn State.saving(s: State, name: str) -> Option<view Transfer> {

@@ -44,15 +44,15 @@ test "a second start opens the screen it asked for, and one from another desktop
     c.tell(mut s, .Seen(false))
     told_unseen(mut c, mut s, .Called("devices/nas"))
     assert s.called && !s.leaving && s.screen is .Devices && s.devices.chosen == .Some("n2")
-    told_unseen(mut c, mut s, .Replaced)
+    told_unseen(mut c, mut s, .Replaced { waits: false, shows: true })
     assert s.leaving
 }
 
 test "a call is one line that says what it wants" {
     let caller = Caller { shows: false, seat: "/run/user/1/wayland-1", screen: "files/a\tb\n" }
-    assert caller.encode() == "stay\t/run/user/1/wayland-1\tfiles/a b \n"
-    assert Caller.decode("show\t:0\t") == .Some(Caller { seat: ":0" })
-    for odd in ["", "show", "GET / HTTP/1.1", "quit\t\t"] { assert Caller.decode(odd) is .None }
+    assert caller.encode() == "stay\t/run/user/1/wayland-1\tfiles/a b \t$VERSION\n"
+    assert Caller.decode("show\t:0\t\t9.9\tsomething new") == .Some(Caller { seat: ":0", version: "9.9" })
+    for odd in ["", "show", "GET / HTTP/1.1", "quit\t\t\t", "show\t:0\t"] { assert Caller.decode(odd) is .None }
 }
 
 test "each daemon has its own door" {
@@ -92,4 +92,42 @@ test "without a window the computer is looked over every two minutes" {
     assert s.world.is_survey_due(.Loosely) && !s.world.is_survey_due(.Unseen)
     s.world.now.ns += 30_000_000_000
     assert s.world.is_survey_due(.Unseen)
+}
+
+fn sending(id: u64) -> files.Transfer { files.Transfer { load: files.Load { id, name: "harbour.jpg", peer: "nas", errand: .Save("/tmp") }, size: 12 } }
+
+test "an old version finishes its files, says why it is still there, and goes when they are done" {
+    let s = grayscale.tests.connected()
+    s.files.transfers = [sending(7), sending(8)]
+    let c = Clockwork {}
+    c.tell(mut s, .Seen(false))
+    told_unseen(mut c, mut s, .Replaced { waits: true, shows: false })
+    assert !s.leaving && !s.called
+    told_unseen(mut c, mut s, .Replaced { waits: true, shows: true })
+    assert !s.leaving && s.called
+    c.tell(mut s, .Seen(true))
+    assert s.toast is .Some(toast) && toast.words == "The new version opens when your files are done."
+    told_unseen(mut c, mut s, .Files(.Ended { id: 7, ending: .Sent }))
+    assert !s.leaving
+    told_unseen(mut c, mut s, .Files(.Ended { id: 8, ending: .Stopped }))
+    assert s.leaving
+}
+
+test "an old version stays with a file that failed until its window is closed" {
+    let s = grayscale.tests.connected()
+    s.files.transfers = [sending(7)]
+    let c = Clockwork {}
+    told_unseen(mut c, mut s, .Replaced { waits: true, shows: true })
+    told_unseen(mut c, mut s, .Files(.Ended { id: 7, ending: .Refused("the connection was lost") }))
+    assert !s.leaving && s.is_needed()
+    assert s.toast is .Some(toast) && toast.words.contains("harbour.jpg") && toast.ink is .Danger
+    c.tell(mut s, .Seen(false))
+    assert s.leaving
+}
+
+test "an old version whose files finished meanwhile goes at once" {
+    let s = grayscale.tests.connected()
+    let c = Clockwork {}
+    told_unseen(mut c, mut s, .Replaced { waits: true, shows: true })
+    assert s.leaving
 }
