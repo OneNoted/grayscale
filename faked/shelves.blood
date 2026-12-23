@@ -37,6 +37,21 @@ priv const STAYED: str = """
     Next summer: book the boat house in March, before everyone else does.
     """
 
+priv const SOURDOUGH: str = """
+    Sourdough, the short version
+
+    Evening   100 g starter, 350 g water, 500 g flour. Stir, wait an hour.
+              Add 10 g salt. Fold four times, half an hour apart.
+    Night     Leave it on the counter. Colder than 18 degrees? Give it longer.
+    Morning   Shape it, let it rest for an hour, heat the oven to 250 degrees.
+              25 minutes with the lid on, 20 minutes without.
+
+    Notes
+    - The rye flour from the market drinks more water. Add 20 g.
+    - Too flat last time: folded it only twice.
+    - Freeze half of it in slices.
+    """
+
 priv const THINGS: [str; 8] = ["ferry", "pier", "lighthouse", "regatta", "gulls", "breakwater", "dunes", "boat house"]
 priv const TIMES: [str; 6] = ["at noon", "at dusk", "after rain", "from the deck", "in fog", "at dawn"]
 
@@ -62,7 +77,7 @@ priv fn odd_ones() -> Vec<Item> {
         Item { size: .Some(2_000_000), inside: .Half(9), ..picture("Odd ones/cut short.jpg", 9, false) }
         Item { path: "Odd ones/broken.jpg", size: .Some(90_000), inside: .Nonsense }
         Item { path: "Odd ones/as big as a city.jpg", size: .Some(300_000), inside: .Endless }
-        Item { path: "Odd ones/see-through.png", size: .Some(400_000), inside: .Drawing(2) }
+        Item { path: "Odd ones/see-through.png", size: .Some(see_through(2).len()), inside: .Drawing(2) }
         Item { path: "Odd ones/a very long name that somebody wrote in one go without ever thinking about lists.txt", size: .Some(12) }
         Item { path: "Odd ones/really a film.txt", size: .Some(40_000), inside: .Nonsense }
     ].to_vec()
@@ -92,6 +107,11 @@ priv fn family_drive() -> Drive {
     }
 }
 
+priv fn waiting_item(file: Waiting) -> Item {
+    let inside: Inside = if file.name.ends_with(".jpg") { .Picture { scene: 8, w: 1800, h: 1200, small: true, turn: 1 } } else if file.name.ends_with(".txt") { .Words(SOURDOUGH) } else { .Letters }
+    Item { path: file.name.clone(), size: .Some(file.size), inside }
+}
+
 priv fn contents_of(item: Item) -> Vec<u8> {
     let size = item.size ?? 0
     let body: Vec<u8> = match item.inside {
@@ -115,8 +135,8 @@ priv fn painted(scene: u64, w: u64, h: u64, turn: u64, quality: u32) -> Vec<u8> 
 }
 
 priv fn see_through(scene: u64) -> Vec<u8> {
-    let drawn = paint_scenery(scene, 900, 600)
-    for at in 0..drawn.pixels.len() / 4 { if at % 900 < 300 { drawn.pixels[at * 4 + 3] = 0 } }
+    let drawn = paint_scenery(scene, 360, 240)
+    for at in 0..drawn.pixels.len() / 4 { if at % 360 < 120 { drawn.pixels[at * 4 + 3] = 0 } }
     image.png_encode(drawn) ?? []
 }
 

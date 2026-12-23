@@ -51,7 +51,7 @@ run = "blood build --dev grayscale.main -o dist/grayscale-dev"
 [tasks.faked]
 description = "Build the pretend daemon"
 depends = ["setup"]
-run = "mkdir -p dist && blood build --dev faked.main -o dist/faked"
+run = "mkdir -p dist && blood build faked.main -o dist/faked"
 
 [tasks.build]
 description = "Build the optimised app into dist"

@@ -36,9 +36,7 @@ priv fn answer_files(mut w: World, method: str, name: str) -> Reply {
         let _ = w.waiting.remove(index) ?? Waiting { name: "", size: 0 }
         return Reply { status: 204 }
     }
-    let body: Vec<u8> = []
-    for i in 0..w.waiting[index].size { body.push((97 + i % 26).to_u8()) }
-    Reply { body }
+    Reply { body: contents_of(waiting_item(w.waiting[index])) }
 }
 
 priv fn begin_sending(mut w: World, path: str, size: u64) -> Result<u64, Reply> {
