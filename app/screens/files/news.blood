@@ -31,14 +31,14 @@ pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.A
     []
 }
 
-pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
+pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     match move answer {
         .Deleted => return [read_again()]
         .Waiting(files) => {
             let fresh: Vec<tailscale.WaitingFile> = []
             if s.inbox is .Ready(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
             s.inbox = .Ready(move files)
-            return announce(fresh)
+            return if shown { [] } else { announce(fresh) }
         }
         .Unread(why) => s.inbox = .Failed(move why)
         .Listed { folder, entries } => s.fill(folder, .Ready(entries), w)
@@ -69,14 +69,16 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) ->
     s.commands.push(.Drop(id))
     let .Some(at) = s.transfers.find_index { x => x.load.id == id } else { return [] }
     let name = s.transfers[at].load.name.clone()
-    let peer = s.transfers[at].peer.clone()
+    let peer = s.transfers[at].load.peer.clone()
     s.transfers[at].stage = .Over(ending.clone())
     match move ending {
         .Sent => if shown { [] } else { [.Say { words: "Sent “$name” to ${peer}.", ink: .Success, offer: .None }] }
         .Saved(path) => {
             s.batch += 1
+            if s.inbox is .Ready(files) { s.inbox = .Ready([file.clone() for file in files if file.name != name]) }
             if s.transfers.any({ x => x.is_save() && !x.is_over() }) { return [read_again()] }
             let count = std.mem.replace(mut s.batch, 0)
+            if shown { return [read_again()] }
             let offer = if count == 1 {
                 grayscale.Offer { label: "Open", icon: .External, ask: .Files(.Open(move path)) }
             } else {
@@ -86,6 +88,6 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) ->
             [read_again(), .Say { words, ink: .Success, offer: .Some(move offer) }]
         }
         .Stopped => { s.batch = 0; [] }
-        .Refused(why) => if shown { [] } else { [.Say { words: move why, ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
+        .Refused(why) => if shown { [] } else { [.Say { words: "“$name” wasn’t ${if s.transfers[at].is_save() { "saved" } else { "sent" }}: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
     }
 }

@@ -25,8 +25,8 @@ overview overview dark 1280x800 3000
 overview-light overview light 1280x800 3000
 devices devices/attic-nas dark 1280x800 600
 exit-nodes exit-nodes light 1280x800 600
-files files dark 1280x800 600
-send files/send light 1280x800 600
+files files dark 1280x800 100000 move:760,360 wait:300
+send files/pebble light 1280x800 100000 wait:400
 serve serve dark 1280x800 600
 share serve/add light 1280x800 600
 network network dark 1280x800 600

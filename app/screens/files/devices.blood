@@ -36,11 +36,10 @@ pub fn Choice.update(mut c: Choice, move aim: Aim, w: grayscale.World, height: f
 
 pub fn Choice.arrange(mut c: Choice, w: grayscale.World, height: f32) {
     let query = std.text.lower(c.query.trim())
-    let open = [peer.id.clone() for peer in w.devices() if !w.is_this(peer) && reach(w, peer) is .Open && std.text.lower(peer.name).contains(query)]
-    c.open = open.len()
-    c.rows = move open
-    let closed = [peer.id.clone() for peer in w.devices() if !w.is_this(peer) && !(reach(w, peer) is .Open) && std.text.lower(peer.name).contains(query)]
-    for id in closed { c.rows.push(id.clone()) }
+    let (open, closed) = by_reach(w)
+    c.rows = [id.clone() for id in open if named(w, id).contains(query)]
+    c.open = c.rows.len()
+    for id in closed { if named(w, id).contains(query) { c.rows.push(id.clone()) } }
     c.roll.fit(c.rows.len(), height)
 }
 
@@ -48,6 +47,21 @@ pub fn Choice.current(c: Choice) -> Option<str> {
     if c.roll.at < c.open { .Some(c.rows[c.roll.at].clone()) } else { .None }
 }
 
+priv fn named(w: grayscale.World, id: str) -> str { match w.device(id) { .Some(peer) => std.text.lower(peer.name), .None => "" } }
+
+priv fn by_reach(w: grayscale.World) -> (Vec<str>, Vec<str>) {
+    let open: Vec<str> = []
+    let closed: Vec<str> = []
+    for peer in w.devices() {
+        if w.is_this(peer) { continue }
+        if reach(w, peer) is .Open { open.push(peer.id.clone()) } else { closed.push(peer.id.clone()) }
+    }
+    open.sort_by { (a: str, b: str) -> Ordering => named(w, a).cmp(named(w, b)) }
+    closed.sort_by { (a: str, b: str) -> Ordering => named(w, a).cmp(named(w, b)) }
+    (move open, move closed)
+}
+
 pub fn receivers(w: grayscale.World) -> Vec<str> {
-    [peer.id.clone() for peer in w.devices() if !w.is_this(peer) && reach(w, peer) is .Open]
+    let (open, _) = by_reach(w)
+    move open
 }

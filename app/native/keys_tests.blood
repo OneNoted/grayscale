@@ -76,6 +76,81 @@ test "Ctrl B folds the sidebar, and a narrow window folds it without forgetting"
     assert !s.world.is_folded()
 }
 
+fn click(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, x: f32, y: f32) {
+    feed(mut w, mut s, .Move { x, y })
+    feed(mut w, mut s, .Down { x, y })
+    feed(mut w, mut s, .Up { x, y })
+}
+
+fn received() -> grayscale.State {
+    let s = sharing()
+    s.screen = .Files
+    answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt")]))
+    s.jobs.clear()
+    move s
+}
+
+test "the folder menu opens, walks and closes from the keyboard" {
+    let s = received()
+    let w = opened(mut s)
+    let folder = grayscale.page_id().child("files").child("scroll").child("page").child("content").child("body").child("received").child("head").child("folder")
+    focused(mut w, mut s, folder.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == folder
+    wait(mut w, mut s)
+    assert w.focused() == grayscale.menu_item_id(folder, 0)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open.is_none()
+    assert s.files.dialog is .Folder(_)
+}
+
+test "Escape closes a menu and gives the keyboard back" {
+    let s = received()
+    let w = opened(mut s)
+    let folder = grayscale.page_id().child("files").child("scroll").child("page").child("content").child("body").child("received").child("head").child("folder")
+    focused(mut w, mut s, folder.child("button"))
+    press(mut w, mut s, .Down, ui.Mods {})
+    wait(mut w, mut s)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.theme.open.is_none()
+    assert w.focused() == folder.child("button")
+}
+
+test "a row shows what else it can do to the keyboard, and Tab reaches it" {
+    let s = received()
+    let w = opened(mut s)
+    let row = grayscale.page_id().child("files").child("scroll").child("page").child("content").child("body").child("received").child("file-a.txt")
+    wait(mut w, mut s)
+    focused(mut w, mut s, row)
+    assert s.theme.held == row.child("main").child("side")
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == row.child("main").child("side").child("delete").child("button")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .Confirm(_)
+    assert s.files.saving("a.txt") is .None
+}
+
+test "a row stops offering its actions once the keyboard has left it" {
+    let s = received()
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let body = grayscale.page_id().child("files").child("scroll").child("page").child("content").child("body")
+    focused(mut w, mut s, body.child("received").child("file-a.txt"))
+    assert !s.theme.held.is_none()
+    focused(mut w, mut s, ui.Id.none())
+    wait(mut w, mut s)
+    assert s.theme.held.is_none()
+}
+
+test "clicking a received file saves it" {
+    let s = received()
+    let w = opened(mut s)
+    click(mut w, mut s, 600.0, 310.0)
+    assert s.files.saving("a.txt") is .Some(_)
+}
+
 test "the wheel scrolls a long list and stops at its end" {
     let s = crowd()
     let w = opened(mut s)
@@ -186,10 +261,16 @@ fn focused(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, id: ui.Id) { 
 
 fn typed_text(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, text: str) { feed(mut w, mut s, .Commit { text: text.clone() }) }
 
-test "the file picker works from the keyboard alone" {
-    let s = choosing(.None)
+test "sending works from the keyboard alone" {
+    let s = sharing()
+    told(mut s, .Ask(.Files(.Send(.None))))
     let w = opened(mut s)
     focused(mut w, mut s, grayscale.files.search_field())
+    typed_text(mut w, mut s, "peb")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("notes.txt", .File, 3), entry("Photos", .Folder, 1), entry("Boat plan.pdf", .File, 9)] })
+    wait(mut w, mut s)
+    assert w.focused() == grayscale.files.search_field()
     typed_text(mut w, mut s, "plan")
     assert rows(s) == ["Boat plan.pdf"]
     press(mut w, mut s, .Enter, ui.Mods {})
@@ -201,17 +282,13 @@ test "the file picker works from the keyboard alone" {
     press(mut w, mut s, .Enter, ui.Mods {})
     assert chosen(s) == ["Boat plan.pdf", "notes.txt"]
     press(mut w, mut s, .Enter, ui.Mods { cmd: true })
-    let .Send(sending) = s.files.dialog else { assert false; return }
-    assert sending.step is .Device(_)
-    press(mut w, mut s, .Down, ui.Mods {})
-    press(mut w, mut s, .Enter, ui.Mods {})
     assert s.files.dialog is .None
     assert s.files.transfers.len() == 2
-    assert s.files.transfers[0].peer == "lantern"
+    assert s.files.transfers[0].load.peer == "pebble"
 }
 
 test "Backspace in an empty search goes up a folder, and Escape closes the picker" {
-    let s = choosing(.None)
+    let s = choosing()
     let w = opened(mut s)
     press(mut w, mut s, .Backspace, ui.Mods {})
     assert asked(s).contains(.Files(.List("/home")))

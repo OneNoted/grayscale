@@ -28,7 +28,7 @@ pub enum Stage {
 }
 
 @derive(Eq, Show)
-pub struct Transfer { pub load: Load, pub size: u64, pub peer: str, pub stage: Stage = .Queued }
+pub struct Transfer { pub load: Load, pub size: u64, pub stage: Stage = .Queued }
 
 pub fn Transfer.is_over(x: Transfer) -> bool { x.stage is .Over(_) }
 
@@ -42,27 +42,32 @@ pub fn Transfer.part(x: Transfer) -> grayscale.Progress {
 }
 
 pub fn left_words(seconds: u64) -> str {
-    if seconds < 1 { "almost done" }
+    if seconds < 1 { "Almost done" }
     else if seconds < 60 { "${grayscale.amount(seconds, "second", "seconds")} left" }
     else if seconds < 3600 { "${grayscale.amount((seconds + 30) / 60, "minute", "minutes")} left" }
     else { "${grayscale.amount((seconds + 1800) / 3600, "hour", "hours")} left" }
 }
 
-pub fn Transfer.words(x: Transfer) -> str {
+pub fn Transfer.value(x: Transfer) -> str {
     match x.stage {
-        .Queued => "To ${x.peer}, waiting for its turn"
+        .Queued => "Waiting for its turn"
         .Stopping => "Stopping…"
-        .Moving(pace) => {
-            let words = "${grayscale.bytes(pace.bytes.to_f64())} of ${grayscale.bytes(x.size.to_f64())} to ${x.peer}"
+        .Moving(pace) => if pace.left(x.size) is .Some(seconds) { left_words(seconds) } else { grayscale.bytes(pace.bytes.to_f64()) }
+        .Over(_) => grayscale.bytes(x.size.to_f64())
+    }
+}
+
+pub fn Transfer.fact(x: Transfer, closer: bool) -> str {
+    let place = if x.is_save() { "in ${x.load.peer}" } else { "to ${x.load.peer}" }
+    match x.stage {
+        .Over(.Refused(why)) => why.clone()
+        .Over(.Stopped) => "stopped"
+        .Over(.Saved(_)) | .Over(.Sent) => place
+        .Moving(pace) if closer => {
+            let words = "${grayscale.bytes(pace.bytes.to_f64())} of ${grayscale.bytes(x.size.to_f64())}"
             if pace.speed >= 1.0 { words.push(", ${grayscale.speed_words(pace.speed.to_f32())}") }
-            if pace.left(x.size) is .Some(seconds) { words.push(", ${left_words(seconds)}") }
-            words
+            if x.is_save() { words } else { "${place}, ${words}" }
         }
-        .Over(ending) => match ending {
-            .Sent => "Sent to ${x.peer}, ${grayscale.bytes(x.size.to_f64())}"
-            .Saved(_) => "Saved to ${x.peer}, ${grayscale.bytes(x.size.to_f64())}"
-            .Stopped => if x.is_save() { "Stopped. The file is still waiting." } else { "Stopped before it reached ${x.peer}." }
-            .Refused(why) => why.clone()
-        }
+        .Queued | .Stopping | .Moving(_) => if x.is_save() { "" } else { place }
     }
 }

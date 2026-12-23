@@ -26,7 +26,7 @@ fn busy_at_home() -> grayscale.State {
 
 fn is_blank(s: grayscale.State) -> bool {
     s.toast is .None && s.world.warnings.is_empty() && s.world.turn is .Settled && s.exits.waiting.is_empty() && s.exits.query.is_empty()
-        && s.settings.name is .None && s.settings.route.is_empty() && s.serve.dialog is .None && s.files.dialog is .None && s.files.count().is_empty()
+        && s.settings.name is .None && s.settings.route.is_empty() && s.serve.dialog is .None && s.files.dialog is .None && s.files.waiting().is_empty()
         && !(s.world.saved is .Some(prefs) && prefs.exit == tailscale.ExitChoice.Device("n4"))
 }
 
@@ -38,7 +38,7 @@ test "another account in the same tailnet starts blank, with no Undo from the la
 
 test "signing out in a terminal forgets the account, its Undo and its files" {
     let s = busy_at_home()
-    assert s.files.count() == "1"
+    assert s.files.waiting().len() == 1
     synced(mut s, tailscale.Status { backend: .NeedsLogin })
     assert is_blank(s)
 }

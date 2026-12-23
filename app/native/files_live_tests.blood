@@ -36,7 +36,7 @@ test "files are picked from a real folder, sent, and a sleeping device can be tr
                 assert rows(s) == ["Boat", "tide tables.csv"]
                 pick(mut s, .Step(1))
                 pick(mut s, .PressCurrent)
-                told(mut s, .Files(.Next))
+                told(mut s, .Files(.Go))
                 carry_on(mut s, den.folder)
                 assert s.files.transfers[0].stage == .Over(.Sent)
 
@@ -44,9 +44,9 @@ test "files are picked from a real folder, sent, and a sleeping device can be tr
                 told(mut s, .Ask(.Files(.Send(.Some("n000022CNTRL")))))
                 carry_on(mut s, den.folder)
                 pick(mut s, .Press(1))
-                told(mut s, .Files(.Next))
+                told(mut s, .Files(.Go))
                 carry_on(mut s, den.folder)
-                assert s.files.transfers[0].words() == "The device didn’t answer. Check that it’s awake, then try again."
+                assert s.files.transfers[0].fact(false).ends_with(" didn’t answer")
                 told(mut s, .Files(.Retry(s.files.transfers[0].load.id)))
                 assert s.files.transfers[0].stage is .Queued
             }

@@ -7,7 +7,7 @@ pub enum Errand {
 }
 
 @derive(Eq, Show)
-pub struct Load { pub id: u64, pub name: str, pub errand: Errand }
+pub struct Load { pub id: u64, pub name: str, pub peer: str, pub errand: Errand }
 
 @derive(Eq, Show)
 pub enum Ending {
@@ -25,6 +25,16 @@ pub enum News {
     Arriving { files: Vec<tailscale.Incoming> }
 }
 
+priv fn in_short(error: tailscale.ApiError) -> str {
+    match error {
+        .Forbidden(_) => "only this device’s operator can send and save files"
+        .Offline => "Tailscale isn’t answering"
+        .TimedOut => "Tailscale took too long to answer"
+        .Conflict | .Garbled(_) => "Tailscale gave an answer that made no sense"
+        .Refused { message, .. } => "Tailscale refused. ${message}"
+    }
+}
+
 pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs } {
     if halt.is_set() { return .Stopped }
     match load.errand {
@@ -32,10 +42,10 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
             let ending = tailscale.send_file(device, path, halt) { sent, _size => report(sent) }?
             if ending is .Finished { Ending.Sent } else { .Stopped }
         } catch {
-            tailscale.FileError { message, .. } => .Refused("“${load.name}” couldn’t be read. ${message}.")
-            tailscale.ApiError.Refused { status, .. } if status == 502 => .Refused("The device didn’t answer. Check that it’s awake, then try again.")
-            tailscale.ApiError.Refused { status, .. } if status == 404 => .Refused("This device can’t receive files right now.")
-            error => .Refused(reason(error))
+            tailscale.FileError { message, .. } => .Refused("couldn’t be read. ${message}")
+            tailscale.ApiError.Refused { status, .. } if status == 502 => .Refused("${load.peer} didn’t answer")
+            tailscale.ApiError.Refused { status, .. } if status == 404 => .Refused("${load.peer} can’t receive files right now")
+            error => .Refused(in_short(error))
         }
         .Save(folder) => try {
             std.sys.Fs.make_dir_all(folder)?
@@ -45,9 +55,9 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
                 Ending.Saved(path.clone())
             } else { .Stopped }
         } catch {
-            tailscale.FileError { message, .. } => .Refused("“${load.name}” couldn’t be saved in ${folder}. ${message}.")
-            std.sys.IoError { kind, .. } => .Refused("${folder} couldn’t be made. ${kind.message()}.")
-            error => .Refused(reason(error))
+            tailscale.FileError { message, .. } => .Refused("couldn’t be saved. ${message}")
+            std.sys.IoError { kind, .. } => .Refused("${load.peer} couldn’t be made. ${kind.message()}")
+            error => .Refused(in_short(error))
         }
     }
 }

@@ -9,15 +9,14 @@ pub enum Inbox {
     Failed { why: str }
 }
 
-pub enum Step { Files, Device { choice: Choice } }
+pub enum Step { Device { choice: Choice }, Files }
 
-pub struct Sending { pub picker: Picker, pub to: Option<str>, pub step: Step = .Files }
+pub struct Sending { pub picker: Picker, pub to: str = "", pub step: Step = .Files }
 
 pub enum Dialog {
     None
     Send { sending: Sending }
     Folder { picker: Picker }
-    Delete { name: str }
 }
 
 @derive(Eq, Show)
@@ -38,10 +37,10 @@ pub struct State {
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Send { device: Option<str> }
-    SendTo { device: str }
-    SendToCurrent
-    Next
-    Back
+    Choose { device: str }
+    ChooseCurrent
+    Another
+    Go
     Pick { pick: Pick }
     Aim { aim: Aim }
     Save { name: str }
@@ -52,7 +51,7 @@ pub enum Msg {
     UseFolder
     Stop { id: u64 }
     Retry { id: u64 }
-    Forget
+    Forget { saves: bool }
     Open { path: str }
     Close
 }
@@ -61,12 +60,14 @@ pub fn State.waiting(s: State) -> Vec<tailscale.WaitingFile> { if s.inbox is .Re
 
 pub fn State.saving(s: State, name: str) -> Option<view Transfer> {
     for i in 0..s.transfers.len() {
-        if s.transfers[i].is_save() && !s.transfers[i].is_over() && s.transfers[i].load.name == name { return .Some(s.transfers[i]) }
+        if s.transfers[i].is_save() && s.transfers[i].load.name == name { return if s.transfers[i].is_over() { .None } else { .Some(s.transfers[i]) } }
     }
     .None
 }
 
-pub fn State.count(s: State) -> str {
-    let count = s.waiting().len()
-    if count == 0 { "" } else { "$count" }
+pub fn State.try_at(s: State, name: str) -> Option<view Transfer> {
+    for i in 0..s.transfers.len() {
+        if s.transfers[i].is_save() && s.transfers[i].load.name == name { return .Some(s.transfers[i]) }
+    }
+    .None
 }

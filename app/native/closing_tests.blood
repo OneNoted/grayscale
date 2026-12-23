@@ -19,7 +19,7 @@ test "closing takes a moment while Tailscale is stalled, and a half-saved file i
             for job in [Job.Connect(false), .Connect(true), .Change { edit: .Ssh(true), undo: .None }, .Files(.ReadInbox), .Serve(.Read), .Files(.Delete("a")), .Serve(.Read), .Network(.ReadLock)] {
                 lines.send(Ticket { id: 1, account: "a1b2", job: job.clone() })
             }
-            halts.obey(lines.orders, .Start(files.Load { id: 1, name: "ferry-tickets.pdf", errand: .Save(den.path("saved")) }))
+            halts.obey(lines.orders, .Start(files.Load { id: 1, name: "ferry-tickets.pdf", peer: "pebble", errand: .Save(den.path("saved")) }))
             for _ in 0..400 { if left_in(den.path("saved")) == 0 { std.sys.Clock.sleep(std.time.millis(5)) } }
             assert left_in(den.path("saved")) == 1
             let asked = std.sys.Clock.now()

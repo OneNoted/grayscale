@@ -61,7 +61,7 @@ A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_su
 
 Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for a worker. A screen with its own jobs keeps them in its folder as `Job`, `Answer` and `perform`, and the app wraps them in one variant each.
 
-`--screen` also opens what a screen can show, such as `files/send`, `files/folder`, `serve/add` or `devices/attic-nas`.
+`--screen` also opens what a screen can show, such as `files/pebble`, `files/send`, `files/folder`, `serve/add` or `devices/attic-nas`.
 
 [Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `tile.blood`, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu. `boxed.blood` and the pieces only old screens use go away when the last screen has moved.
 

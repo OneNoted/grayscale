@@ -49,7 +49,7 @@ test "the switch works during a transfer, and stopping leaves nothing behind" {
                     mailbox.close()
                 }
             }
-            halts.obey(orders, .Start(files.Load { id: 7, name: "film.mov", errand: .Send { device: "n000011CNTRL", path: big.clone() } }))
+            halts.obey(orders, .Start(files.Load { id: 7, name: "film.mov", peer: "pebble", errand: .Send { device: "n000011CNTRL", path: big.clone() } }))
             let moved: u64 = 0
             while moved == 0 { if next(inbox) is .Some(.Moved { bytes, .. }) { moved = bytes } else { break } }
             assert moved > 0
@@ -69,7 +69,7 @@ test "the switch works during a transfer, and stopping leaves nothing behind" {
             assert ending == .Some(files.Ending.Stopped)
             assert std.sys.Clock.now() - asked < 1_000_000_000
 
-            halts.obey(orders, .Start(files.Load { id: 8, name: "ferry-tickets.pdf", errand: .Save(den.path("saved")) }))
+            halts.obey(orders, .Start(files.Load { id: 8, name: "ferry-tickets.pdf", peer: "pebble", errand: .Save(den.path("saved")) }))
             halts.stop_all()
             orders.close()
             std.tasks.Task.join_ok(move carrier)

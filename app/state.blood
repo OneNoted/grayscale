@@ -190,16 +190,17 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if Screen.named(parts[0]) is .Some(screen) { s.visit(screen, mut cmds) }
     if parts.len() < 2 { return }
     if s.screen is .Exits { cmds.send(.Exits(.Search(parts[1].clone()))); return }
-    if linked(s.screen, parts[1]) is .Some(ask) { s.grant(ask.clone(), mut cmds); return }
+    if linked(s.screen, parts[1], s.world) is .Some(ask) { s.grant(ask.clone(), mut cmds); return }
     for peer in s.world.devices() {
         if peer.name == parts[1] { cmds.send(.Ask(.Reveal(peer.id.clone()))) }
     }
 }
 
-priv fn linked(screen: Screen, part: str) -> Option<Ask> {
+priv fn linked(screen: Screen, part: str, w: World) -> Option<Ask> {
     match screen {
         .Files if part == "send" => .Some(.Files(.Send(.None)))
         .Files if part == "folder" => .Some(.Files(.ChangeFolder))
+        .Files => { for peer in w.devices() { if peer.name == part { return .Some(.Files(.Send(.Some(peer.id.clone())))) } }; .None }
         .Serve if part == "add" => .Some(.Serve(.Add))
         _ => .None
     }
@@ -233,7 +234,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Exits(inner) => if exits.settle(mut s.exits, mut s.world, inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => settings.settle(mut s.settings, inner)
         .Accounts(inner) => if accounts.settle(mut s.world, inner, at) is .Some(ask) { s.grant(ask, mut cmds) }
-        .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world), mut cmds)
+        .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world, s.screen is .Files), mut cmds)
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
         .Network(inner) => s.network.settle(inner.clone(), s.world.now)
     }
