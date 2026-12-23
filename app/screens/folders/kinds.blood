@@ -30,9 +30,3 @@ pub fn Item.of(found: tailscale.RemoteItem) -> Item {
         .File { name, size, changed } => Item { name: name.clone(), kind: kind_of(name), size: size ?? 0, changed: if changed is .Some(at) { at.ns } else { 0 } }
     }
 }
-
-pub fn shown_name(share: str) -> str {
-    if share.is_empty() { return "" }
-    let first = std.text.decode_char(share, 0).len
-    "${std.text.upper(share[0..first])}${share[first..share.len()]}"
-}

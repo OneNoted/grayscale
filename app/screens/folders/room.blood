@@ -30,10 +30,10 @@ pub struct Room {
 }
 
 pub fn Room.title(r: Room) -> str {
-    if r.path.len() == 3 { shown_name(r.path[2]) } else { r.path[r.path.len() - 1].clone() }
+    r.path[r.path.len() - 1].clone()
 }
 
-pub fn Room.crumb(r: Room, depth: u64) -> str { if depth == 3 { "${shown_name(r.path[2])} on ${r.path[1]}" } else { r.path[depth - 1].clone() } }
+pub fn Room.crumb(r: Room, depth: u64) -> str { if depth == 3 { "${r.path[2]} on ${r.path[1]}" } else { r.path[depth - 1].clone() } }
 
 pub fn Room.item(r: Room, choice: u64) -> Option<view Item> {
     let .Ready(items) = r.listing else { return .None }

@@ -47,7 +47,7 @@ pub fn State.groups(s: State, w: grayscale.World) -> Groups {
 
 priv fn rank(share: Share) -> u64 { if share.entry.funnel { 0 } else if share.about.life is .Running { 1 } else { 2 } }
 
-priv fn joined(entry: tailscale.Served, w: grayscale.World) -> Share {
+pub fn joined(entry: tailscale.Served, w: grayscale.World) -> Share {
     let share = Share { entry: entry.clone() }
     let .Some(report) = w.watch.exposed else { return move share }
     let at = grayscale.reached_at(entry, host(w))
@@ -161,39 +161,17 @@ priv fn lead(g: Groups, w: grayscale.World) -> str {
     "$words, and ${if empty == count { "all of them lead" } else { grayscale.amount(empty, "of them leads", "of them lead") }} nowhere.$gone"
 }
 
-priv const KNOWN: [(str, str); 9] = [
-    ("sshd", "SSH"), ("cupsd", "Printing"), ("avahi-daemon", "Discovery"), ("mysqld", "MySQL"), ("mariadbd", "MariaDB")
-    ("mongod", "MongoDB"), ("redis-server", "Redis"), ("valkey-server", "Valkey"), ("kdeconnectd", "KDE Connect")
-]
-
-priv const RUNTIMES: [str; 11] = ["node", "nodejs", "bun", "deno", "vite", "next", "java", "php", "ruby", "python", "python3"]
-
-pub fn is_runtime(program: str) -> bool {
-    for name in RUNTIMES { if name == program { return true } }
-    program.starts_with("python3.")
-}
-
-pub fn program_name(program: str) -> str {
-    for known in KNOWN { if known.0 == program { return known.1.clone() } }
-    grayscale.folders.shown_name(program)
-}
-
 pub fn called(thing: exposure.Thing) -> str {
     match thing.what {
-        .Listening { number, program } => if program is .Named(name) { program_name(name) } else { "Port $number" }
-        .Offered { entry, .. } => if entry.offer is .Share { name, .. } { grayscale.folders.shown_name(name) } else { entry.url.clone() }
+        .Listening { number, program } => if program is .Named(name) { grayscale.program_name(name) } else { "Port $number" }
+        .Offered { entry, .. } => offer_name(entry.offer)
         .Tunnelled(tunnel) => grayscale.overview.tunnel_name(tunnel)
         .TailscaleSsh => "Tailscale SSH"
         .TailscaleWebClient => "Tailscale’s web page for this device"
     }
 }
 
-pub fn shared_name(share: Share) -> str {
-    let about = share.about.clone()
-    if !about.title.is_empty() { return about.title.clone() }
-    if about.folder.starts_with("~/") && is_runtime(about.program) { return grayscale.files.file_name(about.folder) }
-    if !about.program.is_empty() { program_name(about.program) } else { named(share.entry.target) }
-}
+pub fn shared_name(share: Share) -> str { grayscale.name_for(share.about, named(share.entry.target)) }
 
 pub fn ran_by(about: exposure.About, now: std.time.Timestamp) -> str {
     let place = match about.keeper {

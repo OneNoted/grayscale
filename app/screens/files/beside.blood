@@ -77,7 +77,7 @@ priv fn draw_others(f: grayscale.folders.State, t: grayscale.Theme, width: f32, 
 
 priv fn draw_remote(f: grayscale.folders.State, share: tailscale.RemoteShare, t: grayscale.Theme, width: f32, in_panel: bool, mut v: ui.View<Msg>) {
     let .Some(path) = f.home_of(share) else { return }
-    let name = grayscale.folders.shown_name(share.name)
+    let name = share.name.clone()
     let more = grayscale.folders.elsewhere(f, path)
     let menu = more.clone()
     menu.insert(0, grayscale.Item { words: "Open", ask: .Folders(.Enter(path.clone())) }) ?? ()
@@ -105,7 +105,7 @@ priv fn draw_own(s: State, f: grayscale.folders.State, w: grayscale.World, t: gr
                 let stop: grayscale.Ask = .Run(.DropShare(share.clone()))
                 let busy = w.is_running(.DropShare(share.clone()))
                 let menu = [grayscale.Item { words: "Open the folder", ask: .Files(.Open(share.path.clone())) }, grayscale.Item { words: "Stop sharing", ask: stop.clone() }].to_vec()
-                draw_spot(Spot { key: "own-${share.name}", name: grayscale.folders.shown_name(share.name), fact: s.places.short(share.path) }, t, cell, false, .Open(share.path.clone()), menu, mut v) { mut v =>
+                draw_spot(Spot { key: "own-${share.name}", name: share.name.clone(), fact: s.places.short(share.path) }, t, cell, false, .Open(share.path.clone()), menu, mut v) { mut v =>
                     if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Ask(stop.clone())) }
                 }
             }

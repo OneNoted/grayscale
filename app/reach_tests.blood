@@ -186,6 +186,22 @@ test "Exposure's old name and number lead to Services" {
     assert [screen.title() for screen in grayscale.screens()] == ["Overview", "Devices", "Exit nodes", "Files", "Services", "Network", "Accounts", "Settings"]
 }
 
+test "a share is called the same on Services, on Overview, in a finding and in its notification" {
+    let entry = shared(443, "/", true)
+    let about = exposure.About { program: "vite", folder: "~/code/atlas", life: .Running }
+    let thing = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: entry.url(), listens: 443, public: true }, behind: .None }, reach: .Internet, about }
+    let s = showing([entry.clone()], report_of([thing]))
+    assert headed(s) == "atlas is public"
+    assert [share.name.clone() for share in grayscale.overview.shared(s.world).entries] == ["atlas"]
+    let finding = found("public", .Public { entries: [entry], since: s.world.now }, .ShowExposure)
+    assert grayscale.overview.news(s.world, finding).title == "Anyone can open atlas"
+    s.bell.on = true
+    s.bell.quiet_until = 0
+    s.bell.surveyed = true
+    let rung = s.bell.hear([finding], s.world)
+    assert [notice.body.clone() for notice in rung] == ["Anyone can open atlas."]
+}
+
 test "without Tailscale the page still says what is open on this computer" {
     let s = showing([shared(443, "/", true)], report_of([listening(22, "sshd", .Networks)]))
     let status = same(s).status.clone()

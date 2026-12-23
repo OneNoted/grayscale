@@ -104,6 +104,16 @@ pub fn named(target: tailscale.ServeTarget) -> str {
     }
 }
 
+pub fn offer_name(offer: exposure.Offer) -> str {
+    match offer {
+        .App(url) => place_of(url)
+        .Folder(path) => grayscale.files.file_name(tailscale.bare(path))
+        .Text(body) => quoted(body)
+        .Redirect(url) => place_of(url)
+        .Share { name, .. } => name.clone()
+    }
+}
+
 pub fn quoted(body: str) -> str { "“${body.replace("\n", " ").trim()}”" }
 
 pub fn place_of(url: str) -> str {

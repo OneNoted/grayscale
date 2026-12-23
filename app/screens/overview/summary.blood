@@ -13,21 +13,11 @@ fn shared(w: grayscale.World) -> Shared {
     for thing in report.things {
         let .Offered { entry, .. } = thing.what else { continue }
         if thing.about.life is .Nothing { list.empty += 1; continue }
-        let name = if !thing.about.title.is_empty() { thing.about.title.clone() } else if !thing.about.program.is_empty() { thing.about.program.clone() } else { offered(entry.offer) }
+        let name = grayscale.name_for(thing.about, grayscale.serve.offer_name(entry.offer))
         if thing.about.life is .Running { list.running += 1 }
         list.entries.push(Share { name, port: entry.listens, public: entry.public, life: thing.about.life })
     }
     move list
-}
-
-priv fn offered(offer: exposure.Offer) -> str {
-    match offer {
-        .App(address) => grayscale.serve.place_of(address)
-        .Folder(path) => path.clone()
-        .Share { name, .. } => name.clone()
-        .Text(body) => grayscale.serve.quoted(body)
-        .Redirect(url) => grayscale.serve.place_of(url)
-    }
 }
 
 priv fn summaries(w: grayscale.World, network: grayscale.network.State, update: grayscale.settings.Check, t: grayscale.Theme, room: grayscale.Room, shares: Shared, mut v: ui.View<Msg>) {
