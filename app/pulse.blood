@@ -1,0 +1,155 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Target { pub device: str, pub address: str }
+
+@derive(Eq, Show)
+pub struct Heard { pub device: str, pub delay: Delay }
+
+@derive(Copy)
+struct Asked { at: i64, moved: i64, bytes: u64, missed: u64 = 0 }
+
+@derive(Eq)
+struct Rhythm { on: bool = false, sweeps: bool = false, who: str = "" }
+
+struct Pulse { rhythm: Rhythm = Rhythm {}, beat: u64 = 0, waiting: u64 = 0, passed: u64 = 0 }
+
+pub const KEPT_PULSES: u64 = 60
+
+priv const BEAT_MS: u64 = 1_000
+priv const ROUND_MS: u64 = 5_000
+priv const SOON_MS: u64 = 250
+priv const SWEEPERS: u64 = 4
+priv const A_GROUP: u64 = 8
+priv const PATIENCE_MS: u64 = 1_500
+priv const STILL_NS: i64 = 45_000_000_000
+priv const LINGERS_NS: i64 = 75_000_000_000
+priv const REST_NS: i64 = 300_000_000_000
+
+fn take_pulse(of: Vec<Target>) -> Answer needs { tailscale.Daemon } {
+    let heard: Vec<Heard> = []
+    for target in of {
+        let delay: Option<Delay> = try { .Some(.Took(tailscale.ping(target.address, .Disco, PATIENCE_MS)?.latency_ms)) } catch {
+            tailscale.NoAnswer { .. } => .Some(.Silent)
+            _ => .None
+        }
+        let .Some(delay) = delay else { break }
+        heard.push(Heard { device: target.device.clone(), delay })
+    }
+    .Pulses(move heard)
+}
+
+pub fn is_handheld(peer: tailscale.Peer) -> bool { peer.os == "iOS" || peer.os == "iPadOS" || peer.os == "watchOS" || peer.os == "android" }
+
+fn World.can_measure(w: World, peer: tailscale.Peer) -> bool { peer.online && !peer.expired && !peer.ips.is_empty() && !peer.is_vpn_server() && !w.is_this(peer) }
+
+fn World.note_question(mut w: World, device: str) {
+    let .Some(peer) = w.device(device) else { return }
+    let now = w.now.ns
+    let fresh = Asked { at: now, moved: if talking(peer) { now } else { 0 }, bytes: peer.received + peer.sent }
+    let asked = w.asked.lookup(device) ?? fresh
+    asked.at = now
+    w.asked.insert(device.clone(), asked)
+}
+
+fn World.see_through(mut w: World, mut peers: Vec<tailscale.Peer>) {
+    for peer in mut peers {
+        let .Some(asked) = w.asked.lookup(peer.id) else { continue }
+        let bytes = peer.received + peer.sent
+        if bytes != asked.bytes {
+            asked.bytes = bytes
+            asked.moved = w.now.ns
+            w.asked.insert(peer.id.clone(), asked)
+        }
+        if peer.active && w.now.ns - asked.at < LINGERS_NS && w.now.ns - asked.moved >= STILL_NS { peer.active = false; peer.route = .Idle }
+    }
+}
+
+fn World.hear(mut w: World, device: str, delay: Delay, certain: bool = true) {
+    if delay is .Took(ms) {
+        if ms <= 0.0 { return }
+        let pulses = w.pulses.remove(device) ?? []
+        while pulses.len() >= KEPT_PULSES { let _ = pulses.try_remove(0) }
+        pulses.push(ms.to_f32())
+        w.pulses.insert(device.clone(), move pulses)
+    }
+    let missed: u64 = 0
+    if w.asked.lookup(device) is .Some(asked) {
+        missed = if delay is .Silent { asked.missed + 1 } else { 0 }
+        w.asked.insert(device.clone(), Asked { missed, ..asked })
+    }
+    let doubtful = delay is .Silent && !certain && missed < 2 && w.delays.contains(device)
+    if !doubtful { w.delays.insert(device.clone(), delay) }
+}
+
+priv fn State.rhythm(s: State) -> Rhythm {
+    let shown = !s.unseen && s.screen is .Overview | .Devices | .Network
+    if !shown || !(s.world.journey() is .Connected) { return Rhythm {} }
+    let who = ""
+    if s.screen is .Devices && s.devices.chosen is .Some(id) && s.world.device(id) is .Some(peer) && s.world.can_measure(peer) && (talking(peer) || !is_handheld(peer)) { who = id.clone() }
+    Rhythm { on: true, sweeps: !(s.screen is .Overview), who }
+}
+
+fn State.keep_time(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let wanted = s.rhythm()
+    if wanted == s.pulse.rhythm { return }
+    let before = std.mem.replace(mut s.pulse.rhythm, wanted.clone())
+    if !wanted.on { s.pulse.beat += 1; return }
+    if !before.on {
+        s.pulse.passed = ROUND_MS
+        s.measure(mut cmds)
+    } else if before.who != wanted.who { s.wait(if wanted.who.is_empty() { ROUND_MS } else { SOON_MS }, mut cmds) }
+    s.sweep()
+}
+
+fn State.hear_beat(mut s: State, beat: u64, mut cmds: ui.Cmds<Msg>) {
+    if beat != s.pulse.beat || !s.pulse.rhythm.on { return }
+    s.pulse.passed += s.pulse.waiting
+    s.measure(mut cmds)
+    s.sweep()
+}
+
+priv fn State.wait(mut s: State, ms: u64, mut cmds: ui.Cmds<Msg>) {
+    s.pulse.beat += 1
+    s.pulse.waiting = ms
+    cmds.after(std.time.millis(ms.to_i64()), .Beat(s.pulse.beat))
+}
+
+priv fn State.measure(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let who = s.pulse.rhythm.who.clone()
+    if s.world.device(who) is .Some(peer) { s.start_job(.TakePulse { of: [target_of(peer)], sweep: false }) }
+    if s.pulse.passed >= ROUND_MS {
+        s.pulse.passed = 0
+        let group: Vec<Target> = []
+        for peer in s.world.known.peers {
+            if !talking(peer) || peer.id == who || !s.world.can_measure(peer) { continue }
+            group.push(target_of(peer))
+        }
+        let at: u64 = 0
+        while at < group.len() {
+            s.start_job(.TakePulse { of: group.slice(at, std.num.min(at + A_GROUP, group.len())), sweep: false })
+            at += A_GROUP
+        }
+    }
+    s.wait(if who.is_empty() { ROUND_MS } else { BEAT_MS }, mut cmds)
+}
+
+fn State.sweep(mut s: State) {
+    if !s.pulse.rhythm.sweeps { return }
+    let left = SWEEPERS
+    for ticket in s.world.running { if ticket.job is .TakePulse { sweep, .. } && sweep && left > 0 { left -= 1 } }
+    let quiet: Vec<Target> = []
+    for peer in s.world.known.peers {
+        if quiet.len() >= left { break }
+        if s.world.is_overdue(peer) && peer.id != s.pulse.rhythm.who { quiet.push(target_of(peer)) }
+    }
+    for target in quiet { s.start_job(.TakePulse { of: [target.clone()], sweep: true }) }
+}
+
+priv fn World.is_overdue(w: World, peer: tailscale.Peer) -> bool {
+    if talking(peer) || is_handheld(peer) || !w.can_measure(peer) { return false }
+    let .Some(asked) = w.asked.lookup(peer.id) else { return true }
+    w.now.ns < asked.at || w.now.ns - asked.at >= REST_NS
+}
+
+priv fn target_of(peer: tailscale.Peer) -> Target { Target { device: peer.id.clone(), address: peer.ips[0].clone() } }

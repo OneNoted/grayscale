@@ -1,0 +1,197 @@
+namespace grayscale.tests
+
+const SECOND_NS: i64 = 1_000_000_000
+
+fn wired(id: str, name: str) -> tailscale.Peer { tailscale.Peer { ips: ["100.64.1.${id.replace("d", "")}"], ..device(id, name, true) } }
+
+fn busy(id: str, name: str) -> tailscale.Peer { tailscale.Peer { active: true, route: .Direct("192.0.2.1:1"), received: 1_000, ..wired(id, name) } }
+
+fn tailnet_of(move peers: Vec<tailscale.Peer>) -> tailscale.Status { tailscale.Status { peers, ..network(.Running) } }
+
+fn at_second(mut s: grayscale.State, second: i64, move status: tailscale.Status) {
+    let who = grayscale.Who.of("", status)
+    told(mut s, .Arrived(.Synced { look: grayscale.Look { who, status: move status }, now: std.time.Timestamp { ns: 1_798_000_000 * SECOND_NS + second * SECOND_NS }, asked: 10, tick: 1 }))
+}
+
+fn on_screen(screen: grayscale.Screen, move peers: Vec<tailscale.Peer>) -> grayscale.State {
+    let s = grayscale.State { screen }
+    at_second(mut s, 0, tailnet_of(move peers))
+    move s
+}
+
+fn questions(s: grayscale.State) -> Vec<str> { [match job { .TakePulse { of, .. } => std.text.join([target.device.clone() for target in of], " "), _ => "" } for job in asked(s) if job is .TakePulse { .. }] }
+
+fn beat(mut s: grayscale.State) { let beat = s.pulse.beat; told(mut s, .Beat(beat)) }
+
+fn came_back(mut s: grayscale.State, delay: grayscale.Delay) {
+    let jobs = [job.clone() for job in asked(s) if job is .TakePulse { .. }]
+    s.jobs.clear()
+    for job in jobs {
+        let .TakePulse { of, .. } = job else { continue }
+        let heard = [grayscale.Heard { device: target.device.clone(), delay } for target in of]
+        finished(mut s, job, .Pulses(heard))
+    }
+}
+
+fn mixed() -> Vec<tailscale.Peer> {
+    [
+        busy("d1", "nas"), busy("d2", "forge"), wired("d3", "loom"), wired("d4", "vault"), wired("d5", "tide"), wired("d6", "press"), wired("d7", "orchard")
+        tailscale.Peer { os: "iOS", ..wired("d8", "phone") }, tailscale.Peer { os: "android", ..busy("d9", "tablet") }
+        tailscale.Peer { online: false, ..wired("d10", "wren") }, tailscale.Peer { expired: true, ..wired("d11", "old") }
+    ]
+}
+
+test "Overview asks only the devices that are talking, together and every five seconds" {
+    let s = on_screen(.Overview, mixed())
+    assert questions(s) == ["d1 d2 d9"]
+    beat(mut s)
+    assert questions(s).len() == 1
+    came_back(mut s, .Took(8.0))
+    assert questions(s).is_empty()
+    beat(mut s)
+    assert questions(s) == ["d1 d2 d9"]
+    assert s.pulse.waiting == 5_000
+}
+
+test "Devices and Network ask the quiet ones once, four at a time, and again after five minutes" {
+    for screen in [grayscale.Screen.Devices, .Network] {
+        let s = on_screen(screen, mixed())
+        assert questions(s) == ["d1 d2 d9", "d3", "d4", "d5", "d6"]
+        came_back(mut s, .Took(8.0))
+        assert questions(s) == ["d7"]
+        came_back(mut s, .Silent)
+        assert questions(s).is_empty()
+        at_second(mut s, 290, tailnet_of(mixed()))
+        assert questions(s).is_empty()
+        at_second(mut s, 301, tailnet_of(mixed()))
+        assert questions(s) == ["d3", "d4", "d5", "d6"]
+        for id in ["d8", "d10", "d11", "n1"] { assert s.world.delays.get_view(id) is .None }
+    }
+}
+
+test "going between Devices and Network does not ask everyone again" {
+    let s = on_screen(.Devices, mixed())
+    came_back(mut s, .Took(8.0))
+    came_back(mut s, .Took(8.0))
+    for screen in [grayscale.Screen.Network, .Overview, .Devices] { told(mut s, .Ask(.Go(screen))) }
+    assert questions(s).is_empty()
+}
+
+test "the device in the details is asked every second, once the choosing has settled" {
+    let s = on_screen(.Devices, mixed())
+    came_back(mut s, .Took(8.0))
+    came_back(mut s, .Took(8.0))
+    for id in ["d1", "d2", "d3"] { told(mut s, .Devices(.Choose(id.clone()))) }
+    assert questions(s).is_empty() && s.pulse.waiting == 250
+    beat(mut s)
+    assert questions(s) == ["d3"] && s.pulse.waiting == 1_000
+    let rounds: u64 = 0
+    for _ in 0..10 {
+        came_back(mut s, .Took(8.0))
+        beat(mut s)
+        if questions(s).contains("d1 d2 d9") { rounds += 1 }
+        assert questions(s).contains("d3")
+    }
+    assert rounds == 2
+    told(mut s, .Devices(.Close))
+    s.jobs.clear()
+    beat(mut s)
+    assert !questions(s).contains("d3")
+}
+
+test "a quiet phone is left to sleep, also in the details" {
+    let s = on_screen(.Devices, [tailscale.Peer { os: "iOS", ..wired("d8", "phone") }])
+    told(mut s, .Devices(.Choose("d8")))
+    for _ in 0..8 { beat(mut s) }
+    assert questions(s).is_empty()
+    at_second(mut s, 2, tailnet_of([tailscale.Peer { os: "iOS", ..busy("d8", "phone") }]))
+    beat(mut s)
+    assert questions(s) == ["d8"]
+}
+
+test "nobody is asked when no page shows it, the window is closed or Tailscale is off" {
+    for screen in [grayscale.Screen.Exits, .Files, .Serve, .Settings] {
+        let s = on_screen(screen, mixed())
+        beat(mut s)
+        assert questions(s).is_empty()
+    }
+    let s = on_screen(.Network, mixed())
+    let late = s.pulse.beat
+    told(mut s, .Seen(false))
+    came_back(mut s, .Took(8.0))
+    told(mut s, .Beat(late))
+    at_second(mut s, 400, tailnet_of(mixed()))
+    assert questions(s).is_empty()
+    told(mut s, .Seen(true))
+    assert questions(s).contains("d1 d2 d9")
+    s.jobs.clear()
+    at_second(mut s, 402, network(.Stopped))
+    beat(mut s)
+    assert questions(s).is_empty()
+    lost(mut s, .Offline)
+    beat(mut s)
+    assert questions(s).is_empty()
+}
+
+test "a device that only answers our questions is not called talking" {
+    let s = on_screen(.Network, [wired("d3", "loom")])
+    came_back(mut s, .Took(3.0))
+    for second in [10i64, 40, 74] {
+        at_second(mut s, second, tailnet_of([tailscale.Peer { received: 0, ..busy("d3", "loom") }]))
+        assert s.world.device("d3") is .Some(loom) && !grayscale.talking(loom)
+    }
+    at_second(mut s, 76, tailnet_of([busy("d3", "loom")]))
+    assert s.world.device("d3") is .Some(loom) && grayscale.talking(loom)
+    came_back(mut s, .Took(3.0))
+    beat(mut s)
+    assert questions(s) == ["d3"]
+    came_back(mut s, .Took(3.0))
+    at_second(mut s, 125, tailnet_of([busy("d3", "loom")]))
+    assert s.world.device("d3") is .Some(loom) && !grayscale.talking(loom)
+}
+
+test "the last sixty delays are kept, and one lost answer does not hide what is known" {
+    let s = on_screen(.Overview, [busy("d1", "nas")])
+    for i in 1..=70 {
+        came_back(mut s, .Took(i.to_f64()))
+        beat(mut s)
+    }
+    let .Some(pulses) = s.world.pulses.get_view("d1") else { assert false; return }
+    assert pulses.len() == 60 && pulses[0] == 11.0 && pulses[59] == 70.0
+    came_back(mut s, .Silent)
+    assert s.world.delays.get_view("d1") is .Some(.Took(_))
+    beat(mut s)
+    came_back(mut s, .Silent)
+    assert s.world.delays.get_view("d1") is .Some(.Silent)
+    beat(mut s)
+    came_back(mut s, .Took(-1.0))
+    assert s.world.delays.get_view("d1") is .Some(.Silent)
+}
+
+test "an answer from before the account changed is dropped" {
+    let s = on_screen(.Network, mixed())
+    belong(mut s, .Known { all: [], current: "a" })
+    let late = [ticket.clone() for ticket in s.jobs if ticket.job is .TakePulse { .. }]
+    belong(mut s, .Known { all: [], current: "b" })
+    for ticket in late { returned(mut s, ticket.id, .Pulses([grayscale.Heard { device: "d1", delay: .Took(8.0) }])) }
+    assert s.world.delays.len() == 0 && s.world.pulses.len() == 0
+}
+
+test "with many exit nodes only the quick choices are measured by themselves" {
+    let peers: Vec<tailscale.Peer> = [tailscale.Peer { offers_exit: true, ..wired("d$i", "exit-$i") } for i in 10..40]
+    let s = grayscale.State {}
+    synced(mut s, tailscale.Status { version: "1.106.6", ..tailnet_of(move peers) })
+    told(mut s, .Arrived(.Suggested("d12")))
+    prefer(mut s, tailscale.Prefs { exit: .Device("d30") })
+    s.jobs.clear()
+    told(mut s, .Ask(.Go(.Exits)))
+    let measured: Vec<str> = []
+    for _ in 0..5 {
+        for job in asked(s) {
+            if !(job is .Exits(.Measure { .. })) { continue }
+            s.jobs.clear()
+            if job is .Exits(.Measure { device, .. }) { measured.push(device.clone()); finished(mut s, job, .Exits(.Measured { device: device.clone(), delay: .Took(5.0) })) }
+        }
+    }
+    assert measured == ["d12", "d30"]
+}

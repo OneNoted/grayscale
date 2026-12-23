@@ -52,7 +52,7 @@ pub fn settle(mut s: State, mut w: grayscale.World, answer: Answer) -> Vec<grays
             return [.Say { words: "This version of Tailscale can’t choose an exit node by itself, so nothing changed. Choose one from the list.", ink: .Danger, offer: .None }]
         }
         .Measured { device, delay } => {
-            w.delays.insert(device.clone(), delay)
+            w.hear(device, delay)
             return s.next()
         }
     }

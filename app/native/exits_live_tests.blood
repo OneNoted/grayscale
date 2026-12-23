@@ -39,7 +39,7 @@ test "automatic choice, a hand-picked exit node and undo reach the daemon" {
 
                 told(mut s, .Exits(.Measure))
                 for _ in 0..8 { carry_out(mut s)? }
-                assert s.world.delays.len() == 5
+                assert [peer.name.clone() for peer in s.world.devices() if s.world.can_leave_through(peer) && s.world.delays.contains(peer.id)].len() == 5
             }
         }
     }

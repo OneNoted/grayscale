@@ -105,15 +105,19 @@ pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscal
     s.arrange(w)
     if !shown || !(w.journey() is .Connected) || is_measuring(s, w) { return [] }
     let own = own_nodes(w)
-    if own.len() > FEW { return [] }
     let devices = w.devices()
     for i in own {
+        if own.len() > FEW && !is_quick(w, devices[i].id) { continue }
         if s.measured.contains(devices[i].id) { continue }
         let .Some(job) = measuring(devices[i]) else { continue }
         s.measured.push(devices[i].id.clone())
         s.waiting.push(move job)
     }
     s.next()
+}
+
+priv fn is_quick(w: grayscale.World, id: str) -> bool {
+    (w.suggestion() is .Some(best) && best.id == id) || (w.picked_node() is .Some(node) && node.id == id)
 }
 
 pub fn State.next(mut s: State) -> Vec<grayscale.Ask> {
