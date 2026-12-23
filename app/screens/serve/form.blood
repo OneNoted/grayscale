@@ -45,7 +45,7 @@ priv fn draw_field(s: State, t: grayscale.Theme, apps: u64, mut v: ui.View<Msg>)
 
 priv fn draw_said(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let trouble = s.trouble(w)
-    v.col("said", ui.Box { min_h: 24.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+    v.col("said", ui.Box { min_h: 28.0, pad: ui.Insets { left: 18.0, right: 18.0, bottom: if s.draft.words.is_empty() { 0.0 } else { 4.0 } } }) { mut v =>
         if s.draft.trouble is .None {
             let looked = typed_path(s.draft.words, s.home) is .Some(path) && s.is_looking_at(path)
             let astray = looked && s.draft.look.found is .Missing | .File
@@ -81,7 +81,7 @@ priv fn draw_where(s: State, w: grayscale.World, t: grayscale.Theme, room: f32, 
         if !split && !s.draft.placing { v.row("words", ui.Box { w: .Hug, pad: ui.Insets { right: 2.0 } }) { mut v => t.word(mut v, "text", words, .Fact, .Muted) } }
         if s.draft.placing { draw_place(s, w, t, mut v) } else { draw_address(address, split, t, mut v) }
         v.space()
-        t.value(mut v, "reach", grayscale.Value { words: reach, name: "Who can open it", ink: if public { PUBLIC } else { .Secondary } }, .Right, 292.0, reach_menu(public, .None, w))
+        t.value(mut v, "reach", grayscale.Value { words: reach, name: "Who can open it", ink: if public { PUBLIC } else { .Secondary } }, .Right, REACH_MENU, reach_menu(public, .None, w))
     }
 }
 

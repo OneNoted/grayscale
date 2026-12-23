@@ -14,8 +14,11 @@ pub enum Dialog {
     None
     Share { entry: tailscale.Served }
     Publish { entry: tailscale.Served }
-    Restore { removed: tailscale.Removed }
+    Restore { removed: Vec<tailscale.Removed> }
 }
+
+@derive(Copy, Eq)
+pub enum Within { Everything, Step { reach: exposure.Reach }, Empty }
 
 pub struct State {
     pub shares: Shares = .Unread
@@ -25,7 +28,7 @@ pub struct State {
     pub shown: Vec<tailscale.Served> = []
     pub changing: bool = false
     pub home: str = ""
-    pub within: Option<exposure.Reach> = .None
+    pub within: Within = .Everything
     from_list: bool = false
     services_at: i64 = 0
 }
@@ -45,14 +48,16 @@ pub enum Msg {
     Submit
     Confirm
     Remove { entry: tailscale.Served }
-    Restore { removed: tailscale.Removed }
-    RestorePublic { removed: tailscale.Removed }
+    StopDead
+    Restore { removed: Vec<tailscale.Removed> }
+    RestorePublic { removed: Vec<tailscale.Removed> }
     AskPublish { entry: tailscale.Served }
     Publish { entry: tailscale.Served }
     Unpublish { entry: tailscale.Served }
     Republish { entry: tailscale.Served, beside: Vec<str> }
     Close
-    Within { reach: Option<exposure.Reach> }
+    Within { within: Within }
+    ShowEmpty
     ShareApp { number: u64, program: str }
 }
 

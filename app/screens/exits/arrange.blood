@@ -14,8 +14,10 @@ pub fn State.is_seeking(s: State) -> bool { s.searching || !s.query.is_empty() }
 pub fn State.arrange(mut s: State, w: grayscale.World) {
     let words = words_of(s.query)
     let rows: Vec<Row> = []
+    let countries = by_place(w.servers(), [i for i in 0..w.servers().len()])
+    s.towns = towns(w, countries)
     if w.trouble() is .Some(_) { rows.push(.Trouble) }
-    if words.is_empty() { s.list_all(w, mut rows) } else { find(s, w, words, mut rows) }
+    if words.is_empty() { s.list_all(w, countries, mut rows) } else { find(s, w, words, countries, mut rows) }
     rows.push(.End)
     if rows.len() != s.rows.len() { s.fold = .None }
     let held: Option<str> = if s.at is .Some(at) && at < s.rows.len() { .Some(s.rows[at].key(at)) } else { .None }
@@ -29,7 +31,7 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     let _ = s.list.scroll_to(offset)
 }
 
-priv fn State.list_all(s: State, w: grayscale.World, mut rows: Vec<Row>) {
+priv fn State.list_all(s: State, w: grayscale.World, countries: Vec<Country>, mut rows: Vec<Row>) {
     rows.push(.Straight)
     if chooses_by_itself(w.known.version) {
         if w.suggestion() is .Some(_) || w.picked() is .Automatic { rows.push(.Automatic) }
@@ -57,7 +59,7 @@ priv fn State.list_all(s: State, w: grayscale.World, mut rows: Vec<Row>) {
     if w.has_vpn() {
         rows.push(.Heading { words: "Mullvad VPN", measures: false, tight: false })
         let servers = w.servers()
-        for country in by_place(servers, [i for i in 0..servers.len()]) { s.add_country(servers, country, true, mut rows) }
+        for country in countries { s.add_country(servers, country, true, mut rows) }
     } else {
         rows.push(.Gap)
         rows.push(.NoVpn)
@@ -180,7 +182,7 @@ priv fn State.add_city(s: State, peers: [tailscale.Peer], country: Country, city
 
 struct Hit { rank: u64, name: str, country: u64, city: Option<u64> }
 
-priv fn find(s: State, w: grayscale.World, words: Vec<str>, mut rows: Vec<Row>) {
+priv fn find(s: State, w: grayscale.World, words: Vec<str>, countries: Vec<Country>, mut rows: Vec<Row>) {
     let devices = w.devices()
     let own = [i for i in own_nodes(w) if device_fits(w, devices[i], words)]
     if !own.is_empty() {
@@ -188,7 +190,6 @@ priv fn find(s: State, w: grayscale.World, words: Vec<str>, mut rows: Vec<Row>) 
         add_devices(devices, own, mut rows)
     }
     let servers = w.servers()
-    let countries = by_place(servers, [i for i in 0..servers.len()])
     let hits: Vec<Hit> = []
     for c in 0..countries.len() {
         let .Some(place) = servers[countries[c].cities[0].nodes[0]].location else { continue }

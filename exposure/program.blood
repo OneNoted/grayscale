@@ -42,6 +42,13 @@ priv fn Computer.start_of(c: Computer, process: str) -> Option<u64> needs { std.
     (try std.num.parse_u64(words[19])).ok()
 }
 
+fn Computer.still_runs(c: Computer, mark: str) -> bool needs { std.sys.Fs } {
+    let words = mark.split(" ")
+    if words.len() != 2 { return false }
+    if words[0] == "socket" { return true }
+    c.start_of(words[0]) is .Some(ticks) && std.text.show(ticks) == words[1]
+}
+
 priv fn Computer.moment(c: Computer, start: Option<u64>) -> Option<std.time.Timestamp> {
     let .Some(ticks) = start else { return .None }
     let .Some(boot) = c.boot else { return .None }

@@ -30,11 +30,25 @@ pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
         .ExitThroughSomeone { name, owner, .. } => News { icon: .Exit, title: "Your internet traffic goes through $name", fact: if owner is .Some(person) { "It belongs to $person" } else { "It isn’t yours" }, verb: "Change", ask }
         .KeyExpires(at) => News { icon: .Key, title: "This device signs out in ${time_left((at.ns - w.now.ns) / 1_000_000_000)}", fact: "Its key expires ${if at.ns - w.now.ns < 86_400_000_000_000 { "at ${w.clock(at)}" } else { "on ${w.day(at)}" }}", verb: "Sign in again", ask }
         .OthersLockedOut(names) => News { icon: .Lock, title: "${grayscale.amount(names.len(), "device is", "devices are")} locked out", fact: listed(names), verb: "Look", ask }
+        .DeadShares(names) => News { icon: .Serve, title: "${grayscale.amount(names.len(), "share leads", "shares lead")} nowhere", fact: "Nothing is running behind ${if names.len() == 1 { "it" } else { "them" }}", verb: if names.len() == 1 { "See it" } else { "See them" }, ask }
+        .SignedOut(names) => News { icon: .Clock, ink: .Muted, title: "${grayscale.amount(names.len(), "device has", "devices have")} signed out", fact: gone_words(w), verb: if names.len() == 1 { "See it" } else { "See them" }, ask }
     }
+}
+
+pub fn gone_words(w: grayscale.World) -> str {
+    let latest: Option<u64> = .None
+    let peers = w.devices()
+    for i in 0..peers.len() {
+        if peers[i].expired && !peers[i].last_seen.is_empty() && (latest is .None || (latest is .Some(at) && peers[i].last_seen > peers[at].last_seen)) { latest = .Some(i) }
+    }
+    let many = [1u64 for peer in peers if peer.expired].len() > 1
+    let .Some(at) = latest else { return if many { "Their keys have expired" } else { "Its key has expired" } }
+    "${if many { "The last one" } else { "It" }} was here ${std.text.lower(grayscale.ago(w.now, peers[at]))}"
 }
 
 pub fn place(w: grayscale.World, ask: grayscale.Ask) -> grayscale.Ask {
     match ask {
+        .Serve(.ShowEmpty) => ask.clone()
         .Serve(_) | .Run(_) => .Go(.Serve)
         .SignIn => match w.known.this { .Some(this) => .Reveal(this.id.clone()), .None => .Go(.Devices) }
         _ => ask.clone()
@@ -75,6 +89,8 @@ priv fn remedy(finding: grayscale.Finding) -> grayscale.Ask {
         .ShowUpdate => .Go(.Settings)
         .ShowDevices(ids) => if ids.len() == 1 { .Reveal(ids[0].clone()) } else { .Go(.Devices) }
         .ShowExposure => .Go(.Serve)
+        .ShowShares => .Serve(.ShowEmpty)
+        .ShowSignedOut => .Devices(.Browse(.SignedOut))
         .ChooseExit => .BrowseExits
     }
 }

@@ -1,0 +1,61 @@
+namespace grayscale.tests
+
+fn spot_at(north: f64, east: f64) -> tailscale.Location { tailscale.Location { latitude: north, longitude: east } }
+
+fn on_land(north: f64, east: f64) -> bool {
+    let .Some((x, y)) = grayscale.exits.place_on_map(spot_at(north, east)) else { return false }
+    grayscale.exits.is_land(y.to_u64(), x.to_u64())
+}
+
+test "the land is the land" {
+    let dots: u64 = 0
+    for row in 0..grayscale.exits.LAND_ROWS { for column in 0..grayscale.exits.LAND_COLUMNS { if grayscale.exits.is_land(row, column) { dots += 1 } } }
+    assert dots == 2_564
+    for (north, east) in [(48.9f64, 2.4f64), (52.5, 13.4), (23.0, 5.0), (39.0, -98.0), (-10.0, -55.0), (-25.0, 134.0), (55.0, 83.0), (66.0, 179.5), (64.0, -152.0)] { assert on_land(north, east) }
+    for (north, east) in [(30.0f64, -40.0f64), (0.0, -150.0), (-40.0, 80.0), (45.0, -30.0), (-50.0, 0.0), (10.0, 170.0)] { assert !on_land(north, east) }
+    assert !grayscale.exits.is_land(55, 0) && !grayscale.exits.is_land(0, 150) && !grayscale.exits.is_land(1_000_000, 1_000_000)
+}
+
+test "a place that makes no sense has no place on the map" {
+    for (north, east) in [(0.0f64, 0.0f64), (91.0, 10.0), (-91.0, 10.0), (10.0, 181.0), (10.0, -1_000.0), (-89.0, 10.0), (89.0, 10.0), (std.f64.NAN, 10.0), (10.0, std.f64.NAN), (std.f64.INFINITY, 0.0)] {
+        assert grayscale.exits.place_on_map(spot_at(north, east)) is .None
+    }
+    let .Some((west, _)) = grayscale.exits.place_on_map(spot_at(10.0, -169.9)) else { assert false; return }
+    let .Some((east, _)) = grayscale.exits.place_on_map(spot_at(10.0, -171.0)) else { assert false; return }
+    assert west < 1.0 && east > 149.0
+}
+
+fn town_words(s: grayscale.State) -> Vec<str> { ["${town.name}, ${town.country}, ${town.servers} by ${town.best}${if town.online { "" } else { ", asleep" }}${if town.used { ", used" } else { "" }}${if town.at is .None { ", nowhere" } else { "" }}" for town in s.exits.towns] }
+
+fn server_at(id: str, city: str, code: str, priority: u64, online: bool) -> tailscale.Peer {
+    tailscale.Peer { dns_name: "$id.mullvad.ts.net.", location: .Some(tailscale.Location { country: "Sweden", country_code: "SE", city: city.clone(), city_code: code.clone(), latitude: 58.0, longitude: 12.0, priority }), ..device(id, id, online) }
+}
+
+fn sweden(servers: Vec<tailscale.Peer>) -> grayscale.State {
+    let s = grayscale.State { screen: .Exits }
+    synced(mut s, tailscale.Status { version: "1.106.6", has_mullvad: true, servers: servers.clone(), ..network(.Running) })
+    move s
+}
+
+test "each city is one town with its best server" {
+    let servers: Vec<tailscale.Peer> = [
+        server_at("sto-1", "Stockholm", "STO", 10, true), server_at("got-1", "Gothenburg", "GOT", 50, false), server_at("got-2", "Gothenburg", "GOT", 20, true), server_at("mma-1", "Malmö", "MMA", 5, false)
+    ]
+    let s = sweden(servers)
+    assert town_words(s) == ["Gothenburg, Sweden, 2 by got-2", "Malmö, Sweden, 1 by mma-1, asleep", "Stockholm, Sweden, 1 by sto-1"]
+    assert s.exits.towns.all { town => town.delay is .None && town.code == "SE" }
+    let lost_place = servers.clone()
+    lost_place[0].location = .Some(tailscale.Location { latitude: 400.0, ..servers[0].location.clone() ?? tailscale.Location {} })
+    assert town_words(sweden(lost_place))[2] == "Stockholm, Sweden, 1 by sto-1, nowhere"
+}
+
+test "the town in use is lit, also when another of its servers does the work" {
+    let s = sweden([server_at("got-1", "Gothenburg", "GOT", 50, true), server_at("got-2", "Gothenburg", "GOT", 20, true), server_at("sto-1", "Stockholm", "STO", 10, true)])
+    prefer(mut s, tailscale.Prefs { exit: .Device("got-2") })
+    assert town_words(s) == ["Gothenburg, Sweden, 2 by got-1, used", "Stockholm, Sweden, 1 by sto-1"]
+    told(mut s, .Exits(.Use(s.exits.towns[1].way.clone())))
+    s.exits.arrange(s.world)
+    assert [town.used for town in s.exits.towns] == [false, true]
+    let unnamed = sweden([])
+    assert unnamed.exits.towns.is_empty()
+}

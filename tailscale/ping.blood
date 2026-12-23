@@ -21,10 +21,27 @@ pub struct Pong {
 @derive(Eq, Show)
 pub struct NoAnswer { pub reason: str }
 
-pub fn ping(ip: str, kind: PingKind, patience_ms: u64) -> Pong needs { Daemon } fails { ApiError, NoAnswer } {
+@derive(Eq, Show)
+pub enum Echo { Heard { pong: Pong }, Silent, Unasked }
+
+pub fn ping_together(ips: Vec<str>, patience_ms: u64) -> Vec<Echo> needs { Daemon } {
+    let echoes: Vec<Echo> = []
+    for answer in Daemon.call_together([question(ip, .Disco, patience_ms) for ip in ips]) {
+        echoes.push(match answer {
+            .Ok(response) => try { Echo.Heard(read_pong(std.json.Cursor.new(response.body))?) } catch { NoAnswer { .. } => .Silent, std.json.Bad { .. } => .Unasked }
+            .Err(error) => if error is .TimedOut { .Silent } else { .Unasked }
+        })
+    }
+    move echoes
+}
+
+priv fn question(ip: str, kind: PingKind, patience_ms: u64) -> Request {
     let name = match kind { .Disco => "disco", .Tsmp => "TSMP", .Icmp => "ICMP" }
-    let request = Request { method: .Post, path: "ping?ip=${escaped(ip)}&type=$name", patience_ms }
-    let response = Daemon.call(request) catch {
+    Request { method: .Post, path: "ping?ip=${escaped(ip)}&type=$name", patience_ms }
+}
+
+pub fn ping(ip: str, kind: PingKind, patience_ms: u64) -> Pong needs { Daemon } fails { ApiError, NoAnswer } {
+    let response = Daemon.call(question(ip, kind, patience_ms)) catch {
         ApiError.TimedOut => fail NoAnswer { reason: "No answer" }
         _ => ?
     }

@@ -28,6 +28,9 @@ test "every finding is told in plain words with one thing to do" {
     let risky = grayscale.RiskyFolder { path: "/srv/app", by: .Share("app"), danger: .Secrets([".env"]) }
     assert told_as(.RiskyFolder { folder: risky, public: false }, .StopSharing(.Share("app"))) == "Private files are shared. /srv/app holds .env. Stop sharing"
     assert told_as(.OthersLockedOut(["nas", "pi"]), .ShowLock) == "2 devices are locked out. nas and pi. Look"
+    assert told_as(.DeadShares(["a", "b"]), .ShowShares) == "2 shares lead nowhere. Nothing is running behind them. See them"
+    assert told_as(.DeadShares(["a"]), .ShowShares) == "1 share leads nowhere. Nothing is running behind it. See it"
+    assert told_as(.SignedOut(["a"]), .ShowSignedOut) == "1 device has signed out. Its key has expired. See it"
 }
 
 fn surveys(s: grayscale.State) -> Vec<grayscale.Job> { [job.clone() for job in asked(s) if job is .Survey(_)] }

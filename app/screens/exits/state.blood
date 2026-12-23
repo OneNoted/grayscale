@@ -44,6 +44,7 @@ pub struct State {
     pub spent: bool = false
     pub open: Vec<str> = []
     pub rows: Vec<Row> = []
+    pub towns: Vec<Town> = []
     pub at: Option<u64> = .None
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
     pub waiting: Vec<Job> = []

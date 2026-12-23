@@ -39,6 +39,8 @@ fn finding_kinds(findings: Vec<Finding>) -> Vec<str> {
         .ExitThroughSomeone { name, owner, .. } => "exit $name of ${owner.clone() ?? "someone"}"
         .KeyExpires(_) => "key expires"
         .OthersLockedOut(names) => "others ${std.text.join(names, " ")}"
+        .DeadShares(names) => "dead ${names.len()}"
+        .SignedOut(names) => "signed out ${names.len()}"
     } for finding in findings]
 }
 
@@ -359,4 +361,69 @@ test "something called fine is never fresh" {
     look.tunnels = [exposure.Tunnel { kind: .Ngrok }]
     call_fine(mut memory, look_around(mut memory, look)[0], look.now)
     assert fresh_kinds(mut memory, look).is_empty()
+}
+
+fn neglected(dead: u64, signed_out: u64) -> Sight {
+    let look = sight_of([tailscale.Peer { expired: true, ..peer_joined("old-$i", 1, -400) } for i in 0..signed_out])
+    look.entries = .Some([])
+    look.dead = .Some(["http://127.0.0.1:${3000 + i}" for i in 0..dead])
+    move look
+}
+
+test "dead shares are one finding and devices that signed out another, and both stay quiet" {
+    let memory = Memory {}
+    let found = look_around(mut memory, neglected(8, 9))
+    assert finding_kinds(found) == ["dead 8", "signed out 9"]
+    assert [finding.is_quiet() for finding in found] == [true, true]
+    assert [finding.fact.topic() is .None for finding in found] == [true, true]
+    assert memory.not_told(found, neglected(8, 9)).is_empty() && memory.told.is_empty()
+    assert Watch { findings: found }.pressing() == 0
+    assert look_around(mut memory, neglected(0, 0)).is_empty()
+    let away = neglected(8, 9)
+    away.status.backend = .Stopped
+    assert look_around(mut memory, away).is_empty()
+}
+
+test "called fine, they come back only when there are more" {
+    let memory = Memory {}
+    for finding in look_around(mut memory, neglected(8, 9)) { call_fine(mut memory, finding, day_at(0)) }
+    assert look_around(mut memory, neglected(8, 9)).is_empty()
+    assert look_around(mut memory, neglected(3, 9)).is_empty()
+    assert look_around(mut memory, neglected(8, 9)).is_empty()
+    assert finding_kinds(look_around(mut memory, neglected(9, 9))) == ["dead 9"]
+    let found = look_around(mut memory, neglected(8, 10))
+    assert finding_kinds(found) == ["signed out 10"]
+    call_fine(mut memory, found[0], day_at(0))
+    assert look_around(mut memory, neglected(8, 10)).is_empty()
+    assert [accepted.id.clone() for accepted in memory.fine] == ["dead shares 8", "signed out 10"]
+}
+
+test "what was called fine is remembered while some are left, and through a look that couldn’t see the ports" {
+    let memory = Memory {}
+    for finding in look_around(mut memory, neglected(8, 9)) { call_fine(mut memory, finding, day_at(0)) }
+    for day in [5i64, 10, 15] {
+        let some = neglected(1, 1)
+        some.now = day_at(day)
+        assert look_around(mut memory, some).is_empty()
+    }
+    let blind = neglected(0, 9)
+    blind.dead = .None
+    blind.now = day_at(40)
+    assert look_around(mut memory, blind).is_empty()
+    let later = neglected(8, 9)
+    later.now = day_at(40)
+    assert look_around(mut memory, later).is_empty()
+    for day in [48i64, 49] {
+        let clean = neglected(0, 0)
+        clean.now = day_at(day)
+        assert look_around(mut memory, clean).is_empty()
+    }
+    let again = neglected(2, 0)
+    again.now = day_at(50)
+    assert finding_kinds(look_around(mut memory, again)) == ["dead 2"]
+}
+
+test "an old memory file with odd ids does no harm" {
+    let memory = Memory { fine: [Accepted { id: "dead shares x", seen: day_at(0).ns }, Accepted { id: "signed out ", seen: day_at(0).ns }] }
+    assert finding_kinds(look_around(mut memory, neglected(1, 1))) == ["dead 1", "signed out 1"]
 }

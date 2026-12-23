@@ -208,7 +208,7 @@ fn undoing_removal(entry: tailscale.Served, left: Vec<tailscale.Served>) -> gray
     told(mut s, .Serve(.Remove(entry.clone())))
     let job = changes(s)[0].clone()
     let removed = tailscale.Removed { entry: entry.clone(), handler: "{}", port: "{}" }
-    finished(mut s, job, .Serve(.Changed { change: .Remove(entry.clone()), entries: left.clone(), removed: .Some(removed) }))
+    finished(mut s, job, .Serve(.Changed { change: .Remove([entry.clone()]), entries: left.clone(), removed: [removed] }))
     s.jobs = []
     let undo: Option<grayscale.Ask> = if s.toast is .Some(toast) && toast.offer is .Some(offer) && offer.label == "Undo" { .Some(offer.ask.clone()) } else { .None }
     if move undo is .Some(ask) { told(mut s, .Ask(move ask)) }
@@ -218,8 +218,8 @@ fn undoing_removal(entry: tailscale.Served, left: Vec<tailscale.Served>) -> gray
 test "removing offers Undo" {
     let entry = shared(443, "/", true)
     let s = undoing_removal(entry, [])
-    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Restore(tailscale.Removed { entry: entry.clone(), handler: "{}", port: "{}" }) })]
-    finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Restore(tailscale.Removed { entry, handler: "{}", port: "{}" }), entries: [shared(443, "/", false)] }))
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Restore([tailscale.Removed { entry: entry.clone(), handler: "{}", port: "{}" }]) })]
+    finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Restore([tailscale.Removed { entry, handler: "{}", port: "{}" }]), entries: [shared(443, "/", false)] }))
     assert s.toast is .Some(toast) && toast.words == "Shared again, only with your tailnet." && toast.offer is .Some(offer) && offer.label == "Make public"
 }
 
@@ -229,6 +229,20 @@ test "Undo asks before it shares on a port that is public" {
     let .Restore(removed) = s.serve.dialog else { assert false; return }
     told(mut s, .Serve(.RestorePublic(removed.clone())))
     assert changes(s).len() == 1
+}
+
+test "Undo of several asks once, and names only what would become public" {
+    let gone = [tailscale.Removed { entry: entry.clone(), handler: "{}", port: "{}" } for entry in [shared(443, "/docs", false), shared(8443, "/", false)]]
+    let s = serving([shared(443, "/", true)])
+    told(mut s, .Serve(.Restore(gone.clone())))
+    assert changes(s).is_empty() && s.serve.dialog is .Restore(asked) && asked == gone
+    told(mut s, .Serve(.RestorePublic(gone.clone())))
+    assert changes(s).len() == 1
+    let private = serving([shared(443, "/", false)])
+    told(mut private, .Serve(.Restore(gone.clone())))
+    assert changes(private).len() == 1
+    finished(mut private, changes(private)[0].clone(), .Serve(.Changed { change: .Restore(gone), entries: [] }))
+    assert private.toast is .Some(toast) && toast.words == "Sharing 2 addresses again."
 }
 
 test "entries are in order and a running command's entry can't be changed" {

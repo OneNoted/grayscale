@@ -18,7 +18,7 @@ pub fn State.steps(s: State, g: Groups, w: grayscale.World) -> Vec<Step> {
     let anyone = if !names.is_empty() { if maybe.is_empty() { names } else { "$names, $maybe" } } else if !maybe.is_empty() { "M${maybe[1..maybe.len()]}" } else if !missed.is_empty() { "Couldn’t check everything" } else { "Nothing" }
     [
         Step { reach: .Internet, title: "Anyone on the internet", short: "Internet", fact: anyone, count: public.len(), sure: !public.is_empty() || (maybe.is_empty() && missed.is_empty()), ink: PUBLIC }
-        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if !on { "Tailscale is off" } else if tailnet.is_empty() { "Nothing" } else { std.text.join(tailnet, ", ") }, count: shares + g.also.len(), ink: .Accent }
+        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if !on { "Tailscale is off" } else if tailnet.is_empty() { "Nothing" } else { std.text.join(tailnet, ", ") }, count: shares + g.also.len() + g.gone.len(), ink: .Accent }
         Step { reach: .Networks, title: "Your local network", short: "Local network", fact: if g.near.is_empty() { "Nothing" } else { grayscale.overview.listed(once([called(thing) for thing in g.near])) }, count: g.near.len(), ink: .Warning }
         Step { reach: .ThisComputer, title: "Only this computer", short: "Only here", fact: if g.here.is_empty() { "Nothing" } else { grayscale.amount(g.here.len(), "port", "ports") }, count: g.here.len(), ink: .Secondary }
     ]
@@ -33,10 +33,10 @@ priv fn once(names: Vec<str>) -> Vec<str> {
 priv fn draw_steps(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     t.panel(mut v, "reach") { mut v =>
         t.heading(mut v, "head", "Who can reach this computer", "") { mut v =>
-            if !(s.within is .None) { t.act(mut v, "all", "Show all", .Part, .Within(.None)) }
+            if !(s.within is .Everything) { t.act(mut v, "all", "Show all", .Part, .Within(.Everything)) }
         }
         v.col("steps", ui.Box { gap: 6.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v =>
-            for step in s.steps(g, w) { draw_step(step, s.within == .Some(step.reach), t, mut v) }
+            for step in s.steps(g, w) { draw_step(step, s.within == .Step(step.reach), t, mut v) }
         }
         let words = watched(w)
         v.col("notes", ui.Box { gap: 6.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 12.0, bottom: 4.0 } }) { mut v =>
@@ -60,7 +60,7 @@ priv fn draw_step(step: Step, chosen: bool, t: grayscale.Theme, mut v: ui.View<M
         border_w: if none || chosen { 1.5 } else { 0.0 }, border: .Some(if chosen { ink } else { t.c.line }), pad: ui.Insets.xy(14.0, 0.0)
     })
     v.row(key, ui.Box { h: .Fixed(STEP), gap: 12.0, align: .Center, style }) { mut v =>
-        v.on_click(.Within(if chosen { .None } else { .Some(step.reach) }))
+        v.on_click(.Within(if chosen { .Everything } else { .Step(step.reach) }))
         v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), "${step.title}, ${step.fact}")
         v.col("words", ui.Box { w: .Fill }) { mut v =>
             t.line(mut v, "title", step.title, .Label, if none { .Secondary } else { .Text })
@@ -76,10 +76,10 @@ priv fn draw_tabs(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, m
     let steps = s.steps(g, w)
     let total: u64 = 0
     for step in steps { total += step.count }
-    let labels = ["All", steps[0].short.clone(), steps[1].short.clone(), steps[2].short.clone(), steps[3].short.clone()]
-    let chosen = match s.within { .Some(reach) => (steps.find_index({ step => step.reach == reach }) ?? 0) + 1, .None => 0 }
+    let labels = ["All", if steps[0].sure { steps[0].short.clone() } else { "Maybe internet" }, steps[1].short.clone(), steps[2].short.clone(), steps[3].short.clone()]
+    let chosen = match s.within { .Step(reach) => (steps.find_index({ step => step.reach == reach }) ?? 0) + 1, .Everything => 0, .Empty => labels.len() }
     v.row("within", ui.Box { pad: ui.Insets { left: grayscale.EDGE - grayscale.REACH } }) { mut v =>
-        t.counted_tabs(mut v, "tabs", labels, [total, steps[0].count, steps[1].count, steps[2].count, steps[3].count], chosen) { i => .Within(if i == 0 { .None } else { .Some(steps[i - 1].reach) }) }
+        t.counted_tabs(mut v, "tabs", labels, [total, if steps[0].sure { steps[0].count } else { g.maybe.len() }, steps[1].count, steps[2].count, steps[3].count], chosen) { i => .Within(if i == 0 { .Everything } else { .Step(steps[i - 1].reach) }) }
     }
 }
 

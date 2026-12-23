@@ -32,6 +32,8 @@ pub struct State {
     tried: i64 = 0
     pub arriving: Vec<tailscale.Incoming> = []
     pub transfers: Vec<Transfer> = []
+    pub sent: Vec<Sent> = []
+    groups: u64 = 0
     pub dialog: Dialog = .None
     pub commands: Vec<Command> = []
     last: u64 = 0

@@ -1,0 +1,21 @@
+namespace grayscale.files
+
+@derive(Eq, Show)
+pub struct Sent { pub device: str, pub peer: str, pub names: Vec<str>, pub size: u64, pub at: std.time.Timestamp, account: str = "", group: u64 = 0 }
+
+priv const MOST_SENT: u64 = 200
+
+pub fn State.sent_by(s: State, account: str) -> Vec<Sent> { [one.clone() for one in s.sent if one.account == account] }
+
+fn State.note_sent(mut s: State, x: Transfer, now: std.time.Timestamp) {
+    let .Send { device, .. } = x.load.errand else { return }
+    for one in mut s.sent {
+        if x.group == 0 || one.group != x.group { continue }
+        one.names.push(x.load.name.clone())
+        one.size += x.size
+        one.at = now
+        return
+    }
+    s.sent.insert(0, Sent { device: device.clone(), peer: x.load.peer.clone(), names: [x.load.name.clone()], size: x.size, at: now, account: x.load.account.clone(), group: x.group }) ?? ()
+    s.sent.truncate(std.num.min(s.sent.len(), MOST_SENT))
+}

@@ -64,6 +64,18 @@ fn Wire.receive(mut w: Wire, stop: std.sync.WaitFlag) -> Received needs { std.sy
     }
 }
 
+fn Wire.answer(mut w: Wire, until: u64, stop: std.sync.WaitFlag) -> Response needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
+    loop {
+        w.patience_ms = .Some(left_ms(until))
+        match w.receive(stop)? {
+            .More => ()
+            .Stopped => fail .TimedOut
+            .End => break
+        }
+    }
+    accept(parse_response(w.received.view_of())?)?
+}
+
 fn Wire.receive_head(mut w: Wire, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
     loop {
         if parse_head(w.received.view_of())? is .Some(head) {
@@ -92,12 +104,13 @@ fn Wire.receive_head(mut w: Wire, stop: std.sync.WaitFlag) -> Option<Head> needs
 fn Wire.settle(mut w: Wire, side: std.sys.InterestFlag, stop: std.sync.WaitFlag) -> bool needs { std.sys.Poll } fails { ApiError } {
     let events: Vec<std.sys.PollEvent> = []
     let waited: u64 = 0
+    let step = std.num.min(SLICE_MS, std.num.max(w.patience_ms ?? SLICE_MS, 1))
     try {
         std.sys.Poll.modify_fd(mut w.poller, w.fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(side))?
-        let slice: Option<u64> = if w.hush < 0 { .Some(SLICE_MS * 1_000_000) } else { .None }
+        let slice: Option<u64> = if w.hush < 0 { .Some(step * 1_000_000) } else { .None }
         while std.sys.Poll.wait(mut w.poller, mut events, slice)? == 0 {
             if stop.is_set() { return false }
-            waited += SLICE_MS
+            waited += step
             if w.patience_ms is .Some(limit) && waited >= limit { fail ApiError.TimedOut }
         }
         !events.any({ event => event.token.raw == HUSH })

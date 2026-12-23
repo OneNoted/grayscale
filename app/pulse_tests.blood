@@ -41,22 +41,34 @@ fn mixed() -> Vec<tailscale.Peer> {
     ]
 }
 
+fn all_heard(screen: grayscale.Screen) -> grayscale.State {
+    let s = on_screen(screen, mixed())
+    while !questions(s).is_empty() { came_back(mut s, .Took(8.0)) }
+    move s
+}
+
 test "Overview asks only the devices that are talking, together and every five seconds" {
     let s = on_screen(.Overview, mixed())
     assert questions(s) == ["d1 d2 d9"]
-    beat(mut s)
-    assert questions(s).len() == 1
     came_back(mut s, .Took(8.0))
     assert questions(s).is_empty()
     beat(mut s)
     assert questions(s) == ["d1 d2 d9"]
+    beat(mut s)
+    assert questions(s).len() == 1
     assert s.pulse.waiting == 5_000
 }
 
 test "Devices and Network ask the quiet ones once, four at a time, and again after five minutes" {
     for screen in [grayscale.Screen.Devices, .Network] {
         let s = on_screen(screen, mixed())
-        assert questions(s) == ["d1 d2 d9", "d3", "d4", "d5", "d6"]
+        assert questions(s) == ["d1 d2 d9"]
+        came_back(mut s, .Took(8.0))
+        assert questions(s) == ["d3 d4 d5 d6"]
+        beat(mut s)
+        assert questions(s) == ["d3 d4 d5 d6"]
+        came_back(mut s, .Took(8.0))
+        assert questions(s) == ["d1 d2 d9"]
         came_back(mut s, .Took(8.0))
         assert questions(s) == ["d7"]
         came_back(mut s, .Silent)
@@ -64,23 +76,27 @@ test "Devices and Network ask the quiet ones once, four at a time, and again aft
         at_second(mut s, 290, tailnet_of(mixed()))
         assert questions(s).is_empty()
         at_second(mut s, 301, tailnet_of(mixed()))
-        assert questions(s) == ["d3", "d4", "d5", "d6"]
+        assert questions(s) == ["d3 d4 d5 d6"]
         for id in ["d8", "d10", "d11", "n1"] { assert s.world.delays.get_view(id) is .None }
     }
 }
 
-test "going between Devices and Network does not ask everyone again" {
+test "a slow round never keeps the chosen device waiting" {
     let s = on_screen(.Devices, mixed())
-    came_back(mut s, .Took(8.0))
-    came_back(mut s, .Took(8.0))
+    assert questions(s) == ["d1 d2 d9"]
+    told(mut s, .Devices(.Choose("d3")))
+    for _ in 0..12 { beat(mut s) }
+    assert questions(s) == ["d1 d2 d9", "d3"]
+}
+
+test "going between Devices and Network does not ask everyone again" {
+    let s = all_heard(.Devices)
     for screen in [grayscale.Screen.Network, .Overview, .Devices] { told(mut s, .Ask(.Go(screen))) }
     assert questions(s).is_empty()
 }
 
 test "the device in the details is asked every second, once the choosing has settled" {
-    let s = on_screen(.Devices, mixed())
-    came_back(mut s, .Took(8.0))
-    came_back(mut s, .Took(8.0))
+    let s = all_heard(.Devices)
     for id in ["d1", "d2", "d3"] { told(mut s, .Devices(.Choose(id.clone()))) }
     assert questions(s).is_empty() && s.pulse.waiting == 250
     beat(mut s)

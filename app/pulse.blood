@@ -15,6 +15,20 @@ struct Rhythm { on: bool = false, sweeps: bool = false, who: str = "" }
 @derive(Copy)
 struct Beat { number: u64, ms: u64 }
 
+pub struct Metronome { number: std.sync.Atomic<u64>, due: std.sync.Atomic<u64> }
+
+pub fn Metronome.new() -> Metronome { Metronome { number: std.sync.Atomic.new<u64>(0), due: std.sync.Atomic.new<u64>(0) } }
+
+fn Metronome.set(m: Metronome, beat: Beat) needs { std.sys.Clock } {
+    m.due.store(std.sys.Clock.now() + beat.ms * 1_000_000, .Release)
+    m.number.store(beat.number, .Release)
+}
+
+fn Metronome.next(m: Metronome, last: u64) -> Option<(u64, u64)> {
+    let number = m.number.load(.Acquire)
+    if number == last { .None } else { .Some((number, m.due.load(.Acquire))) }
+}
+
 struct Pulse { rhythm: Rhythm = Rhythm {}, beat: u64 = 0, waiting: u64 = 0, passed: u64 = 0, order: Option<Beat> = .None }
 
 pub const KEPT_PULSES: u64 = 60
@@ -31,13 +45,15 @@ priv const REST_NS: i64 = 300_000_000_000
 
 fn take_pulse(of: Vec<Target>) -> Answer needs { tailscale.Daemon } {
     let heard: Vec<Heard> = []
-    for target in of {
-        let delay: Option<Delay> = try { .Some(.Took(tailscale.ping(target.address, .Disco, PATIENCE_MS)?.latency_ms)) } catch {
-            tailscale.NoAnswer { .. } => .Some(.Silent)
-            tailscale.ApiError.Offline | tailscale.ApiError.TimedOut | tailscale.ApiError.Conflict | tailscale.ApiError.Forbidden { .. } | tailscale.ApiError.Refused { .. } | tailscale.ApiError.Garbled { .. } => .None
+    let at: u64 = 0
+    while at < of.len() {
+        let group = of.slice(at, std.num.min(at + A_GROUP, of.len()))
+        let echoes = tailscale.ping_together([target.address.clone() for target in group], PATIENCE_MS)
+        for i in 0..echoes.len() {
+            let delay: Delay = match echoes[i] { .Heard(pong) => .Took(pong.latency_ms), .Silent => .Silent, .Unasked => continue }
+            heard.push(Heard { device: group[i].device.clone(), delay })
         }
-        let .Some(delay) = delay else { break }
-        heard.push(Heard { device: target.device.clone(), delay })
+        at += A_GROUP
     }
     .Pulses(move heard)
 }
@@ -102,14 +118,14 @@ fn State.keep_time(mut s: State) {
         s.pulse.passed = ROUND_MS
         s.measure()
     } else if before.who != wanted.who { s.wait(if wanted.who.is_empty() { ROUND_MS } else { SOON_MS }) }
-    s.sweep()
+    s.ask_others()
 }
 
 fn State.hear_beat(mut s: State, beat: u64) {
     if beat != s.pulse.beat || !s.pulse.rhythm.on { return }
     s.pulse.passed += s.pulse.waiting
     s.measure()
-    s.sweep()
+    s.ask_others()
 }
 
 priv fn State.wait(mut s: State, ms: u64) {
@@ -120,60 +136,31 @@ priv fn State.wait(mut s: State, ms: u64) {
 
 priv fn State.measure(mut s: State) {
     let who = s.pulse.rhythm.who.clone()
-    if s.world.device(who) is .Some(peer) { s.start_job(.TakePulse { of: [target_of(peer)], sweep: false }) }
-    if s.pulse.passed >= ROUND_MS {
-        s.pulse.passed = 0
-        let group: Vec<Target> = []
-        for peer in s.world.known.peers {
-            if !talking(peer) || peer.id == who || !s.world.can_measure(peer) { continue }
-            group.push(target_of(peer))
-        }
-        let at: u64 = 0
-        while at < group.len() {
-            s.start_job(.TakePulse { of: group.slice(at, std.num.min(at + A_GROUP, group.len())), sweep: false })
-            at += A_GROUP
-        }
-    }
+    if s.world.device(who) is .Some(peer) { s.start_job(.TakePulse { of: [target_of(peer)], watched: true }) }
     s.wait(if who.is_empty() { ROUND_MS } else { BEAT_MS })
 }
 
-fn State.sweep(mut s: State) {
-    if !s.pulse.rhythm.sweeps { return }
-    let left = SWEEPERS
-    for ticket in s.world.running { if ticket.job is .TakePulse { sweep, .. } && sweep && left > 0 { left -= 1 } }
-    let quiet: Vec<Target> = []
-    for peer in s.world.known.peers {
-        if quiet.len() >= left { break }
-        if s.world.is_overdue(peer) && peer.id != s.pulse.rhythm.who { quiet.push(target_of(peer)) }
+fn State.ask_others(mut s: State) {
+    if !s.pulse.rhythm.on || s.world.running.any({ ticket => ticket.job is .TakePulse { watched, .. } && !watched }) { return }
+    let who = s.pulse.rhythm.who.clone()
+    let next: Vec<Target> = []
+    if s.pulse.passed >= ROUND_MS {
+        s.pulse.passed = 0
+        for peer in s.world.known.peers { if talking(peer) && peer.id != who && s.world.can_measure(peer) { next.push(target_of(peer)) } }
     }
-    for target in quiet { s.start_job(.TakePulse { of: [target.clone()], sweep: true }) }
+    if next.is_empty() && s.pulse.rhythm.sweeps {
+        for peer in s.world.known.peers {
+            if next.len() >= SWEEPERS { break }
+            if peer.id != who && s.world.is_overdue(peer) { next.push(target_of(peer)) }
+        }
+    }
+    if !next.is_empty() { s.start_job(.TakePulse { of: next, watched: false }) }
 }
 
 priv fn World.is_overdue(w: World, peer: tailscale.Peer) -> bool {
     if talking(peer) || is_handheld(peer) || !w.can_measure(peer) { return false }
     let .Some(asked) = w.asked.lookup(peer.id) else { return true }
     w.now.ns < asked.at || w.now.ns - asked.at >= REST_NS
-}
-
-fn keep_beat(mailbox: Mailbox, orders: std.sync.Channel<Beat>, stop: std.sync.WaitFlag) needs { std.sys.Clock, Wake } {
-    let next: Option<(u64, u64)> = .None
-    while !stop.is_set() {
-        let now = std.sys.Clock.now()
-        if next is .Some((number, due)) && now >= due {
-            next = .None
-            mailbox.post(.Beat(number))
-            continue
-        }
-        let heard: Option<Beat> = match next {
-            .Some((_, due)) => match orders.recv_timeout(due - now) {
-                .Ok(order) => .Some(order)
-                .Err(.Closed) => return
-                .Err(_) => .None
-            }
-            .None => .Some(orders.recv() catch { std.sync.ChannelClosed { .. } => { return } })
-        }
-        if heard is .Some(order) { next = .Some((order.number, std.sys.Clock.now() + order.ms * 1_000_000)) }
-    }
 }
 
 priv fn target_of(peer: tailscale.Peer) -> Target { Target { device: peer.id.clone(), address: peer.ips[0].clone() } }

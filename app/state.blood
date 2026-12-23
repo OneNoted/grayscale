@@ -37,6 +37,7 @@ pub struct State {
     pub clipboard: Option<str> = .None
     pub terminal: str = ""
     pub habits: Vec<Habit> = []
+    pub turned: Vec<Turned> = []
     pub bell: Bell = Bell {}
     pub unseen: bool = false
     pub called: bool = false
@@ -174,12 +175,13 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
                 let screen = s.screen
                 s.visit(screen, mut cmds)
             }
+            s.follow_exit()
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
             if s.world.traffic.starts_sliding(s.shows(.Overview) || (!s.world.traffic.is_calm() && (s.shows(.Network) || (s.shows(.Devices) && s.devices.chosen is .Some(_))))) { cmds.after(std.time.millis(s.world.traffic.slide_ms()), .Rest(s.world.traffic.count)) }
             s.look(mut cmds)
-            s.sweep()
+            s.ask_others()
             for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
             if s.signing_in && !s.world.known.auth_url.is_empty() {
                 s.signing_in = false
@@ -213,7 +215,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.called = true
             s.explain_update(mut cmds)
         }
-        .Files(news) => s.grant_all(s.files.hear(move news, s.shows(.Files)), mut cmds)
+        .Files(news) => s.grant_all(s.files.hear(move news, s.world.now, s.shows(.Files)), mut cmds)
         .Beat(number) => s.hear_beat(number)
         .Peeked { .. } => {}
     }
@@ -308,12 +310,13 @@ priv fn linked(screen: Screen, part: str, w: World) -> Option<Ask> {
         .Files if part == "folder" => .Some(.Files(.ChangeFolder))
         .Files => { for peer in w.devices() { if peer.name == part { return .Some(.Files(.Send(.Some(peer.id.clone())))) } }; .None }
         .Serve if part == "add" => .Some(.Serve(.Add))
+        .Serve if part == "empty" => .Some(.Serve(.ShowEmpty))
         _ => .None
     }
 }
 
 priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: ui.Cmds<Msg>) {
-    if answer is .Changed(prefs) { s.world.saved = .Some(prefs.clone()) }
+    if answer is .Changed(prefs) { s.world.saved = .Some(prefs.clone()); s.follow_exit() }
     if job is .Connect(on) { s.world.turn = if answer is .Changed(_) { .Turning { on, landed: .Some(at) } } else { .Settled } }
     if answer is .Done | .Changed(_) { s.finish(job, mut cmds); return }
     if job is .Accounts(_) && !(answer is .Accounts(_)) { s.world.moving = .Settled }
@@ -350,7 +353,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Titled(words) => s.keep_title(job, words)
         .Pulses(heard) => {
             for one in heard { s.world.hear(one.device, one.delay, false) }
-            s.sweep()
+            s.ask_others()
         }
         .Unseen => {}
     }
@@ -578,7 +581,7 @@ priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
         let way = if s.meant is .Some(way) && s.world.takes(way) { way.clone() } else { s.world.way_of(choice) }
         s.meant = .None
         s.world.remember(mut s.habits, way)
-        s.issue(.RememberExits(write_habits(s.habits)))
+        s.issue(.RememberExits("${write_habits(s.habits)}${write_turned(s.turned)}"))
         s.say(words, .Success, .Some(.UseExit(before.clone())), mut cmds)
     }
     if job is .DropShare(share) {

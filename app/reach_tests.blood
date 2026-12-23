@@ -27,10 +27,10 @@ test "the title counts only what is certainly public, and says a tunnel separate
     assert headed(showing([], report_of([]))) == "Nothing here is public"
     assert headed(showing([shared(443, "/", false)], report_of([]))) == "Nothing here is public"
     assert headed(showing([], report_of([tunnelling()]))) == "Cloudflare Tunnel may be public"
-    assert led(showing([], report_of([tunnelling()]))) == "Cloudflare Tunnel is running, and what it shares may be public."
+    assert led(showing([], report_of([tunnelling()]))) == "Cloudflare Tunnel is running, and Grayscale can’t see what it shares."
     let both = showing([page.clone()], report_of([tunnelling()]))
     assert headed(both) == "localhost:3000 is public"
-    assert led(both) == "Anyone who has the address can open it without signing in. Cloudflare Tunnel is running too, and what it shares may be public."
+    assert led(both) == "Anyone who has the address can open it without signing in. Cloudflare Tunnel may share more."
     assert headed(showing([page.clone(), shared(443, "/docs", true)], report_of([]))) == "2 things are public"
     let foreground = tailscale.Served { owner: .Command("a1"), ..page }
     assert headed(showing([foreground], report_of([]))) == "localhost:3000 is public"
@@ -63,7 +63,9 @@ test "a port that listens on an address of the internet is never called private"
     assert headed(showing([], report_of([own]))) == "Nothing here is public"
     for ip in ["203.0.113.7", "2001:db8::7"] {
         let far = exposure.Thing { places: [.Address(ip.clone())], ..near.clone() }
-        assert headed(showing([], report_of([far]))) == "Prometheus may be public"
+        let facing = showing([], report_of([far]))
+        assert headed(facing) == "Prometheus may be public"
+        assert led(facing) == "Prometheus listens on an address that the internet can reach, unless a firewall stops it."
     }
 }
 
@@ -85,7 +87,7 @@ test "the page says how much is open and how much of it leads nowhere" {
     assert led(s) == "1 address is open to your tailnet, and it leads nowhere."
     s.serve.shares = .Ready([shared(8443, "/", true)])
     let open = s.serve.groups(s.world)
-    assert open.tall.len() == 1 && open.empty.is_empty()
+    assert open.empty.len() == 1 && open.public().len() == 1
     assert headed(s) == "Node is public"
     s.serve.shares = .Ready([])
     assert led(s) == "Nothing is shared with your tailnet either."
@@ -103,12 +105,15 @@ test "every open thing is in exactly one step, and the steps say what is behind 
     assert maybe[0].count == 0 && !maybe[0].sure && maybe[0].fact == "Maybe through Cloudflare Tunnel"
 }
 
-test "a share is called by its page, then its project, then its program" {
+test "a share is called by its page, then by its project if any program could run it, then by its program" {
     let about = exposure.About { title: "Grafana", program: "node", folder: "~/code/atlas", life: .Running }
     let share = grayscale.serve.Share { entry: shared(443, "/", false), about }
     assert grayscale.serve.shared_name(share) == "Grafana"
     share.about.title = ""
     assert grayscale.serve.shared_name(share) == "atlas"
+    share.about.program = "storybook"
+    assert grayscale.serve.shared_name(share) == "Storybook"
+    share.about.program = "node"
     share.about.folder = ""
     assert grayscale.serve.shared_name(share) == "Node"
     share.about.program = ""
@@ -170,13 +175,13 @@ test "only what Tailscale can hand on is offered for sharing" {
 
 test "a step filters the list, a second press shows everything, and leaving the page forgets it" {
     let s = showing([], report_of([]))
-    told(mut s, .Serve(.Within(.Some(.Networks))))
-    assert s.serve.within == .Some(.Networks)
-    told(mut s, .Serve(.Within(.None)))
-    assert s.serve.within is .None
-    told(mut s, .Serve(.Within(.Some(.Tailnet))))
+    told(mut s, .Serve(.Within(.Step(.Networks))))
+    assert s.serve.within == .Step(.Networks)
+    told(mut s, .Serve(.Within(.Everything)))
+    assert s.serve.within is .Everything
+    told(mut s, .Serve(.Within(.Step(.Tailnet))))
     told(mut s, .Ask(.Go(.Overview)))
-    assert s.serve.within is .None
+    assert s.serve.within is .Everything
 }
 
 test "Exposure's old name and number lead to Services" {
@@ -242,4 +247,54 @@ test "Undo of Make private asks when it would open something else too" {
     let s = made_private([shared(443, "/", false), shared(443, "/notes", false)])
     assert changes(s).is_empty()
     assert s.serve.dialog is .Publish(_)
+}
+
+test "Services looks again after four seconds, other pages after a minute" {
+    for screen in [grayscale.Screen.Serve, .Overview] {
+        let s = grayscale.State { screen }
+        at_second(mut s, 0, network(.Running))
+        let first = [job.clone() for job in asked(s) if job is .Survey(_)]
+        assert first.len() == 1
+        let owner = exposure.Owner { inode: "1", program: .Named("node"), worker: exposure.Worker { mark: "50 1" } }
+        s.jobs.clear()
+        finished(mut s, first[0].clone(), .Surveyed(grayscale.Surveyed { findings: [], owners: [owner.clone()] }))
+        at_second(mut s, 3, network(.Running))
+        assert !asked(s).any({ job => job is .Survey(_) })
+        at_second(mut s, 5, network(.Running))
+        let again = [job.clone() for job in asked(s) if job is .Survey(_)]
+        assert again.len() == (if screen is .Overview { 0 } else { 1 })
+        if again.is_empty() { continue }
+        assert again[0] is .Survey(survey) && survey.owners == [owner.clone()]
+        s.jobs.clear()
+        finished(mut s, again[0].clone(), .Surveyed(grayscale.Surveyed { findings: [], owners: [owner] }))
+        at_second(mut s, 61, network(.Running))
+        assert asked(s).any { job => job is .Survey(survey) && survey.owners.is_empty() }
+    }
+}
+
+test "a survey brings along the tailnet that is already known, without this device or the VPN servers" {
+    let status = network(.Running)
+    status.servers = [tailscale.Peer { dns_name: "se-got-wg-001.mullvad.ts.net.", ..device("v1", "se-got-wg-001", true) }]
+    let s = grayscale.State {}
+    synced(mut s, status.clone())
+    let .Survey(survey) = surveys(s)[0] else { assert false; return }
+    assert survey.status == .Some(tailscale.Status { servers: [], ..status })
+}
+
+test "the dead ones land together from Overview, and the button says how many it stops" {
+    let entries: Vec<tailscale.Served> = [shared(8443, "/", false), shared(10_000, "/", true)]
+    let things: Vec<exposure.Thing> = [exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: entry.url(), listens: entry.listener.port(), public: entry.funnel }, behind: .None }, reach: if entry.funnel { .Internet } else { .Tailnet }, about: exposure.About { life: .Nothing } } for entry in entries]
+    things.push(exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "music", path: "/home/mira/Music" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } })
+    let s = showing(entries, report_of(things))
+    s.world.watch.entries = entries.clone()
+    let g = s.serve.groups(s.world)
+    assert g.empty.len() == 2 && g.gone.len() == 1 && g.empty[0].entry.funnel
+    assert led(s) == "Anyone who has the address can open it without signing in."
+    assert s.world.dead_entries().len() == 2
+    assert grayscale.serve.stop_words(2, 3) == "Stop sharing 2 of them" && grayscale.serve.stop_words(8, 8) == "Stop sharing all 8"
+    s.screen = .Overview
+    told(mut s, .Ask(grayscale.overview.place(s.world, .Serve(.ShowEmpty))))
+    assert s.screen is .Serve && s.serve.within is .Empty
+    told(mut s, .Serve(.StopDead))
+    assert changes(s).len() == 1
 }

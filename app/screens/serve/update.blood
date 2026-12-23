@@ -36,15 +36,21 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .ChoosePlace => { s.draft.placing = false; s.draft.place = .None; return [.Focus(field())] }
         .Submit => return s.submit(w)
         .Confirm => if s.dialog is .Share(entry) { return s.change(.Add(entry.clone())) }
-        .Remove(entry) => return s.change(.Remove(move entry))
-        .Restore(removed) => if s.is_public_port(removed.entry) { return s.ask_first(.Restore(move removed), "restore") } else { return s.change(.Restore(move removed)) }
+        .Remove(entry) => return s.change(.Remove([entry]))
+        .StopDead => {
+            let here = s.entries()
+            let dead = [entry.clone() for entry in w.dead_entries() if here.contains(entry)]
+            if !dead.is_empty() { return s.change(.Remove(dead)) }
+        }
+        .Restore(removed) => if removed.any({ gone => s.is_public_port(gone.entry) }) { return s.ask_first(.Restore(move removed), "restore") } else { return s.change(.Restore(move removed)) }
         .RestorePublic(removed) => return s.change(.Restore(move removed))
         .AskPublish(entry) => return s.ask_first(.Publish(move entry), "publish")
         .Publish(entry) => return s.change(.Publish { entry: at_home(move entry, w), public: true })
         .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
         .Republish { entry, beside } => if s.beside(entry) == beside { return s.change(.Publish { entry: move entry, public: true }) } else { return s.ask_first(.Publish(move entry), "publish") }
         .Close => s.dialog = .None
-        .Within(reach) => s.within = reach
+        .Within(within) => s.within = within
+        .ShowEmpty => { s.within = .Empty; return [.Go(.Serve)] }
         .ShareApp { number, program } => {
             if s.changing { return [] }
             s.from_list = true
@@ -117,7 +123,7 @@ priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
 priv const APART_NS: i64 = 20_000_000_000
 
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
-    if !shown { s.within = .None }
+    if !shown { s.within = .Everything }
     if !(w.journey() is .Connected) || !shown { return [] }
     let asks: Vec<grayscale.Ask> = []
     if !s.changing { asks.push(.Run(.Serve(.Read))) }
@@ -149,21 +155,21 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Ve
     []
 }
 
-priv fn State.report(s: State, change: Change, removed: Option<tailscale.Removed>, w: grayscale.World) -> Vec<grayscale.Ask> {
+priv fn State.report(s: State, change: Change, removed: Vec<tailscale.Removed>, w: grayscale.World) -> Vec<grayscale.Ask> {
     match change {
         .Add(entry) => {
             let address = url(entry, w)
             [.Say { words: "Shared at ${address}", ink: .Success, offer: .Some(grayscale.Offer { label: "Copy", icon: .Copy, ask: .Copy(address) }) }]
         }
         .Restore(back) => {
-            let address = url(back.entry, w)
-            if !back.entry.funnel || s.is_public_port(back.entry) { return [.Say { words: "Sharing ${address} again.", ink: .Success, offer: .None }] }
-            let publish = grayscale.Offer { label: "Make public", icon: .Globe, ask: .Serve(.AskPublish(back.entry.clone())) }
-            [.Say { words: "Shared again, only with your tailnet.", ink: .Success, offer: .Some(publish) }]
+            let private = [gone.entry.clone() for gone in back if gone.entry.funnel && !s.is_public_port(gone.entry)]
+            if private.is_empty() { return [.Say { words: "Sharing ${addresses([gone.entry.clone() for gone in back], w)} again.", ink: .Success, offer: .None }] }
+            let publish: Option<grayscale.Offer> = if back.len() == 1 { .Some(grayscale.Offer { label: "Make public", icon: .Globe, ask: .Serve(.AskPublish(private[0].clone())) }) } else { .None }
+            [.Say { words: "Shared again, only with your tailnet.", ink: .Success, offer: move publish }]
         }
-        .Remove(entry) => {
-            let undo: Option<grayscale.Offer> = match removed { .Some(gone) => .Some(grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Restore(gone.clone())) }), .None => .None }
-            [.Say { words: "Stopped sharing ${url(entry, w)}", ink: .Success, offer: move undo }]
+        .Remove(entries) => {
+            let undo: Option<grayscale.Offer> = if removed.is_empty() { .None } else { .Some(grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Restore(removed.clone())) }) }
+            [.Say { words: "Stopped sharing ${addresses(entries, w)}", ink: .Success, offer: move undo }]
         }
         .Publish { entry, public } => {
             let port = entry.listener.port()
@@ -174,6 +180,8 @@ priv fn State.report(s: State, change: Change, removed: Option<tailscale.Removed
         }
     }
 }
+
+priv fn addresses(entries: Vec<tailscale.Served>, w: grayscale.World) -> str { if entries.len() == 1 { url(entries[0], w) } else { "${entries.len()} addresses" } }
 
 pub const MOVED: str = "Something else changed what this device shares at the same time, so nothing was saved. The list is up to date again."
 

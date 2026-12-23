@@ -63,6 +63,7 @@ test "the survey tells what runs behind each homelab share, and which shares lea
                 assert [thing.clone() for thing in shares if thing.about.life is .Nothing].len() == 8
                 assert [thing.clone() for thing in shares if thing.what is .Offered { entry, .. } && entry.offer is .Share { .. } && thing.about.life is .Unknown].len() == 2
                 assert report.things.any { thing => told(thing, now) == "postgres, Docker, 1 day" }
+                assert finding_kinds(s.world.watch.findings) == ["key expires", "dead 8", "signed out 9"] && s.world.watch.pressing() == 1
             }
         }
     }
@@ -92,6 +93,80 @@ test "measuring every device of the homelab leaves the quiet ones quiet and wake
                 assert talkers(s.world) == before
                 let nas = [peer.id.clone() for peer in s.world.devices() if peer.name == "attic-nas"][0].clone()
                 assert s.world.pulses.get_view(nas) is .Some(pulses) && pulses.len() == 1 && pulses[0] < 1.0
+            }
+        }
+    }
+}
+
+fn in_words(entries: Vec<tailscale.Served>) -> Vec<str> { [std.text.show(entry) for entry in serve.in_order(entries)] }
+
+fn undo_last(mut s: State) {
+    let undo: Option<Ask> = if s.toast is .Some(toast) && toast.offer is .Some(offer) && offer.label == "Undo" { .Some(offer.ask.clone()) } else { .None }
+    if move undo is .Some(ask) { grayscale.tests.told(mut s, .Ask(move ask)) }
+}
+
+test "all dead shares stop in one change, and one Undo brings every one back" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        faked.write_scene_proc(den.path("proc"), .Homelab)?
+        scope {
+            let server = fork { den.host_as(.Homelab) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { screen: .Serve, proc: den.path("proc") }
+                let settings = den.path("settings")
+                grayscale.tests.caught_up(mut s, look()?, 10)
+                grayscale.tests.carry_on(mut s, settings)
+                let before = tailscale.serve_config()?.entries
+                assert before.len() == 12 && s.world.dead_entries().len() == 8
+
+                grayscale.tests.told(mut s, .Serve(.StopDead))
+                assert [job.clone() for job in grayscale.tests.asked(s) if job is .Serve(.Change { .. })].len() == 1
+                provide { grayscale.tests.Meddler(served_page(9443, "/", "http://127.0.0.1:3000", false)) } { grayscale.tests.carry_on(mut s, settings) }
+                assert s.toast is .Some(toast) && toast.words == serve.MOVED
+                assert tailscale.serve_config()?.entries.len() == 13
+
+                grayscale.tests.told(mut s, .Serve(.StopDead))
+                grayscale.tests.carry_on(mut s, settings)
+                assert s.toast is .Some(toast) && toast.words == "Stopped sharing 8 addresses"
+                let left = tailscale.serve_config()?.entries
+                assert left.len() == 5 && left.any({ entry => entry.listener.port() == 8443 }) && !left.any({ entry => entry.url().ends_with("/api") })
+                assert s.world.dead_entries().is_empty() && !s.world.watch.findings.any({ finding => finding.fact is .DeadShares(_) })
+                grayscale.tests.told(mut s, .Serve(.StopDead))
+                assert !grayscale.tests.asked(s).any({ job => job is .Serve(.Change { .. }) })
+
+                undo_last(mut s)
+                grayscale.tests.carry_on(mut s, settings)
+                assert s.toast is .Some(toast) && toast.words == "Sharing 8 addresses again."
+                let after = [entry.clone() for entry in tailscale.serve_config()?.entries if entry.listener.port() != 9443]
+                assert in_words(after) == in_words(before)
+            }
+        }
+    }
+}
+
+test "every Mullvad city stands on land, or right beside it" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        scope {
+            let server = fork { den.host_as(.Homelab) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { screen: .Exits }
+                grayscale.tests.caught_up(mut s, look()?, 10)
+                assert s.exits.towns.len() > 40
+                for town in s.exits.towns {
+                    let .Some((x, y)) = town.at else { assert false; continue }
+                    let beside = false
+                    for row in y.to_u64() - 1..=y.to_u64() + 1 { for column in x.to_u64() - 1..=x.to_u64() + 1 { beside = beside || exits.is_land(row, column) } }
+                    assert beside
+                }
             }
         }
     }

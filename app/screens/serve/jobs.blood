@@ -3,8 +3,8 @@ namespace grayscale.serve
 @derive(Eq, Show)
 pub enum Change {
     Add { entry: tailscale.Served }
-    Remove { entry: tailscale.Served }
-    Restore { removed: tailscale.Removed }
+    Remove { entries: Vec<tailscale.Served> }
+    Restore { removed: Vec<tailscale.Removed> }
     Publish { entry: tailscale.Served, public: bool }
 }
 
@@ -29,7 +29,7 @@ pub enum Answer {
     Services { all: Vec<tailscale.Service> }
     Shares { entries: Vec<tailscale.Served> }
     Unread { why: str }
-    Changed { change: Change, entries: Vec<tailscale.Served>, removed: Option<tailscale.Removed> = .None }
+    Changed { change: Change, entries: Vec<tailscale.Served>, removed: Vec<tailscale.Removed> = [] }
     Refused { change: Change, refusal: Refusal }
 }
 
@@ -53,11 +53,11 @@ priv fn apply(seen: Vec<tailscale.Served>, change: Change) -> Answer needs { tai
     let answer: Answer = try {
         let config = tailscale.serve_config()?
         if config.entries != seen { return .Refused { change: change.clone(), refusal: .Moved(config.entries.clone()) } }
-        let removed: Option<tailscale.Removed> = .None
+        let removed: Vec<tailscale.Removed> = []
         match change {
             .Add(entry) => config.add(entry)
-            .Restore(back) => if !config.restore(back) { return .Refused { change: change.clone(), refusal: .Said(TAKEN.clone()) } }
-            .Remove(entry) => removed = .Some(config.remove(entry))
+            .Restore(back) => for i in 0..back.len() { if !config.restore(back[back.len() - 1 - i]) { return .Refused { change: change.clone(), refusal: .Said(TAKEN.clone()) } } }
+            .Remove(entries) => for entry in entries { removed.push(config.remove(entry)) }
             .Publish { entry, public } => if !config.publish(entry, public) { return .Refused { change: change.clone(), refusal: .Said(NAMELESS.clone()) } }
         }
         config.save()?

@@ -469,3 +469,56 @@ test "closing the window right after a folder opened doesn’t leave the picker 
     s.files.rest()
     assert s.files.dialog is .Share(rested) && !rested.picker.settling
 }
+
+fn in_history(s: grayscale.State) -> Vec<str> { ["${one.peer}: ${std.text.join(one.names, ", ")}, ${one.size}" for one in s.files.sent_by(s.world.account())] }
+
+fn sent_together(sizes: Vec<u64>) -> grayscale.State {
+    let s = choosing()
+    press_row(mut s, 1)
+    told(mut s, .Files(.Go))
+    let first = s.files.transfers[0].clone()
+    s.files.transfers = []
+    for i in 0..sizes.len() {
+        let x = first.clone()
+        x.load.id = i + 1
+        x.load.name = "file-${i + 1}"
+        x.size = sizes[i]
+        s.files.transfers.push(move x)
+    }
+    s.files.commands = []
+    move s
+}
+
+test "files sent together are one line in the history, once they have arrived" {
+    let s = sent_together([10, 20, 30])
+    assert in_history(s).is_empty()
+    news(mut s, .Ended { id: 1, ending: .Sent })
+    news(mut s, .Ended { id: 2, ending: .Refused("pebble didn’t answer") })
+    s.world.now.ns += 60_000_000_000
+    news(mut s, .Ended { id: 3, ending: .Sent })
+    assert in_history(s) == ["pebble: file-1, file-3, 40"]
+    assert s.files.sent[0].at == s.world.now && s.files.sent[0].device == "n6"
+    told(mut s, .Files(.Retry(2)))
+    let again = s.files.transfers[0].load.id
+    news(mut s, .Ended { id: again, ending: .Sent })
+    assert in_history(s) == ["pebble: file-1, file-3, file-2, 60"]
+    news(mut s, .Ended { id: again, ending: .Sent })
+    news(mut s, .Ended { id: 99, ending: .Sent })
+    assert in_history(s) == ["pebble: file-1, file-3, file-2, 60"]
+}
+
+test "what was sent stays with its account, and Clear only clears that one" {
+    let s = sent(5)
+    belong(mut s, .Known { all: [], current: "a" })
+    s.files.transfers[0].load.account = "a"
+    news(mut s, .Ended { id: 1, ending: .Sent })
+    assert in_history(s) == ["pebble: Boat plan.pdf, 5"]
+    belong(mut s, .Known { all: [], current: "b" })
+    assert in_history(s).is_empty() && s.files.sent.len() == 1
+    told(mut s, .Files(.Forget(false)))
+    assert s.files.sent.len() == 1
+    belong(mut s, .Known { all: [], current: "a" })
+    assert in_history(s) == ["pebble: Boat plan.pdf, 5"]
+    told(mut s, .Files(.Forget(false)))
+    assert s.files.sent.is_empty()
+}

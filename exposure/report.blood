@@ -111,6 +111,13 @@ pub fn report(seen: Seen, tailnet: Tailnet) -> Report {
 
 pub fn Report.within(r: Report, reach: Reach) -> Vec<Thing> { [thing.clone() for thing in r.things if thing.reach == reach] }
 
+pub fn Report.dead(r: Report) -> Vec<Thing> { [thing.clone() for thing in r.things if thing.what is .Offered { .. } && thing.about.life is .Nothing] }
+
+pub fn Thing.offered_name(thing: Thing) -> str {
+    let .Offered { entry, .. } = thing.what else { return "" }
+    match entry.offer { .App(address) => address.clone(), .Folder(path) => path.clone(), .Share { name, .. } => name.clone(), .Text(_) | .Redirect(_) => entry.url.clone() }
+}
+
 pub fn Thing.key(thing: Thing) -> str {
     match thing.what {
         .Offered { entry, .. } => match entry.offer {

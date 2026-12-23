@@ -152,7 +152,7 @@ fn Fact.topic(fact: Fact) -> Option<Topic> {
         .Public { .. } | .Tunnel(_) => .Some(.Public)
         .RiskyFolder { public, .. } => if public { .Some(.Public) } else { .None }
         .KeyExpires(_) | .KeyExpired(_) => .Some(.Key)
-        .LockedOut | .UrgentUpdate(_) | .ExitThroughSomeone { .. } | .OthersLockedOut(_) => .None
+        .LockedOut | .UrgentUpdate(_) | .ExitThroughSomeone { .. } | .OthersLockedOut(_) | .DeadShares(_) | .SignedOut(_) => .None
     }
 }
 

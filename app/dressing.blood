@@ -89,17 +89,27 @@ pub fn Wardrobe.is_half_written(w: Wardrobe) -> bool needs { std.sys.Fs } {
 priv const GLANCE_NS: u64 = 600_000_000
 priv const HALF_NS: u64 = 200_000_000
 
-pub fn heed(mailbox: Mailbox, wardrobe: Wardrobe, stop: std.sync.WaitFlag) needs { std.sys.Fs, Wake } {
+pub fn heed(mailbox: Mailbox, wardrobe: Wardrobe, metronome: Metronome, stop: std.sync.WaitFlag) needs { std.sys.Fs, std.sys.Clock, Wake } {
     let mark = wardrobe.mark()
-    while !stop.wait_timeout(GLANCE_NS) {
+    let last: u64 = 0
+    let glance = std.sys.Clock.now() + GLANCE_NS
+    loop {
+        let next = metronome.next(last)
+        let due = if next is .Some((_, at)) { std.num.min(at, glance) } else { glance }
+        let now = std.sys.Clock.now()
+        if due > now && stop.wait_timeout(due - now) || stop.is_set() { return }
+        now = std.sys.Clock.now()
+        if next is .Some((number, at)) && now >= at { last = number; mailbox.post(.Beat(number)) }
+        if now < glance { continue }
+        glance = now + GLANCE_NS
         if mailbox.is_unseen() { continue }
-        let now = wardrobe.mark()
-        if now == mark { continue }
+        let seen = wardrobe.mark()
+        if seen == mark { continue }
         if wardrobe.is_half_written() {
             if stop.wait_timeout(HALF_NS) { return }
-            now = wardrobe.mark()
+            seen = wardrobe.mark()
         }
-        mark = now
+        mark = seen
         mailbox.post(.Dressed(wardrobe.tones()))
     }
 }

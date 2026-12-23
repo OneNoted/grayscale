@@ -1,0 +1,99 @@
+namespace grayscale.tests
+
+fn through(mut s: grayscale.State, second: i64, node: str) {
+    let status = same(s).status.clone()
+    let who = s.world.who.clone() ?? grayscale.Who.of("", status)
+    let prefs = tailscale.Prefs { exit: if node.is_empty() { .Direct } else { .Device(node.clone()) } }
+    told(mut s, .Arrived(.Synced { look: grayscale.Look { who, status: move status, prefs: .Some(prefs) }, now: second_at(second), asked: 10, tick: 1 }))
+}
+
+fn second_at(second: i64) -> std.time.Timestamp { std.time.Timestamp { ns: (1_798_000_000 + second) * 1_000_000_000 } }
+
+fn on_since(s: grayscale.State) -> Option<i64> { match s.world.exit_since { .Some(at) => .Some(at.ns / 1_000_000_000 - 1_798_000_000), .None => .None } }
+
+fn started_with(words: str) -> grayscale.State {
+    let s = grayscale.State.start(grayscale.Options {}, .None, .Desktop, false, grayscale.read_habits(words))
+    s.turned = grayscale.read_turned(words)
+    s.world.who = .Some(grayscale.Who { account: "a", device: "n1" })
+    s.world.known = network(.Running)
+    move s
+}
+
+fn remembered(s: grayscale.State) -> str {
+    let words = ""
+    for job in asked(s) { if job is .RememberExits(last) { words = last.clone() } }
+    words
+}
+
+test "an exit node counts from the moment it was turned on" {
+    let s = started_with("")
+    through(mut s, 0, "")
+    assert on_since(s) is .None && remembered(s) == ""
+    through(mut s, 60, "n4")
+    assert on_since(s) == .Some(60)
+    through(mut s, 120, "n4")
+    assert on_since(s) == .Some(60)
+    through(mut s, 130, "n2")
+    assert on_since(s) == .Some(130)
+    through(mut s, 140, "")
+    assert on_since(s) is .None && remembered(s) == ""
+}
+
+test "a choice made here counts at once" {
+    let s = started_with("")
+    through(mut s, 0, "")
+    let job = grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }
+    finished(mut s, job, .Changed(tailscale.Prefs { exit: .Device("n4") }))
+    assert on_since(s) == .Some(0)
+    assert remembered(s) == "a\tdevice\tn4\na\tsince\tn4\t1798000000\n"
+}
+
+test "after a restart the time goes on, unless another node is in use" {
+    let words = "a\tdevice\tn4\nb\tsince\tn4\t1797000000\na\tsince\tn4\t1797999000\n"
+    let s = started_with(words)
+    through(mut s, 0, "n4")
+    assert on_since(s) == .Some(-1000) && remembered(s) == ""
+    let other = started_with(words)
+    through(mut other, 0, "n2")
+    assert on_since(other) is .None
+    assert remembered(other) == "a\tdevice\tn4\nb\tsince\tn4\t1797000000\n"
+    let off = started_with(words)
+    through(mut off, 0, "")
+    through(mut off, 5, "n4")
+    assert on_since(off) == .Some(5)
+}
+
+test "a node that was already on, or changed while nobody looked, has no time" {
+    let s = started_with("")
+    through(mut s, 0, "n4")
+    assert on_since(s) is .None
+    through(mut s, 10, "n4")
+    assert on_since(s) is .None
+    through(mut s, 7_000, "n2")
+    assert on_since(s) is .None && remembered(s) == ""
+    through(mut s, 7_010, "n4")
+    assert on_since(s) == .Some(7_010)
+}
+
+test "another account has its own time" {
+    let s = started_with("b\tsince\tn4\t1797999000\n")
+    belong(mut s, .Known { all: [], current: "a" })
+    through(mut s, 0, "")
+    through(mut s, 10, "n4")
+    assert on_since(s) == .Some(10)
+    belong(mut s, .Known { all: [], current: "b" })
+    through(mut s, 20, "n4")
+    assert on_since(s) == .Some(-1000)
+    assert [one.account.clone() for one in s.turned] == ["b", "a"]
+}
+
+test "strange lines in the settings folder are skipped" {
+    let words = "a\tsince\tn4\nb\tsince\t\t5\nc\tsince\tn4\tsoon\nd\tsince\tn4\t0\ne\tsince\tn4\t99999999999999999999\nf\tsince\tn4\t9100000000\ng\tsince\tn4\t1797999000\ng\tsince\tn2\t1797999500\n\t\t\t\n"
+    let turned = grayscale.read_turned(words)
+    assert turned == [grayscale.Turned { account: "g", node: "n4", at: second_at(-1000) }]
+    assert grayscale.read_habits(words).is_empty()
+    assert grayscale.read_turned(grayscale.write_turned(turned)) == turned
+    let s = started_with("a\tsince\tn4\t1799000000\n")
+    through(mut s, 0, "n4")
+    assert on_since(s) is .None
+}

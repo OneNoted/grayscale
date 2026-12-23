@@ -4,6 +4,7 @@ priv const SIDE: f32 = 344.0
 priv const BETWEEN: f32 = 36.0
 priv const LEAST: f32 = 560.0
 priv const FEW: u64 = 12
+priv const CELL: f32 = 276.0
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
@@ -22,7 +23,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
                 v.col("lists", ui.Box { gap: 24.0 }) { mut v =>
                     draw_lists(s, g, w, t, width, mut v)
                     if !split {
-                        if s.within is .None { draw_others(s, w, t, width, mut v) }
+                        if s.within is .Everything { draw_others(s, w, t, width, mut v) }
                         if w.watch.exposed is .Some(report) { t.remark(mut v, "unseen", "${watched(w)} ${unseen(report)}") }
                     }
                     if on { draw_limits(w, t, mut v) }
@@ -39,41 +40,57 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
 }
 
 priv fn draw_lists(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let across = grayscale.columns(width, 300.0, BETWEEN, 2)
+    let across = grayscale.columns(width, CELL, BETWEEN, 2)
     let cell = grayscale.column_width(width, across, BETWEEN)
-    let within = s.within
-    let tall = [share.clone() for share in g.tall if within is .None || within == .Some(if share.entry.funnel { exposure.Reach.Internet } else { .Tailnet })]
-    let tailnet = within is .None || within == .Some(exposure.Reach.Tailnet)
-    let all = within is .Some(_)
-    if s.shares is .Failed(why) && (all == false || tailnet) {
-        t.trouble(mut v, "failed", .Failed, .Danger, "Can’t see what is shared", why) { _v => () }
-    }
+    let all = s.within is .Everything
+    let internet = s.within == .Step(.Internet)
+    let tailnet = s.within == .Step(.Tailnet)
+    let tall = [share.clone() for share in (if internet { g.public() } else { g.tall }) if all || internet || (tailnet && !share.entry.funnel)]
+    let empty = [share.clone() for share in g.empty if !tailnet || !share.entry.funnel]
+    if s.shares is .Failed(why) && (all || tailnet || internet) { t.trouble(mut v, "failed", .Failed, .Danger, "Can’t see what is shared", why) { _v => () } }
     if w.watch.failed { t.trouble(mut v, "unread", .Failed, .Danger, "Can’t see what is open on this computer", "Its list of open ports can’t be read.") { _v => () } }
     if !tall.is_empty() {
         let running = !tall.any({ share => !(share.about.life is .Running) })
         v.col("shares", ui.Box {}) { mut v =>
-            t.heading(mut v, "head", if within == .Some(exposure.Reach.Internet) { "Public" } else if running { "Running" } else { "Shared from here" }, "${tall.len()}") { _v => () }
+            t.heading(mut v, "head", if internet { "Public" } else if running { "Running" } else { "Shared from here" }, "${tall.len()}") { _v => () }
             for share in tall { draw_share(share, s, w, t, width, mut v) }
         }
     }
-    if tailnet && !g.also.is_empty() { draw_ports("also", "Also open to your tailnet", "", g.also, if all { g.also.len() } else { some(g.also.len()) }, .Tailnet, s, w, t, across, cell, mut v) }
-    if tailnet && !g.empty.is_empty() {
-        let shown = if all { g.empty.len() } else { some(g.empty.len()) }
-        v.col("empty", ui.Box {}) { mut v =>
-            t.heading(mut v, "head", "Nothing behind them", "${g.empty.len()}") { _v => () }
-            draw_about("These addresses answer with an error. They start working again if something starts on the port.", t, mut v)
-            t.grid(mut v, "grid", shown, across, BETWEEN) { mut v, i => draw_empty(g.empty[i], w, t, cell, mut v) }
-            draw_rest(g.empty.len(), shown, .Tailnet, t, mut v)
+    if internet && !g.maybe.is_empty() {
+        v.col("maybe", ui.Box {}) { mut v =>
+            t.heading(mut v, "head", "Maybe public", "${g.maybe.len()}") { _v => () }
+            for i in 0..g.maybe.len() { v.row_ix(i, ui.Box {}) { mut v => t.trouble(mut v, "one", .Route, .Warning, g.maybe[i], if i < g.maybe.len() - g.facing { "It’s running, and Grayscale can’t see what it shares." } else { "It listens on an address that the internet can reach, unless a firewall stops it." }) { _v => () } } }
         }
     }
-    if within is .None && !g.apps.is_empty() { draw_ports("apps", "Running, not shared", "", g.apps, std.num.min(g.apps.len(), if g.apps.len() > 8 { 6 } else { 8 }), .ThisComputer, s, w, t, across, cell, mut v) }
-    if within == .Some(exposure.Reach.ThisComputer) { draw_ports("here", "Only this computer", "", g.here, g.here.len(), .ThisComputer, s, w, t, across, cell, mut v) }
-    if (within is .None || within == .Some(exposure.Reach.Networks)) && !g.near.is_empty() {
-        draw_ports("near", "Open on your local network", "And on any other network this computer joins, unless a firewall stops it.", g.near, if all { g.near.len() } else { some(g.near.len()) }, .Networks, s, w, t, across, cell, mut v)
+    if (all || tailnet || s.within is .Empty) && empty.len() + g.gone.len() > 0 { draw_dead(empty, g.gone, s, w, t, across, cell, mut v) }
+    if s.within is .Empty && g.empty.len() + g.gone.len() == 0 { t.remark(mut v, "none", "Everything this computer shares leads somewhere.") }
+    if all && !g.apps.is_empty() { draw_ports("apps", "Running, not shared", "", g.apps, std.num.min(g.apps.len(), if g.apps.len() > 8 { 6 } else { 8 }), .ThisComputer, s, w, t, across, cell, mut v) }
+    if s.within == .Step(.ThisComputer) && !g.here.is_empty() { draw_ports("here", "Only this computer", "", g.here, g.here.len(), .ThisComputer, s, w, t, across, cell, mut v) }
+    if (all || tailnet) && !g.also.is_empty() { draw_ports("also", "Also open to your tailnet", "", g.also, if all { some(g.also.len()) } else { g.also.len() }, .Tailnet, s, w, t, across, cell, mut v) }
+    if (all || s.within == .Step(.Networks)) && !g.near.is_empty() {
+        draw_ports("near", "Open on your local network", "And on any other network this computer joins, unless a firewall stops it.", g.near, if all { some(g.near.len()) } else { g.near.len() }, .Networks, s, w, t, across, cell, mut v)
     }
-    if within is .None { return }
-    for step in s.steps(g, w) { if within == .Some(step.reach) && step.count == 0 { t.remark(mut v, "none", nothing(step)) } }
+    if all { return }
+    for step in s.steps(g, w) { if s.within == .Step(step.reach) && step.count == 0 { t.remark(mut v, "none", nothing(step)) } }
 }
+
+priv fn draw_dead(empty: Vec<Share>, gone: Vec<exposure.Thing>, s: State, w: grayscale.World, t: grayscale.Theme, across: u64, cell: f32, mut v: ui.View<Msg>) {
+    let count = empty.len() + gone.len()
+    let shown = if s.within is .Everything { some(count) } else { count }
+    let here = s.entries()
+    let stops = [1u64 for entry in w.dead_entries() if here.contains(entry)].len()
+    v.col("empty", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", "Nothing behind them", "$count") { mut v =>
+            if s.changing { v.row("busy", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.spinner(mut v, "sign", 14.0, t.c.muted) } }
+            else if stops > 1 { t.act(mut v, "stop", stop_words(stops, count), .Part, .StopDead) }
+        }
+        draw_about(if empty.is_empty() { "These folders are still shared, but they aren’t on this computer any more." } else { "These addresses answer with an error. They start working again if something starts on the port." }, t, mut v)
+        t.grid(mut v, "grid", shown, across, BETWEEN) { mut v, i => if i < empty.len() { draw_empty(empty[i], w, t, cell, mut v) } else { draw_folder(gone[i - empty.len()], s, w, t, cell, mut v) } }
+        if shown < count { draw_rest(count - shown, .Empty, t, mut v) }
+    }
+}
+
+pub fn stop_words(stops: u64, count: u64) -> str { if stops == count { "Stop sharing all $count" } else { "Stop sharing $stops of them" } }
 
 priv fn nothing(step: Step) -> str {
     match step.reach {
@@ -90,9 +107,8 @@ priv fn draw_about(words: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.row("about", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, bottom: 6.0 } }) { mut v => t.prose(mut v, "words", words, .Fact, .Muted) }
 }
 
-priv fn draw_rest(count: u64, shown: u64, reach: exposure.Reach, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    if shown == count { return }
-    v.row("rest", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.act(mut v, "more", "Show ${count - shown} more", .Part, .Within(.Some(reach))) }
+priv fn draw_rest(more: u64, within: Within, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("rest", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.act(mut v, "more", "Show $more more", .Part, .Within(within)) }
 }
 
 priv fn draw_ports(key: str, title: str, about: str, things: Vec<exposure.Thing>, shown: u64, reach: exposure.Reach, s: State, w: grayscale.World, t: grayscale.Theme, across: u64, cell: f32, mut v: ui.View<Msg>) {
@@ -100,13 +116,13 @@ priv fn draw_ports(key: str, title: str, about: str, things: Vec<exposure.Thing>
         t.heading(mut v, "head", title, "${things.len()}") { _v => () }
         if !about.is_empty() { draw_about(about, t, mut v) }
         t.grid(mut v, "grid", shown, across, BETWEEN) { mut v, i => draw_port(things[i], s, w, t, cell, reach is .ThisComputer && w.journey() is .Connected && can_share(things[i]), mut v) }
-        draw_rest(things.len(), shown, reach, t, mut v)
+        if shown < things.len() { draw_rest(things.len() - shown, .Step(reach), t, mut v) }
     }
 }
 
 priv fn draw_others(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     if s.services.is_empty() || !(w.journey() is .Connected | .Lost) { return }
-    let across = grayscale.columns(width, 300.0, BETWEEN, 2)
+    let across = grayscale.columns(width, CELL, BETWEEN, 2)
     let cell = grayscale.column_width(width, across, BETWEEN)
     v.col("others", ui.Box {}) { mut v =>
         t.heading(mut v, "head", "From your other devices", "") { _v => () }
