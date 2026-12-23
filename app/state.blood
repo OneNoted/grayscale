@@ -55,6 +55,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>) -> State {
     let s = State { calm: options.calm, opening: options.open.clone() }
     s.choice = options.choice ?? remembered ?? .Desktop
     s.world.window = Viewport { w: options.w, h: options.h }
+    s.network.program = options.netcheck.clone()
     s.wear()
     if options.choice is .None { s.jobs.push(.ReadDesktop) }
     move s
@@ -69,7 +70,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Exits(inner) => if exits.update(mut s.exits, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Files(inner) => s.grant_all(files.update(mut s.files, move inner, s.world), mut cmds)
         .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
-        .Network(inner) => if network.update(mut s.network, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Network(inner) => s.grant_all(network.update(mut s.network, move inner), mut cmds)
         .Accounts(inner) => if accounts.update(mut s.accounts, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
@@ -159,6 +160,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, mut cmds: ui.Cmds<M
         } else { s.say(why, .Danger, .None, mut cmds) }
         .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world), mut cmds)
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
+        .Network(inner) => s.network.settle(inner.clone(), s.world.now)
         .Done => {}
     }
 }
@@ -214,12 +216,14 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
         .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
+        .Network(msg) => s.grant_all(network.update(mut s.network, move msg), mut cmds)
     }
 }
 
 priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.files.look(s.world, s.screen is .Files), mut cmds)
     s.grant_all(s.serve.look(s.world, s.screen is .Serve), mut cmds)
+    s.grant_all(s.network.look(s.world, s.screen is .Network), mut cmds)
 }
 
 priv fn State.grant_all(mut s: State, move asks: Vec<Ask>, mut cmds: ui.Cmds<Msg>) {

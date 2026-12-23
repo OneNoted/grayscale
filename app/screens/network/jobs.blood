@@ -1,0 +1,35 @@
+namespace grayscale.network
+
+@derive(Eq, Show)
+pub enum Job { Check { program: str }, ReadLock }
+
+@derive(Eq, Show)
+pub enum Answer {
+    Checked { report: tailscale.NetworkReport }
+    Unchecked { why: str }
+    Lock { lock: tailscale.Lock }
+    LockUnread { why: str }
+}
+
+pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon, std.sys.Process } {
+    match job {
+        .Check(program) => provide { tailscale.Netcheck.Command(program.clone()) } { .Network(check()) }
+        .ReadLock => .Network(read_lock())
+    }
+}
+
+pub fn check() -> Answer needs { tailscale.Daemon, tailscale.Netcheck } {
+    try { Answer.Checked(tailscale.check_network()?) } catch {
+        tailscale.NetcheckError.Missing { program } => .Unchecked("The check needs the “${program}” command, and it isn’t installed here. Install the Tailscale command line tools, then check again.")
+        tailscale.NetcheckError.Failed { message } => .Unchecked(if message.is_empty() { "The check stopped before it finished. Check again." } else { "The check stopped before it finished. ${message}" })
+        error => .Unchecked(reason(error))
+    }
+}
+
+priv fn read_lock() -> Answer needs { tailscale.Daemon } {
+    try { Answer.Lock(tailscale.lock_status()?) } catch { error => .LockUnread(reason(error)) }
+}
+
+priv fn reason(error: tailscale.ApiError) -> str {
+    match grayscale.refusal(error) { .Failed(why) => why.clone(), _ => "Tailscale didn’t allow this. Only the operator of this device can ask." }
+}

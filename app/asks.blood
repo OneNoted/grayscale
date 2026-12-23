@@ -24,6 +24,7 @@ pub enum Ask {
     Say { words: str, ink: Ink, offer: Option<Offer> }
     Files { msg: files.Msg }
     Serve { msg: serve.Msg }
+    Network { msg: network.Msg }
 }
 
 @derive(Eq)
