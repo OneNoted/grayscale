@@ -4,46 +4,59 @@ namespace grayscale.network
 pub enum Level { Good, Plain, Slow, Bad }
 
 @derive(Eq, Show)
-pub struct Finding { pub level: Level, pub title: str, pub words: str, pub detail: str = "" }
+pub struct Verdict { pub level: Level, pub title: str, pub words: str }
 
-pub fn verdict(r: tailscale.NetworkReport) -> Finding {
+@derive(Eq, Show)
+pub struct Finding { pub key: str, pub level: Level, pub name: str, pub fact: str, pub words: str }
+
+pub fn verdict(r: tailscale.NetworkReport) -> Verdict {
     if r.captive_portal is .Yes {
-        return Finding { level: .Bad, title: "This network wants you to sign in", words: "Open any page in your browser and sign in to the network. Then check again." }
+        return Verdict { level: .Bad, title: "This network wants you to sign in", words: "Open any page in your browser and sign in to the network. Then check again." }
     }
     if !r.udp {
-        return Finding { level: .Bad, title: "This network blocks direct connections", words: "Everything goes through a relay. It works and stays encrypted, but it’s slower." }
+        return Verdict { level: .Bad, title: "Direct connections are blocked", words: "Everything goes through a relay. It works and stays encrypted, but it’s slower." }
     }
     if r.hard_nat is .Yes && !(r.port_mapping is .Yes) && r.ipv6.is_empty() {
-        return Finding { level: .Slow, title: "Some connections will be relayed", words: "Your devices can reach each other directly only when the other side is on an easier network." }
+        return Verdict { level: .Slow, title: "Some connections will be relayed", words: "Your devices reach each other directly only when the other side is on an easier network." }
     }
-    Finding { level: .Good, title: "This network works well with Tailscale", words: "Your devices can usually connect straight to each other, at full speed." }
+    Verdict { level: .Good, title: "Your network works well", words: "Your devices can connect straight to each other." }
 }
 
 pub fn findings(r: tailscale.NetworkReport) -> Vec<Finding> {
-    let list: Vec<Finding> = []
-    list.push(if r.udp { Finding { level: .Good, title: "UDP works", words: "Direct connections need it." } }
-        else { Finding { level: .Bad, title: "UDP is blocked", words: "Direct connections need it. Ask whoever runs this network to allow outgoing UDP." } })
-    list.push(match r.hard_nat {
-        .No => Finding { level: .Good, title: "The router is easy to get through", words: "It keeps the same port for every device you connect to, so direct connections usually work." }
-        .Yes => Finding { level: .Slow, title: "The router is hard to get through", words: "It picks a new port for every device you connect to. This is called hard NAT, and it makes relays more likely." }
-        .Unknown => Finding { level: .Plain, title: "Couldn’t tell how the router behaves", words: "This takes an answer from at least two relays." }
-    })
-    list.push(match r.port_mapping {
-        .Yes => Finding { level: .Good, title: "The router opens ports by itself", words: "Other devices can reach this one directly, even through a difficult network." }
-        .No => Finding { level: .Plain, title: "The router doesn’t open ports by itself", words: "Turn on UPnP or NAT-PMP in the router if too many connections are relayed." }
-        .Unknown => Finding { level: .Plain, title: "Couldn’t ask the router to open ports", words: "Direct connections can still work without this." }
-    })
-    list.push(if r.ipv4.is_empty() && r.ipv6.is_empty() { Finding { level: .Bad, title: "No IPv4", words: "The check didn’t get an answer from the internet." } }
-        else if r.ipv4.is_empty() { Finding { level: .Plain, title: "No IPv4", words: "Tailscale uses IPv6 instead." } }
-        else { Finding { level: .Good, title: "IPv4 works", words: "This is the address other devices see.", detail: r.ipv4.clone() } })
-    list.push(if r.ipv6.is_empty() { Finding { level: .Plain, title: "No IPv6", words: "Tailscale works fine without it." } }
-        else { Finding { level: .Good, title: "IPv6 works", words: "It gives direct connections another way through.", detail: r.ipv6.clone() } })
+    let list = [direct(r), router(r)].to_vec()
+    if r.ipv4.is_empty() {
+        list.push(if r.ipv6.is_empty() { Finding { key: "ipv4", level: .Bad, name: "IPv4", fact: "No answer from the internet", words: "Check that this computer is online, then check again." } }
+            else { Finding { key: "ipv4", level: .Plain, name: "IPv4", fact: "Not available", words: "Tailscale uses IPv6 instead." } })
+    }
+    list.push(if r.ipv6.is_empty() { Finding { key: "ipv6", level: .Plain, name: "IPv6", fact: "Not available, and not needed", words: "It would give direct connections one more way through." } }
+        else { Finding { key: "ipv6", level: .Good, name: "IPv6", fact: "Works", words: "It gives direct connections one more way through. Other devices see this one as ${r.ipv6}." } })
     list.push(match r.captive_portal {
-        .Yes => Finding { level: .Bad, title: "There’s a sign-in page", words: "Until you sign in to this network, nothing gets through." }
-        .No => Finding { level: .Good, title: "No sign-in page in the way", words: "Hotels and cafés often have one that holds traffic back." }
-        .Unknown => Finding { level: .Plain, title: "Couldn’t look for a sign-in page", words: "If pages don’t load, open your browser and check." }
+        .Yes => Finding { key: "portal", level: .Bad, name: "Sign-in page", fact: "Waiting for you", words: "Nothing gets through until you sign in to this network. Open any page in your browser to see it." }
+        .No => Finding { key: "portal", level: .Good, name: "Sign-in page", fact: "None in the way", words: "Hotels and cafés often have one that holds traffic back." }
+        .Unknown => Finding { key: "portal", level: .Plain, name: "Sign-in page", fact: "Couldn’t look for one", words: "If pages don’t load, open your browser and see if the network wants you to sign in." }
     })
     move list
+}
+
+priv fn direct(r: tailscale.NetworkReport) -> Finding {
+    if !r.udp {
+        return Finding { key: "udp", level: .Bad, name: "Direct connections", fact: "UDP is blocked", words: "Devices need UDP to talk straight to each other. Ask whoever runs this network to allow outgoing UDP." }
+    }
+    let seen = if r.ipv4.is_empty() { "" } else { " Other devices see this one as ${r.ipv4}." }
+    Finding { key: "udp", level: .Good, name: "Direct connections", fact: "UDP gets through", words: "Devices need UDP to talk straight to each other.$seen" }
+}
+
+priv fn router(r: tailscale.NetworkReport) -> Finding {
+    let opens = r.port_mapping is .Yes
+    match r.hard_nat {
+        .No => Finding {
+            key: "router", level: .Good, name: "Router", fact: "Easy to get through"
+            words: "It keeps the same port for every device you connect to${if opens { ", and it opens ports by itself" } else { "" }}."
+        }
+        .Yes => if opens { Finding { key: "router", level: .Good, name: "Router", fact: "Opens ports by itself", words: "It picks a new port for every device you connect to, which is called hard NAT. It makes up for that by opening ports when asked." } }
+            else { Finding { key: "router", level: .Slow, name: "Router", fact: "Hard to get through", words: "It picks a new port for every device you connect to, which is called hard NAT. Turn on UPnP or NAT-PMP in the router to get more direct connections." } }
+        .Unknown => Finding { key: "router", level: .Plain, name: "Router", fact: "Couldn’t tell how it behaves", words: "This takes an answer from at least two relays." }
+    }
 }
 
 @derive(Copy, Eq, Show)
@@ -62,11 +75,12 @@ pub fn latency_words(ms: f64) -> str { "${std.text.fmt_f64_fixed(ms, if ms < 10.
 
 pub fn lock_finding(lock: tailscale.Lock) -> Finding {
     match lock {
-        .Off => Finding { level: .Plain, title: "Tailnet lock is off", words: "Tailscale decides which devices can join. With the lock on, your own devices have to approve each new one." }
-        .On { signed, trusted, .. } => if signed {
-            Finding { level: .Good, title: "Tailnet lock is on", words: "This device is approved. ${grayscale.amount(trusted.len(), "device", "devices")} can approve new ones." }
-        } else {
-            Finding { level: .Bad, title: "This device is locked out", words: "Tailnet lock is on and nobody has approved this device, so the others ignore it. Send its key to someone who can approve it." }
+        .Off => Finding { key: "lock", level: .Plain, name: "Tailnet lock", fact: "Off", words: "Tailscale decides which devices can join. With the lock on, your own devices have to approve each new one." }
+        .On { signed, trusted, locked_out, .. } => {
+            if !signed { return Finding { key: "lock", level: .Bad, name: "Tailnet lock", fact: "This device is locked out", words: "Nobody has approved it, so the others ignore it. Send its key to someone who can approve it." } }
+            if locked_out.is_empty() { return Finding { key: "lock", level: .Good, name: "Tailnet lock", fact: "On, and this device is approved", words: "${grayscale.amount(trusted.len(), "device", "devices")} can approve new ones." } }
+            let names = std.text.join([grayscale.without_dot(name).split(".")[0].clone() for name in locked_out], ", ")
+            Finding { key: "lock", level: .Slow, name: "Tailnet lock", fact: "${grayscale.amount(locked_out.len(), "device is", "devices are")} locked out", words: "Nobody has approved $names yet." }
         }
     }
 }

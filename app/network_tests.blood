@@ -35,13 +35,28 @@ test "a failed check says why and keeps the last result" {
 
 test "the verdict names what matters most" {
     assert grayscale.network.verdict(report()).level is .Good
-    assert grayscale.network.verdict(tailscale.NetworkReport { udp: false, ..report() }).title == "This network blocks direct connections"
+    assert grayscale.network.verdict(tailscale.NetworkReport { udp: false, ..report() }).title == "Direct connections are blocked"
     assert grayscale.network.verdict(tailscale.NetworkReport { udp: false, captive_portal: .Yes, ..report() }).title == "This network wants you to sign in"
     let hard = tailscale.NetworkReport { hard_nat: .Yes, port_mapping: .No, ..report() }
     assert grayscale.network.verdict(hard).level is .Slow
     assert grayscale.network.verdict(tailscale.NetworkReport { hard_nat: .Yes, port_mapping: .Yes, ..report() }).level is .Good
-    let titles = [finding.title.clone() for finding in grayscale.network.findings(hard)]
-    assert titles == ["UDP works", "The router is hard to get through", "The router doesn’t open ports by itself", "IPv4 works", "No IPv6", "No sign-in page in the way"]
+    let facts = ["${finding.name}: ${finding.fact}" for finding in grayscale.network.findings(hard)]
+    assert facts == ["Direct connections: UDP gets through", "Router: Hard to get through", "IPv6: Not available, and not needed", "Sign-in page: None in the way"]
+    let offline = grayscale.network.findings(tailscale.NetworkReport { udp: false, ..tailscale.NetworkReport {} })
+    assert offline.any { finding => finding.key == "ipv4" && finding.level is .Bad }
+}
+
+test "a check that fails is open by itself, one that passes opens on a click, and a new check starts over" {
+    let s = connected()
+    let blocked = tailscale.NetworkReport { udp: false, ..report() }
+    reported(mut s, .Checked(blocked.clone()))
+    let list = grayscale.network.findings(blocked)
+    assert [finding.key.clone() for finding in list if s.network.is_open(finding)] == ["udp"]
+    told(mut s, .Network(.Turn("udp")))
+    told(mut s, .Network(.Turn("router")))
+    assert [finding.key.clone() for finding in list if s.network.is_open(finding)] == ["router"]
+    reported(mut s, .Checked(blocked.clone()))
+    assert [finding.key.clone() for finding in list if s.network.is_open(finding)] == ["udp"]
 }
 
 test "connections are counted for the other devices online" {
@@ -54,8 +69,10 @@ test "connections are counted for the other devices online" {
 }
 
 test "the tailnet lock reads as a sentence" {
-    assert grayscale.network.lock_finding(.Off).title == "Tailnet lock is off"
+    assert grayscale.network.lock_finding(.Off).fact == "Off"
     let on = grayscale.network.lock_finding(.On { key: "k", signed: true, trusted: [tailscale.TrustedKey { key: "k", votes: 1 }], locked_out: [] })
-    assert on.words == "This device is approved. 1 device can approve new ones."
+    assert on.fact == "On, and this device is approved" && on.words == "1 device can approve new ones."
+    let out = grayscale.network.lock_finding(.On { key: "k", signed: true, trusted: [], locked_out: ["easel.example.com.", "lamp.example.com."] })
+    assert out.fact == "2 devices are locked out" && out.words == "Nobody has approved easel, lamp yet."
     assert grayscale.network.lock_finding(.On { key: "k", signed: false, trusted: [], locked_out: [] }).level is .Bad
 }

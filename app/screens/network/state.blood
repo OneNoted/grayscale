@@ -13,10 +13,13 @@ pub struct State {
     pub checked: std.time.Timestamp = std.time.Timestamp { ns: 0 }
     pub lock: LockState = .Unread
     pub all: bool = false
+    pub turned: Vec<str> = []
 }
 
 @derive(Eq)
-pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll }
+pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll, Turn { key: str } }
+
+pub fn State.is_open(s: State, finding: Finding) -> bool { finding.level is .Slow | .Bad != s.turned.contains(finding.key) }
 
 pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
     match move msg {
@@ -27,6 +30,10 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
             [.Go(.Network), .Run(.Network(.Check(s.program.clone()))), .Run(.Network(.ReadLock))]
         }
         .ToggleAll => { s.all = !s.all; [] }
+        .Turn(key) => {
+            if s.turned.contains(key) { s.turned.retain { other => other != key } } else { s.turned.push(move key) }
+            []
+        }
     }
 }
 
@@ -43,7 +50,7 @@ pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscal
 
 pub fn State.settle(mut s: State, move answer: Answer, now: std.time.Timestamp) {
     match move answer {
-        .Checked(report) => { s.report = .Some(move report); s.check = .Done; s.checked = now }
+        .Checked(report) => { s.report = .Some(move report); s.check = .Done; s.checked = now; s.turned = [] }
         .Unchecked(why) => s.check = .Failed(move why)
         .Lock(lock) => s.lock = .Known(move lock)
         .LockUnread(why) => s.lock = .Failed(move why)
