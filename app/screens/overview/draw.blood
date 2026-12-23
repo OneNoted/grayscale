@@ -62,7 +62,7 @@ priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, width: f3
     let total = w.traffic.total.view_of()
     let shown = if s.scrub is .Some(at) { grayscale.sample_at(total, at) } else { w.traffic.latest() }
     let size = ui.Size { w: width - 32.0, h: 160.0 }
-    t.section(mut v, "traffic", "Traffic") { mut v =>
+    t.boxed_section(mut v, "traffic", "Traffic") { mut v =>
         v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
             v.row("now", ui.Box { gap: 32.0 }) { mut v =>
                 draw_speed(t, "down", "Download", .ArrowDown, .Accent, shown.down, mut v)
@@ -96,7 +96,7 @@ priv fn draw_speed(t: grayscale.Theme, key: str, label: str, icon: grayscale.Ico
 
 priv fn draw_this(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(this) = w.known.this else { return }
-    t.section(mut v, "this", "This device") { mut v =>
+    t.boxed_section(mut v, "this", "This device") { mut v =>
         v.row("who", ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             t.icon(mut v, "icon", grayscale.system_icon(this), 24.0, t.c.secondary)
             v.col("names", ui.Box {}) { mut v =>
@@ -114,7 +114,7 @@ priv fn draw_this(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
 priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let now = grayscale.exits.now(w)
     let offers = w.offers_exit()
-    t.section(mut v, "exit", "Exit node") { mut v =>
+    t.boxed_section(mut v, "exit", "Exit node") { mut v =>
         v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
             v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                 t.icon(mut v, "icon", if now.ink is .Warning { .Warning } else { .Exit }, 24.0, t.ink(now.ink))
@@ -133,7 +133,7 @@ priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
 
 priv fn draw_recent(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let devices = w.devices()
-    t.section(mut v, "recent", "Recent devices") { mut v =>
+    t.boxed_section(mut v, "recent", "Recent devices") { mut v =>
         if s.recent.is_empty() {
             v.col("alone", ui.Box { h: .Fixed(176.0) }) { mut v =>
                 t.empty(mut v, "empty", .Devices, "Only this device so far", "Install Tailscale on another device and sign in with the same account. It shows up here by itself.") { mut v =>
@@ -144,7 +144,7 @@ priv fn draw_recent(s: State, w: grayscale.World, t: grayscale.Theme, width: f32
         for i in s.recent {
             if i >= devices.len() { continue }
             let peer = devices[i]
-            t.row(mut v, peer.id, 48.0, false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
+            t.strip(mut v, peer.id, 48.0, false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
                 t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, t.c.secondary)
                 v.col("words", ui.Box { w: .Fill }) { mut v =>
                     t.line(mut v, "name", peer.name, .Label, .Text)
@@ -157,7 +157,7 @@ priv fn draw_recent(s: State, w: grayscale.World, t: grayscale.Theme, width: f32
             grayscale.takes_ring(mut v)
         }
         if w.devices().len() > RECENT + 1 {
-            t.row(mut v, "all", 40.0, false, .Ask(.Go(.Devices))) { mut v =>
+            t.strip(mut v, "all", 40.0, false, .Ask(.Go(.Devices))) { mut v =>
                 t.line(mut v, "label", "See all ${w.devices().len()} devices", .Label, .Accent)
                 t.icon(mut v, "icon", .ChevronRight, 16.0, t.c.accent)
             }

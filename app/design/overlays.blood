@@ -5,7 +5,7 @@ pub fn Theme.float_style(t: Theme) -> ui.Style {
         overlay: true, blocks_input: true
         bg: .Some(t.c.panel), border_w: 1.0, border: .Some(t.c.line)
         radius: RADIUS_PANEL, corners: .Squircle
-        shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if t.scheme is .Dark { 0.5 } else { 0.18 }
+        shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: if t.scheme is .Dark { 0.5 } else { 0.18 }
         fade_enter: true, fade_exit: true, enter_dy: 8.0, transition: .Curve(ENTER)
     }
 }
@@ -45,8 +45,8 @@ pub fn Theme.menu<Msg: std.Clone>(t: Theme, mut v: ui.View<Msg>, key: str, width
     }
 }
 
-pub fn Theme.menu_item<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, chosen: bool, move msg: Msg) {
-    t.row(mut v, key, 32.0, false, move msg) { mut v =>
+pub fn Theme.menu_item<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, chosen: bool, move msg: Msg) {
+    t.strip(mut v, key, 32.0, false, move msg) { mut v =>
         v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), label)
         t.line(mut v, "label", label, .Label, .Text)
         if chosen { t.icon(mut v, "check", .Check, 16.0, t.c.accent) }

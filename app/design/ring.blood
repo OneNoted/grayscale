@@ -1,3 +1,14 @@
 namespace grayscale
 
-pub fn takes_ring<Msg>(mut v: ui.View<Msg>) { v.on_input { move _e => ui.Reply<Msg>.Pass } }
+pub fn holds<Msg: Asks>(mut v: ui.View<Msg>, id: ui.Id) {
+    v.on_input { move e => match e.kind {
+        .Focus => .Send(Msg.asking(.Hold(id)))
+        .Blur => .Send(Msg.asking(.Release))
+        _ => .Pass
+    } }
+}
+
+pub fn takes_ring<Msg: Asks>(mut v: ui.View<Msg>) {
+    let id = v.scope_id()
+    holds(mut v, id)
+}

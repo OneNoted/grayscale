@@ -48,7 +48,10 @@ priv fn seconds_since(now: std.time.Timestamp, stamp: str) -> Option<i64> {
     .Some((now.ns - at.ns) / 1_000_000_000)
 }
 
-pub fn since(now: std.time.Timestamp, then: std.time.Timestamp) -> str { "${span((now.ns - then.ns) / 1_000_000_000)} ago" }
+pub fn since(now: std.time.Timestamp, then: std.time.Timestamp) -> str {
+    let seconds = (now.ns - then.ns) / 1_000_000_000
+    if seconds < 60 { "just now" } else { "${span(seconds)} ago" }
+}
 
 pub fn seen(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
     if peer.online { return "Online now" }

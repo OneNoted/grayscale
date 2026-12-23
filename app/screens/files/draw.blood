@@ -4,7 +4,7 @@ priv const ASIDE: f32 = 320.0
 priv const QUICK: u64 = 5
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.page(mut v, w, "Files", "Send files between your own devices.", { mut v =>
+    t.boxed_page(mut v, w, "Files", "Send files between your own devices.", { mut v =>
         t.button(mut v, "send", "Send files", grayscale.Button { tone: .Primary, icon: .Some(.Send) }, .Send(.None))
     }) { mut v, room =>
         if room < 760.0 {
@@ -29,7 +29,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
 
 priv fn draw_inbox(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let files = s.waiting()
-    t.group(mut v, "inbox", "Waiting for you", { mut v =>
+    t.boxed_group(mut v, "inbox", "Waiting for you", { mut v =>
         if files.len() > 1 { t.button(mut v, "all", "Save all", grayscale.Button { compact: true, icon: .Some(.Download) }, .SaveAll) }
     }) { mut v =>
         for i in 0..s.arriving.len() { if !s.arriving[i].done { v.col_at("arriving", i, ui.Box {}) { mut v => draw_arriving(s.arriving[i], t, width, mut v) } } }
@@ -52,7 +52,7 @@ priv fn draw_inbox(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>
 }
 
 priv fn draw_arriving(file: tailscale.Incoming, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    t.item(mut v, "item") { mut v =>
+    t.boxed_item(mut v, "item") { mut v =>
         t.icon(mut v, "icon", .Download, 20.0, t.c.accent)
         v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
             t.short_name(mut v, "name", file.name, .Label, .Text, width - 90.0)
@@ -66,7 +66,7 @@ priv fn draw_arriving(file: tailscale.Incoming, t: grayscale.Theme, width: f32, 
 
 priv fn draw_waiting(s: State, file: tailscale.WaitingFile, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let saving = s.saving(file.name)
-    t.item(mut v, "item") { mut v =>
+    t.boxed_item(mut v, "item") { mut v =>
         t.icon(mut v, "icon", .Document, 20.0, t.c.secondary)
         v.col("words", ui.Box { w: .Fill }) { mut v =>
             t.short_name(mut v, "name", file.name, .Label, .Text, width - 210.0)
@@ -79,7 +79,7 @@ priv fn draw_waiting(s: State, file: tailscale.WaitingFile, t: grayscale.Theme, 
 
 priv fn draw_transfers(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     if s.transfers.is_empty() { return }
-    t.group(mut v, "transfers", "This session", { mut v =>
+    t.boxed_group(mut v, "transfers", "This session", { mut v =>
         if s.transfers.any({ x => x.is_over() }) { t.button(mut v, "forget", "Clear finished", grayscale.Button { compact: true, tone: .Plain }, .Forget) }
     }) { mut v => for x in s.transfers { draw_transfer(x, t, width, mut v) } }
 }
@@ -95,7 +95,7 @@ priv fn mark_of(x: Transfer, t: grayscale.Theme) -> (grayscale.Icon, ui.Color) {
 
 priv fn draw_transfer(x: Transfer, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let id = x.load.id
-    t.item(mut v, "transfer-$id") { mut v =>
+    t.boxed_item(mut v, "transfer-$id") { mut v =>
         let (icon, ink) = mark_of(x, t)
         t.icon(mut v, "icon", icon, 20.0, ink)
         v.col("words", ui.Box { w: .Fill, gap: if x.is_over() { 0.0 } else { 4.0 } }) { mut v =>
@@ -120,7 +120,7 @@ priv fn draw_transfer(x: Transfer, t: grayscale.Theme, width: f32, mut v: ui.Vie
 }
 
 priv fn draw_folder(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.group(mut v, "folder", "Save files to", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "folder", "Save files to", { _v => () }) { mut v =>
         v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
             v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                 t.icon(mut v, "icon", .Files, 24.0, t.c.accent)
@@ -140,10 +140,10 @@ priv fn draw_folder(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
 priv fn draw_quick(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let devices = receivers(w)
     if devices.is_empty() { return }
-    t.group(mut v, "quick", "Send to", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "quick", "Send to", { _v => () }) { mut v =>
         for i in 0..std.num.min(devices.len(), QUICK) {
             let .Some(peer) = w.device(devices[i]) else { continue }
-            t.row(mut v, peer.id, 40.0, false, .Send(.Some(peer.id.clone()))) { mut v =>
+            t.strip(mut v, peer.id, 40.0, false, .Send(.Some(peer.id.clone()))) { mut v =>
                 t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, t.c.secondary)
                 t.line(mut v, "name", peer.name, .Label, .Text)
                 t.icon(mut v, "send", .Send, 16.0, t.c.muted)

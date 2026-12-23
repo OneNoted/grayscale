@@ -28,7 +28,7 @@ pub enum Journey {
 }
 
 @derive(Copy, Eq)
-pub struct Viewport { pub w: f32, pub h: f32 }
+pub struct Viewport { pub w: f32, pub h: f32, pub folded: bool = false }
 
 pub struct World {
     pub link: Link = .Looking
@@ -170,15 +170,17 @@ pub fn World.owner_name(w: World, peer: tailscale.Peer) -> str {
     }
 }
 
-pub const BANNER: f32 = 56.0
+pub const BANNER: f32 = 44.0
 pub const SIDEBAR: f32 = 232.0
-pub const RAIL: f32 = 72.0
+pub const RAIL: f32 = 64.0
 
 pub fn World.is_narrow(w: World) -> bool { w.window.w < 940.0 }
 
+pub fn World.is_folded(w: World) -> bool { w.window.folded || w.is_narrow() }
+
 pub fn World.is_short(w: World) -> bool { w.window.h < 600.0 }
 
-pub fn World.page_width(w: World) -> f32 { w.window.w - (if w.is_narrow() { RAIL } else { SIDEBAR }) }
+pub fn World.page_width(w: World) -> f32 { w.window.w - (if w.is_folded() { RAIL } else { SIDEBAR }) }
 
 pub fn World.page_pad(w: World) -> f32 { if w.page_width() < 768.0 { 24.0 } else { 32.0 } }
 

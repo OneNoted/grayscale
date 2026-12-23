@@ -106,7 +106,7 @@ priv fn draw_device(choice: Choice, row: u64, w: grayscale.World, t: grayscale.T
     let words = if reach(w, peer) is .Closed(why) { why.clone() } else { "${grayscale.system_name(peer.os)}, ready to receive" }
     let open = row < choice.open
     let chosen = row == choice.roll.at
-    t.row(mut v, "device", 46.0, chosen, .SendTo(peer.id.clone())) { mut v =>
+    t.strip(mut v, "device", 46.0, chosen, .SendTo(peer.id.clone())) { mut v =>
         if !open { v.describe(ui.DISABLED, "${peer.name}, $words") }
         t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, if open { t.c.secondary } else { t.c.muted })
         v.col("words", ui.Box { w: .Fill }) { mut v =>

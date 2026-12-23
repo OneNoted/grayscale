@@ -24,7 +24,7 @@ pub fn now(w: grayscale.World) -> Now {
 
 pub fn draw_now(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let now = now(w)
-    t.section(mut v, "now", "In use now") { mut v =>
+    t.boxed_section(mut v, "now", "In use now") { mut v =>
         v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
             v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                 t.icon(mut v, "icon", if now.ink is .Warning { .Warning } else { .Exit }, 24.0, t.ink(now.ink))
@@ -59,12 +59,12 @@ pub fn draw_strip(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
 pub fn draw_options(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
     v.col("options", ui.Box { gap: GAP }) { mut v =>
-        t.section(mut v, "local", "While using an exit node") { mut v =>
+        t.boxed_section(mut v, "local", "While using an exit node") { mut v =>
             t.setting(mut v, "lan", "Allow local network access", "Reach printers and other devices near you.") { mut v =>
                 t.toggle(mut v, "switch", "Allow local network access", prefs.allow_lan, .Ready, .Ask(.Change(.AllowLan(!prefs.allow_lan))))
             }
         }
-        t.section(mut v, "offer", "This device") { mut v =>
+        t.boxed_section(mut v, "offer", "This device") { mut v =>
             t.setting(mut v, "run", "Run as exit node", offer_words(w, prefs)) { mut v =>
                 t.toggle(mut v, "switch", "Run as exit node", prefs.runs_exit_node, .Ready, .Ask(.Change(.RunExitNode(!prefs.runs_exit_node))))
             }

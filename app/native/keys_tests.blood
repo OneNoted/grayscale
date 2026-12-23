@@ -11,7 +11,7 @@ fn feed(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, ev: ui.Input) {
 }
 
 fn wait(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) {
-    for i in 1..20u64 { feed(mut w, mut s, .Tick { now_ns: i * 16_000_000 }) }
+    for _ in 1..20u64 { feed(mut w, mut s, .Tick { now_ns: w.now_ns + 16_000_000 }) }
 }
 
 fn crowd() -> grayscale.State {
@@ -51,13 +51,29 @@ test "the keyboard walks the device list and closes the details" {
     assert s.devices.chosen is .None
 }
 
-test "Tab reaches the palette button first, never the switch" {
+test "Tab walks the sidebar before it can reach the switch" {
     let s = connected()
     let w = opened(mut s)
     press(mut w, mut s, .Tab, ui.Mods {})
     press(mut w, mut s, .Space, ui.Mods {})
     assert s.overlay is .Palette(_)
     assert !asked(s).any({ job => job is .Connect(_) })
+}
+
+test "Ctrl B folds the sidebar, and a narrow window folds it without forgetting" {
+    let s = connected()
+    let w = opened(mut s)
+    let ctrl = ui.Mods { cmd: true }
+    press(mut w, mut s, .Char { ch: 'b' }, ctrl)
+    assert s.world.is_folded()
+    assert asked(s) == [grayscale.Job.RememberFold(true)]
+    press(mut w, mut s, .Char { ch: 'b' }, ctrl)
+    assert !s.world.is_folded()
+    told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 480.0, ..ui.WindowInfo {} }))
+    assert s.world.is_folded()
+    press(mut w, mut s, .Char { ch: 'b' }, ctrl)
+    told(mut s, .Resized(ui.WindowInfo { w: 1100.0, h: 720.0, ..ui.WindowInfo {} }))
+    assert !s.world.is_folded()
 }
 
 test "the wheel scrolls a long list and stops at its end" {

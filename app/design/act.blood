@@ -1,0 +1,67 @@
+namespace grayscale
+
+pub const REACH: f32 = 6.0
+
+pub fn Theme.bare(_t: Theme, id: ui.Id) -> ui.Style {
+    let clear = ui.Color.clear()
+    ui.Style { bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), pad: ui.Insets.xy(REACH, 0.0), radius: 6.0, corners: .Squircle, focus_for: id }
+}
+
+pub fn Theme.act<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, move msg: Msg) {
+    let style = v.style(t.bare(v.scope_id().child(key)))
+    let ink = v.style(ui.Style { hover_color: .Some(ui.Color.mix_srgb(t.c.accent, t.c.text, 0.45)), inherit_hover: true, ..t.type_style(kind, .Accent) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style }) { mut v =>
+        v.on_click(move msg)
+        v.text_box("words", words, .Hug, .Fixed(kind.line()), ink)
+    }
+    takes_ring(mut v)
+}
+
+@derive(Copy, Eq)
+pub enum Side { Below, Above, Beside }
+
+pub fn Theme.sign<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, name: str, move msg: Msg, tip: Side = .Above) {
+    let size = 18.0 + REACH * 2.0
+    let side = v.scope_id()
+    let id = side.child(key).child("button")
+    v.stack(key, ui.Box.fixed(size, size)) { mut v =>
+        let style = v.style(t.bare(id))
+        let over = v.is_hovered(id)
+        v.row("button", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style }) { mut v =>
+            v.on_click(move msg)
+            v.describe(0, name)
+            t.icon(mut v, "icon", icon, 18.0, if over { t.c.text } else { t.c.muted })
+        }
+        holds(mut v, side)
+        if over { t.tip(mut v, name, tip, size, size) }
+    }
+}
+
+pub fn Theme.tip<Msg>(t: Theme, mut v: ui.View<Msg>, words: str, side: Side, w: f32, h: f32) {
+    let pad = match side {
+        .Below => ui.Insets { top: h + 6.0 }
+        .Above => ui.Insets.zero()
+        .Beside => ui.Insets { left: w + 10.0, top: (h - 26.0) * 0.5 }
+    }
+    v.col("tip", ui.Box {
+        w: .Fill, h: .Fixed(0.0), pad
+        align: if side is .Beside { .Start } else { .Center }, justify: if side is .Above { .End } else { .Start }
+    }) { mut v =>
+        t.bubble(mut v, words)
+        if side is .Above { v.spacer("lift", .Fixed(1.0), .Fixed(4.0)) }
+    }
+}
+
+priv fn Theme.bubble<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
+    let width = v.measure_text(words, Type.Note.font()) + 20.0
+    let style = v.style(ui.Style {
+        overlay: true, blocks_input: false
+        bg: .Some(t.c.solid), radius: 7.0, corners: .Squircle
+        fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 0.4, bounce: 0.0 })
+        opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 }
+    })
+    v.row("words", ui.Box { w: .Fixed(width), h: .Fixed(26.0), align: .Center, justify: .Center, style }) { mut v =>
+        t.word(mut v, "text", words, .Note, .OnSolid)
+        v.decorative()
+    }
+}

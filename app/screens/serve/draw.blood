@@ -1,7 +1,7 @@
 namespace grayscale.serve
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.page(mut v, w, "Serve", "Open an app, a folder or a note on this device from your other devices.", { mut v =>
+    t.boxed_page(mut v, w, "Serve", "Open an app, a folder or a note on this device from your other devices.", { mut v =>
         if s.shares is .Ready(entries) && !entries.is_empty() { t.button(mut v, "add", "Share something", grayscale.Button { tone: .Primary, icon: .Some(.Add) }, .Add) }
     }) { mut v, room =>
         match s.shares {
@@ -55,7 +55,7 @@ priv fn draw_group(group: Group, s: State, w: grayscale.World, t: grayscale.Them
     let public = group.is_public()
     let first = group.entries[0]
     let key = "group-${group.port}-${owner_words(group.owner)}"
-    t.group(mut v, key, "Port ${group.port}", { _v => () }) { mut v =>
+    t.boxed_group(mut v, key, "Port ${group.port}", { _v => () }) { mut v =>
         v.row("reach", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 12.0 } }) { mut v =>
             t.icon(mut v, "icon", if public { .Globe } else { .Lock }, 20.0, if public { t.c.warning } else { t.c.success })
             v.col("words", ui.Box { w: .Fill }) { mut v =>
@@ -89,7 +89,7 @@ priv fn target_icon(target: tailscale.ServeTarget) -> grayscale.Icon {
 priv fn draw_entry(entry: tailscale.Served, editable: bool, s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
     let address = url(entry, w)
     let copied = w.copied == address
-    t.item(mut v, "item") { mut v =>
+    t.boxed_item(mut v, "item") { mut v =>
         t.icon(mut v, "icon", target_icon(entry.target), 20.0, t.c.secondary)
         v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
             t.short_name(mut v, "address", address, .Code, .Text, room - 224.0)

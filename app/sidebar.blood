@@ -1,134 +1,154 @@
 namespace grayscale
 
-priv fn draw_sidebar(s: State, mut v: ui.View<Msg>) {
-    let t = s.theme
-    let style = v.style(ui.Style { bg: .Some(t.c.panel), pad: ui.Insets.all(12.0) })
-    if s.world.is_narrow() {
-        v.col("sidebar", ui.Box { w: .Fixed(RAIL), h: .Fill, gap: if s.world.is_short() { 2.0 } else { 4.0 }, align: .Center, style }) { mut v => draw_rail(s, mut v) }
-        return
-    }
-    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR), h: .Fill, gap: 4.0, style }) { mut v =>
-        v.row("brand", ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-            t.mark(mut v, "mark", 24.0, s.world.journey().glow())
-            t.line(mut v, "name", "Grayscale", .Strong, .Text)
+priv const PAD: f32 = 12.0
+priv const WIDE: f32 = SIDEBAR - PAD * 2.0
+priv const SLIM: f32 = RAIL - PAD * 2.0
+priv const TOP: f32 = 56.0
+
+@derive(Copy)
+struct Bar { open: f32, w: f32, folded: bool, link: f32, foot: f32 }
+
+priv fn between(open: f32, folded: f32, unfolded: f32) -> f32 { folded + (unfolded - folded) * open }
+
+priv fn bar(w: World, open: f32) -> Bar {
+    let short = w.is_short()
+    Bar { open, w: between(open, SLIM, WIDE), folded: w.is_folded(), link: between(open, if short { 32.0 } else { 40.0 }, 36.0), foot: if short { 34.0 } else { 40.0 } }
+}
+
+priv fn draw_sidebar(s: State, t: Theme, mut v: ui.View<Msg>) {
+    let b = bar(s.world, v.spring("open", if s.world.is_folded() { 0.0 } else { 1.0 }, ui.motion.SETTLE))
+    v.stack("sidebar", ui.Box { w: .Fixed(b.w + PAD * 2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.panel) }) }) { mut v =>
+        v.col("links", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets { left: PAD, right: PAD, top: PAD + TOP + (if s.world.is_short() { 4.0 } else { 10.0 }), bottom: PAD } }) { mut v =>
+            t.link(mut v, b, "Search", .Search, false, .OpenPalette) { mut v =>
+                v.row("keys", ui.Box { w: .Fixed(WIDE), h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => t.word(mut v, "words", "Ctrl K", .Note, .Muted) }
+            }
+            for screen in screens() {
+                if screen is .Accounts { continue }
+                t.link(mut v, b, screen.title(), screen.icon(), s.screen == screen, .Go(screen)) { mut v => if screen is .Files && s.screen != screen { t.count(mut v, b, s.files.waiting().len()) } }
+            }
+            v.spacer("push", .Fill, .Fill)
+            draw_foot(s, t, b, mut v)
         }
-        t.find_button(mut v)
-        v.spacer("gap", .Fill, .Fixed(8.0))
-        for screen in screens() { if !(screen is .Accounts) { draw_link(s, screen, mut v) } }
-        v.spacer("push", .Fill, .Fill)
-        draw_connection(s, mut v)
-        draw_account(s, mut v)
+        v.col("top", ui.Box { h: .Fixed(PAD + TOP), pad: ui.Insets { left: PAD, right: PAD, top: PAD } }) { mut v => draw_connection(s, t, b, mut v) }
     }
 }
 
-priv fn Theme.find_button(t: Theme, mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { pad: ui.Insets { left: 10.0, right: 6.0 }, focus_for: v.scope_id().child("find"), ..t.button_style(.Quiet, .Ready) })
-    v.row("find", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style }) { mut v =>
-        v.on_click(.Ask(.OpenPalette))
-        t.icon(mut v, "icon", .Search, 16.0, t.c.secondary)
-        t.line(mut v, "label", "Search", .Label, .Secondary)
-        t.keycap(mut v, "key", "Ctrl K")
-    }
-    takes_ring(mut v)
+priv fn Theme.link_style(t: Theme, id: ui.Id) -> ui.Style {
+    ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, clip_children: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.c.hover.with_alpha(0.6)), pressed_bg: .Some(t.c.hover), focus_for: id }
 }
 
-priv fn Screen.count(s: Screen, w: World, files: files.State) -> str {
-    match s {
-        .Devices => if w.devices().is_empty() || w.journey().has_page() { "" } else { "${w.online_count()}/${w.devices().len()}" }
-        .Files => files.count()
-        _ => ""
+@inline
+priv fn Theme.link(t: Theme, mut v: ui.View<Msg>, b: Bar, name: str, icon: Icon, chosen: bool, move ask: Ask, extra: |mut ui.View<Msg>| -> ()) {
+    let id = v.scope_id().child(name).child("go")
+    let key = name.clone()
+    v.stack(key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.link) }) { mut v =>
+        if chosen {
+            v.rect("here", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.hover), radius: RADIUS_CONTROL, corners: .Squircle, transition: .Curve(ENTER) }) })
+            v.shared("sidebar-here")
+        }
+        let ink: Ink = if chosen { .Text } else { .Secondary }
+        v.stack("go", ui.Box { w: .Fixed(b.w), h: .Fixed(b.link), style: v.style(t.link_style(id)) }) { mut v =>
+            v.on_click(.Ask(move ask))
+            v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), name)
+            v.row("words", ui.Box { w: .Fixed(WIDE), h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v =>
+                t.icon(mut v, "icon", icon, 20.0, t.ink(ink))
+                t.faded(mut v, "title", name, 120.0, .Label, ink, b.open)
+            }
+            if b.open > 0.02 || name != "Search" { extra(mut v) }
+        }
+        takes_ring(mut v)
+        if b.folded && v.is_hovered(id) { t.tip(mut v, name, .Beside, b.w, b.link) }
     }
 }
 
-priv fn draw_link(s: State, screen: Screen, mut v: ui.View<Msg>) {
-    let t = s.theme
-    let chosen = s.screen == screen
-    t.row(mut v, screen.title(), 36.0, chosen, .Ask(.Go(screen))) { mut v =>
-        v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), screen.title())
-        t.icon(mut v, "icon", screen.icon(), 20.0, if chosen { t.c.accent } else { t.c.secondary })
-        t.line(mut v, "title", screen.title(), .Label, if chosen { .Text } else { .Secondary })
-        t.word(mut v, "count", screen.count(s.world, s.files), .Caption, .Muted)
+priv fn Theme.faded(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32, kind: Type, ink: Ink, open: f32) {
+    v.text_box(key, words, .Fixed(width), .Fixed(kind.line()), v.style(ui.Style { opacity: open, ..t.type_style(kind, ink) }))
+}
+
+priv fn Theme.count(t: Theme, mut v: ui.View<Msg>, b: Bar, count: u64) {
+    if count == 0 { return }
+    let words = if count > 99 { "99+" } else { "$count" }
+    let width = std.f32.max(v.measure_text(words, Type.Caption.font()) + 10.0, 18.0)
+    let pad = ui.Insets { left: between(b.open, SLIM - width, WIDE - 10.0 - width), top: between(b.open, 2.0, (b.link - 18.0) * 0.5) }
+    v.col("count", ui.Box { w: .Fixed(WIDE), h: .Fill, pad }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(t.c.accent), corners: .Capsule })
+        v.row("pill", ui.Box { w: .Fixed(width), h: .Fixed(18.0), align: .Center, justify: .Center, style }) { mut v =>
+            v.text_box("words", words, .Hug, .Fixed(Type.Caption.line()), v.style(ui.Style { font: Type.Caption.font(), color: .Some(t.c.on_accent) }))
+        }
     }
-    takes_ring(mut v)
 }
 
 priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning { .. } || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
 
-priv fn draw_connection(s: State, mut v: ui.View<Msg>) {
-    let t = s.theme
+priv fn draw_connection(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     let w = s.world
     let on = w.is_on()
-    let style = v.style(ui.Style { bg: .Some(t.c.layer), radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.all(12.0) })
-    v.row("connection", ui.Box { gap: 8.0, align: .Center, style }) { mut v =>
-        v.col("words", ui.Box { w: .Fill }) { mut v =>
-            t.line(mut v, "state", w.journey().short(), .Label, .Text)
-            t.line(mut v, "tailnet", w.tailnet_name(), .Caption, .Muted)
+    let phase = w.switch_phase()
+    let size = between(b.open, 28.0, 30.0)
+    let lead = between(b.open, (SLIM - 28.0) * 0.5, 10.0)
+    let id = v.scope_id().child("connection").child("place").child("mark")
+    v.stack("connection", ui.Box { w: .Fixed(b.w), h: .Fixed(TOP) }) { mut v =>
+        if b.open > 0.02 {
+            v.row("names", ui.Box { w: .Fixed(b.w), h: .Fill, style: v.style(ui.Style { clip_children: b.open < 0.99, opacity: b.open }) }) { mut v =>
+                v.row("line", ui.Box { w: .Fixed(WIDE), h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 52.0, right: 8.0 } }) { mut v =>
+                    v.col("words", ui.Box { w: .Fill }) { mut v =>
+                        v.text_box("tailnet", w.tailnet_name(), .Fill, .Fixed(18.0), v.style(t.type_style(.Label, .Text)))
+                        t.line(mut v, "state", w.journey().short(), .Note, .Muted)
+                    }
+                    if !b.folded { t.toggle(mut v, "switch", if on { "Disconnect Tailscale" } else { "Connect Tailscale" }, on, phase, .Ask(.Connect(!on))) }
+                }
+            }
         }
-        t.toggle(mut v, "switch", if on { "Disconnect Tailscale" } else { "Connect Tailscale" }, on, w.switch_phase(), .Ask(.Connect(!on)))
+        let style = v.style(ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id, hover_bg: .Some(if b.folded { t.c.hover } else { ui.Color.clear() }), bg: .Some(ui.Color.clear()), pressed_bg: .Some(if b.folded { t.c.hover } else { ui.Color.clear() }) })
+        v.col("place", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+            v.row("mark", ui.Box { w: .Fixed(size + lead * 2.0), h: .Fixed(size + 12.0), align: .Center, pad: ui.Insets { left: lead }, style }) { mut v =>
+                if b.folded && phase is .Ready { v.on_click(.Ask(.Connect(!on))) }
+                if b.folded { v.describe(if on { ui.CHECKED } else { 0 }, if on { "Disconnect Tailscale" } else { "Connect Tailscale" }) }
+                t.mark(mut v, "disc", size, w.journey().glow())
+            }
+            if b.folded && phase is .Ready { takes_ring(mut v) }
+        }
+        if b.folded && v.is_hovered(id) { t.tip(mut v, if on { "Disconnect" } else { "Connect" }, .Beside, b.w, TOP) }
     }
 }
 
-priv fn draw_account(s: State, mut v: ui.View<Msg>) {
-    let t = s.theme
+priv fn draw_foot(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
+    let folds = !s.world.is_narrow()
+    let height = b.foot + (if folds { b.foot * (1.0 - b.open) } else { 0.0 })
+    v.stack("foot", ui.Box { w: .Fixed(b.w), h: .Fixed(height) }) { mut v =>
+        draw_account(s, t, b, folds, mut v)
+        if folds {
+            let size = 18.0 + REACH * 2.0
+            let pad = ui.Insets { left: between(b.open, (SLIM - size) * 0.5, WIDE - size), top: (b.foot - size) * 0.5 + b.foot * (1.0 - b.open) }
+            v.col("fold", ui.Box { pad }) { mut v => t.sign(mut v, "button", .Panel, if b.folded { "Open the sidebar, Ctrl B" } else { "Fold the sidebar, Ctrl B" }, .Ask(.Fold), if b.folded { .Beside } else { .Above }) }
+        }
+    }
+}
+
+priv fn draw_account(s: State, t: Theme, b: Bar, folds: bool, mut v: ui.View<Msg>) {
     let chosen = s.screen is .Accounts
-    v.row("account", ui.Box { h: .Fixed(48.0), gap: 4.0, align: .Center }) { mut v =>
-        let base = t.button_style(.Plain, .Ready)
-        let style = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0), focus_for: v.scope_id().child("open"), bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() }), ..base })
-        v.row("open", ui.Box { w: .Fill, h: .Fixed(48.0), gap: 8.0, align: .Center, style }) { mut v =>
+    let id = v.scope_id().child("account").child("go")
+    let width = b.w - (if folds { 36.0 * b.open } else { 0.0 })
+    let (name, known) = s.world.person()
+    v.stack("account", ui.Box { w: .Fixed(width), h: .Fixed(b.foot) }) { mut v =>
+        if chosen {
+            v.rect("here", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.hover), radius: RADIUS_CONTROL, corners: .Squircle, transition: .Curve(ENTER) }) })
+            v.shared("sidebar-here")
+        }
+        v.row("go", ui.Box { w: .Fixed(width), h: .Fixed(b.foot), gap: 10.0, align: .Center, pad: ui.Insets { left: between(b.open, 7.0, 8.0) }, style: v.style(t.link_style(id)) }) { mut v =>
             v.on_click(.Ask(.Go(.Accounts)))
-            v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), "Accounts")
-            draw_person(s.world, t, mut v)
+            v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), if known { "Accounts, ${name}" } else { "Accounts" })
+            if s.world.link is .Looking { t.skeleton(mut v, "avatar", 26.0, 26.0) }
+            else if known { t.avatar(mut v, "avatar", name, 26.0) }
+            else { v.row("nobody", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) } }
+            if !(s.world.link is .Looking) { t.faded(mut v, "name", name, 126.0, .Part, if chosen { .Text } else { .Secondary }, b.open) }
         }
         takes_ring(mut v)
-        let next = s.choice.next()
-        t.icon_button(mut v, "theme", IconButton { icon: s.choice.icon(), name: next.invitation(), tip: .Above }, .Ask(.Paint(next)))
+        if b.folded && v.is_hovered(id) { t.tip(mut v, if known { name } else { "Accounts" }, .Beside, b.w, b.foot) }
     }
 }
 
-priv fn draw_person(w: World, t: Theme, mut v: ui.View<Msg>) {
-    if w.link is .Looking {
-        t.skeleton(mut v, "avatar", 32.0, 32.0)
-        v.col("who", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-            t.skeleton(mut v, "name", 96.0, 12.0)
-            t.skeleton(mut v, "login", 128.0, 8.0)
-        }
-        return
-    }
-    let (name, login) = if w.moving is .Switching { to, .. } { (to.clone(), "Switching…") }
-        else if w.me() is .Some(me) { (me.name.clone(), me.login.clone()) }
-        else { ("Accounts", if w.journey() is .SignedOut | .Browser(_) { "Not signed in" } else { "Unknown for now" }) }
-    if w.me() is .None && w.moving is .Settled {
-        v.row("nobody", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) }
-    } else { t.avatar(mut v, "avatar", name, 32.0) }
-    v.col("who", ui.Box { w: .Fill }) { mut v =>
-        t.line(mut v, "name", name, .Label, .Text)
-        t.line(mut v, "login", login, .Caption, .Muted)
-    }
-}
-
-priv fn draw_rail(s: State, mut v: ui.View<Msg>) {
-    let t = s.theme
-    let w = s.world
-    let h: f32 = if w.is_short() { 36.0 } else { 40.0 }
-    if !w.is_short() {
-        v.row("brand", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v =>
-            t.mark(mut v, "mark", 28.0, w.journey().glow())
-        }
-    }
-    t.icon_button(mut v, "find", rail_button(.Search, "Search", false, h), .Ask(.OpenPalette))
-    for screen in screens() {
-        if screen is .Accounts { continue }
-        t.icon_button(mut v, screen.title(), rail_button(screen.icon(), screen.title(), s.screen == screen, h), .Ask(.Go(screen)))
-    }
-    v.spacer("push", .Fill, .Fill)
-    let next = s.choice.next()
-    t.icon_button(mut v, "theme", rail_button(s.choice.icon(), next.invitation(), false, h), .Ask(.Paint(next)))
-    v.col("connection", ui.Box { w: .Fixed(48.0), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-        t.toggle(mut v, "switch", if w.is_on() { "Disconnect Tailscale" } else { "Connect Tailscale" }, w.is_on(), w.switch_phase(), .Ask(.Connect(!w.is_on())))
-    }
-    t.icon_button(mut v, "account", rail_button(.Person, "Accounts", s.screen is .Accounts, h), .Ask(.Go(.Accounts)))
-}
-
-priv fn rail_button(icon: Icon, move name: str, chosen: bool, h: f32) -> IconButton {
-    IconButton { icon, name: move name, tip: .Beside, chosen, w: 48.0, h }
+priv fn World.person(w: World) -> (str, bool) {
+    if w.moving is .Switching { to, .. } { return (to.clone(), true) }
+    match w.me() { .Some(me) => (if me.name.is_empty() { me.login.clone() } else { me.name.clone() }, true), .None => ("Accounts", false) }
 }

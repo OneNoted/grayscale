@@ -10,7 +10,7 @@ pub struct Entry {
 }
 
 @inline
-pub fn Theme.entry<Msg: std.Clone>(t: Theme, mut v: ui.View<Msg>, key: str, e: Entry, move submit: Msg, send: |move str| -> Msg) {
+pub fn Theme.entry<Msg: std.Clone + Asks>(t: Theme, mut v: ui.View<Msg>, key: str, e: Entry, move submit: Msg, send: |move str| -> Msg) {
     v.col(key, ui.Box { gap: 8.0, pad: ui.Insets.all(8.0) }) { mut v =>
         t.line(mut v, "label", e.label, .Label, .Text)
         v.row("line", ui.Box { gap: 8.0, align: .Center }) { mut v =>

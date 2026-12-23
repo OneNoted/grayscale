@@ -84,6 +84,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     let next = choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })
+    if !w.is_narrow() { out.push(Entry { icon: .Panel, title: if w.is_folded() { "Open the sidebar" } else { "Fold the sidebar" }, hint: "Ctrl B", ask: .Fold }) }
     out.push(Entry { icon: .External, title: "Open the admin console", hint: "In your browser", ask: .OpenPage(grayscale.ADMIN) })
     out.push(Entry { icon: .Command, title: "Keyboard shortcuts", hint: "Ctrl /", ask: .ShowShortcuts })
     for peer in w.devices() {
@@ -129,7 +130,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<gra
 priv fn draw_hit(s: State, hit: u64, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
     let entry = s.entries[s.hits[hit]]
     let chosen = hit == s.at
-    t.row(mut v, "hit-${hit}", 40.0, chosen, .Palette(.Pick(hit))) { mut v =>
+    t.strip(mut v, "hit-${hit}", 40.0, chosen, .Palette(.Pick(hit))) { mut v =>
         t.icon(mut v, "icon", entry.icon, 20.0, if chosen { t.c.accent } else { t.c.secondary })
         t.line(mut v, "title", entry.title, .Label, .Text)
         v.text_box("hint", entry.hint, .Hug, .Fixed(16.0), v.style(t.type_style(.Caption, .Muted)))

@@ -16,7 +16,7 @@ priv fn draw_picker(p: Picker, title: str, s: State, w: grayscale.World, t: gray
     v.row("body", ui.Box { h: .Fixed(height + 8.0), gap: 8.0, pad: ui.Insets { left: 12.0, right: 12.0, bottom: 8.0 } }) { mut v =>
         v.scroll("places", ui.Box { w: .Fixed(PLACES), h: .Fill }) { mut v =>
             for place in s.places.list {
-                t.row(mut v, place.path, 36.0, place.path == p.folder, .Pick(.Visit(place.path.clone()))) { mut v =>
+                t.strip(mut v, place.path, 36.0, place.path == p.folder, .Pick(.Visit(place.path.clone()))) { mut v =>
                     t.icon(mut v, "icon", place.icon, 20.0, if place.path == p.folder { t.c.accent } else { t.c.secondary })
                     t.line(mut v, "name", place.name, .Label, .Text)
                 }
@@ -87,7 +87,7 @@ priv fn draw_entry(p: Picker, entry: Entry, row: u64, w: grayscale.World, t: gra
     let folder = entry.sort is .Folder
     let on = p.has(entry)
     let dated = room > 480.0
-    t.row(mut v, "entry", ROW - 2.0, row == p.roll.at, .Pick(.Press(row))) { mut v =>
+    t.strip(mut v, "entry", ROW - 2.0, row == p.roll.at, .Pick(.Press(row))) { mut v =>
         if p.wanted is .Files && !folder {
             v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }), entry.name)
             t.tick(mut v, "tick", on)

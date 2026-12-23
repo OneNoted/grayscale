@@ -1,0 +1,46 @@
+namespace grayscale.tests
+
+fn light_of(c: ui.Color) -> f32 { c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 }
+
+fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (light_of(a) + 0.05, light_of(b) + 0.05)
+    if x > y { x / y } else { y / x }
+}
+
+fn is_grey(c: ui.Color) -> bool { std.f32.abs(c.r - c.g) < 0.004 && std.f32.abs(c.g - c.b) < 0.004 }
+
+test "without colour every surface is grey, and warnings and errors are not" {
+    for scheme in [grayscale.Scheme.Dark, .Light] {
+        let full = grayscale.Palette.of(scheme)
+        let none = full.tinted(0.0)
+        for c in [none.canvas, none.panel, none.layer, none.hover, none.text, none.muted, none.accent, none.success, none.selected] { assert is_grey(c) }
+        assert none.warning == full.warning
+        assert none.danger == full.danger
+    }
+}
+
+test "text keeps its contrast at every step between grey and colour" {
+    for scheme in [grayscale.Scheme.Dark, .Light] {
+        for step in 0..11u64 {
+            let c = grayscale.Palette.of(scheme).tinted(step.to_f32() / 10.0)
+            for ground in [c.canvas, c.panel, c.hover, c.raised] {
+                assert contrast(c.text, ground) > 7.0
+                assert contrast(c.muted, ground) > 4.5
+                assert contrast(c.accent, ground) > 4.5
+                assert contrast(c.danger, ground) > 4.5
+                assert contrast(c.warning, ground) > 4.5
+            }
+            assert contrast(c.on_accent, c.accent) > 4.5
+            assert contrast(c.on_solid, c.solid) > 7.0
+        }
+    }
+}
+
+test "the colour follows the connection" {
+    let s = connected()
+    assert s.world.journey().has_colour()
+    told(mut s, .Ask(.Connect(false)))
+    assert !s.world.journey().has_colour()
+    lost(mut s, .Offline)
+    assert s.world.journey().has_colour()
+}

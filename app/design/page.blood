@@ -1,43 +1,38 @@
 namespace grayscale
 
-pub fn World.page_room(w: World) -> f32 { std.f32.min(w.page_width() - w.page_pad() * 2.0, 1200.0) }
+pub fn World.column(w: World) -> f32 { std.f32.min(w.page_width() - 48.0, COLUMN) }
 
 @inline
-pub fn Theme.page<Msg>(t: Theme, mut v: ui.View<Msg>, w: World, title: str, words: str, actions: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>, f32| -> ()) {
-    let room = w.page_room()
+pub fn Theme.page<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
     v.scroll("scroll", ui.Box.fill()) { mut v =>
-        v.col("page", ui.Box { align: .Center, pad: ui.Insets.all(w.page_pad()) }) { mut v =>
-            v.col("content", ui.Box { w: .Fixed(room), gap: 32.0 }) { mut v =>
-                v.row("title", ui.Box { gap: 16.0, align: .Center }) { mut v =>
-                    v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-                        t.line(mut v, "name", title, .Heading, .Text)
-                        t.prose(mut v, "about", words, .Body, .Secondary)
-                    }
-                    actions(mut v)
-                }
-                body(mut v, room)
+        v.col("page", ui.Box { align: .Center, pad: ui.Insets { left: 24.0 - EDGE, right: 24.0 - EDGE, top: 36.0, bottom: 40.0 } }) { mut v =>
+            v.col("content", ui.Box { max_w: COLUMN + EDGE * 2.0, gap: 16.0 }) { mut v =>
+                t.page_head(mut v, title) { mut v => aside(mut v) }
+                v.col("body", ui.Box { gap: 28.0 }) { mut v => body(mut v) }
             }
         }
     }
 }
 
 @inline
-pub fn Theme.group<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, actions: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
-            t.line(mut v, "title", title, .Label, .Secondary)
-            actions(mut v)
-        }
-        t.panel(mut v, "panel") { mut v => body(mut v) }
+pub fn Theme.page_head<Msg>(t: Theme, mut v: ui.View<Msg>, title: str, aside: |mut ui.View<Msg>| -> ()) {
+    v.row("title", ui.Box { h: .Fixed(36.0), gap: 16.0, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
+        t.line(mut v, "name", title, .Heading, .Text)
+        aside(mut v)
     }
 }
 
 @inline
-pub fn Theme.item<Msg>(_t: Theme, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { min_h: 56.0, gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v => body(mut v) }
+pub fn Theme.section<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box {}) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
+            t.line(mut v, "title", title, .Part, .Muted)
+            aside(mut v)
+        }
+        body(mut v)
+    }
 }
 
-pub fn Theme.divider<Msg>(t: Theme, mut v: ui.View<Msg>, key: str) {
-    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.c.line) }) })
-    v.decorative()
+pub fn Theme.remark<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str) {
+    v.row(key, ui.Box { min_h: 44.0, align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", words, .Small, .Muted) }
 }

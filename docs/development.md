@@ -63,11 +63,17 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 `--screen` also opens what a screen can show, such as `files/send`, `files/folder`, `serve/add` or `devices/attic-nas`.
 
+[Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `tile.blood`, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu. `boxed.blood` and the pieces only old screens use go away when the last screen has moved.
+
+Drawing can’t see which control has the keyboard. A control tells the app with `takes_ring` or `holds`, and a row reads `Theme.held` to show its actions. `Theme.open` is the one menu that is open. A container must never answer a press itself, because that takes the press from the controls inside it.
+
+`Palette.tinted` turns any palette grey, keeps its contrast and leaves warnings and errors in colour. Don’t write a colour into a screen or a piece.
+
 Blood’s UI library ignores files dropped on the window on Linux, so files are chosen in the app’s own picker.
 
 The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, which adds the changes that are still on their way, and change them with `Ask.Change`. The switch then turns at once and goes back by itself if the daemon refuses. `Ask.Confirm` opens a dialog with Cancel focused.
 
-A control inside a virtual list sets `listed: true`. The focus ring needs an input handler, and that would keep the wheel from reaching the list.
+An old control inside a virtual list sets `listed: true`. The focus ring needs an input handler, and that would keep the wheel from reaching the list.
 
 ## Pinned dependencies
 

@@ -20,6 +20,12 @@ pub enum Ask {
     ShowShortcuts
     Dismiss
     Focus { id: ui.Id }
+    Hold { id: ui.Id }
+    Release
+    Unfold { menu: ui.Id, first: u64, back: ui.Id }
+    Shut
+    Choose { ask: Box<Ask> }
+    Fold
     Move { motion: settings.Motion }
     Change { edit: tailscale.Edit }
     Confirm { question: Question }
@@ -33,6 +39,19 @@ pub enum Ask {
     Serve { msg: serve.Msg }
     Network { msg: network.Msg }
 }
+
+pub trait Asks { fn asking(move ask: Ask) -> Self }
+
+impl Asks for Ask { fn asking(move ask: Ask) -> Ask { move ask } }
+impl Asks for Msg { fn asking(move ask: Ask) -> Msg { .Ask(move ask) } }
+impl Asks for overview.Msg { fn asking(move ask: Ask) -> overview.Msg { .Ask(move ask) } }
+impl Asks for devices.Msg { fn asking(move ask: Ask) -> devices.Msg { .Ask(move ask) } }
+impl Asks for exits.Msg { fn asking(move ask: Ask) -> exits.Msg { .Ask(move ask) } }
+impl Asks for files.Msg { fn asking(move ask: Ask) -> files.Msg { .Ask(move ask) } }
+impl Asks for serve.Msg { fn asking(move ask: Ask) -> serve.Msg { .Ask(move ask) } }
+impl Asks for network.Msg { fn asking(move ask: Ask) -> network.Msg { .Ask(move ask) } }
+impl Asks for accounts.Msg { fn asking(move ask: Ask) -> accounts.Msg { .Ask(move ask) } }
+impl Asks for settings.Msg { fn asking(move ask: Ask) -> settings.Msg { .Ask(move ask) } }
 
 @derive(Eq)
 pub struct Offer { pub label: str, pub icon: Icon, pub ask: Ask }

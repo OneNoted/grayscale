@@ -4,7 +4,7 @@ pub fn Theme.scrollbar<Msg>(t: Theme, mut v: ui.View<Msg>, height: f32, total: f
     if total <= height { return }
     let thumb = std.f32.max(height * height / total, 32.0)
     let top = (height - thumb) * offset / (total - height)
-    let style = v.style(ui.Style { bg: .Some(t.c.edge.with_alpha(0.5)), corners: .Capsule })
+    let style = v.style(ui.Style { bg: .Some(t.c.edge.with_alpha(0.3)), corners: .Capsule })
     v.row("bar", ui.Box { justify: .End, pad: ui.Insets { top, right: 0.0 } }) { mut v =>
         v.rect("thumb", ui.Box { w: .Fixed(4.0), h: .Fixed(thumb), style })
         v.decorative()

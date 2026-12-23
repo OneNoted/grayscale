@@ -32,6 +32,8 @@ pub struct State {
     pub toast: Option<Toast> = .None
     pub jobs: Vec<Ticket> = []
     pub clipboard: Option<str> = .None
+    opener: ui.Id = ui.Id.none()
+    holds: u64 = 0
     opening: str = ""
     signing_in: bool = false
     toasts: u64 = 0
@@ -53,13 +55,14 @@ pub enum Msg {
     Resized { info: ui.WindowInfo }
     Expire { toast: u64 }
     Uncopy { text: str }
+    Lapse { hold: u64 }
     OpenFirst
 }
 
-pub fn State.start(options: Options, remembered: Option<Choice>, motion: settings.Motion) -> State {
+pub fn State.start(options: Options, remembered: Option<Choice>, motion: settings.Motion, folded: bool = false) -> State {
     let s = State { still: options.calm, motion, opening: options.open.clone() }
     s.choice = options.choice ?? remembered ?? .Desktop
-    s.world.window = Viewport { w: options.w, h: options.h }
+    s.world.window = Viewport { w: options.w, h: options.h, folded: options.folded || folded }
     s.world.traffic.spacing_ns = options.every_ms * 750_000
     s.network.program = options.netcheck.clone()
     s.wear()
@@ -73,7 +76,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Arrived(event) => s.receive(move event, mut cmds)
         .Ask(ask) => {
-            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_)) { s.overlay = .None }
+            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .Hold(_) | .Release | .Unfold { .. } | .Shut) { s.overlay = .None }
             s.grant(move ask, mut cmds)
         }
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -86,15 +89,14 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
         .Resized(info) => {
-            s.world.window = Viewport { w: info.w, h: info.h }
-            s.devices.arrange(s.world)
-            s.exits.arrange(s.world)
-            s.files.arrange(s.world)
+            s.world.window = Viewport { w: info.w, h: info.h, ..s.world.window }
+            s.arrange()
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
         .OpenFirst => s.open_first(mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(text) => if s.world.copied == text { s.world.copied = "" }
+        .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none() }
     }
 }
 
@@ -143,6 +145,18 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         }
         .Files(news) => s.grant_all(s.files.hear(move news, s.screen is .Files), mut cmds)
     }
+}
+
+priv fn State.arrange(mut s: State) {
+    s.devices.arrange(s.world)
+    s.exits.arrange(s.world)
+    s.files.arrange(s.world)
+}
+
+priv fn State.shut(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.theme.open.is_none() { return }
+    s.theme.open = ui.Id.none()
+    if !s.opener.is_none() { cmds.focus(s.opener) }
 }
 
 priv fn State.forget(mut s: State) {
@@ -284,6 +298,25 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.overlay = .None
         }
         .Focus(id) => cmds.focus(id)
+        .Hold(id) => { s.holds += 1; s.theme.held = id }
+        .Release => cmds.after(std.time.millis(30), .Lapse(s.holds))
+        .Unfold { menu, first, back } => {
+            s.theme.open = menu
+            s.theme.held = ui.Id.none()
+            s.opener = back
+            if !back.is_none() { focus_when_shown(menu_item_id(menu, first), mut cmds) }
+        }
+        .Shut => s.shut(mut cmds)
+        .Choose(chosen) => {
+            s.shut(mut cmds)
+            s.grant(chosen.get(), mut cmds)
+        }
+        .Fold => if !s.world.is_narrow() {
+            s.world.window.folded = !s.world.window.folded
+            s.theme.open = ui.Id.none()
+            s.arrange()
+            s.issue(.RememberFold(s.world.window.folded))
+        }
         .Change(edit) => if s.world.prefs() is .Some(prefs) && !s.world.is_changing(edit) { s.start_job(.Change { undo: undoing(prefs, edit), edit: move edit }) }
         .Confirm(question) => { s.overlay = .Confirm(move question); focus_when_shown(cancel_id(), mut cmds) }
         .Exits(job) => s.start_job(.Exits(move job))
@@ -344,6 +377,8 @@ priv fn State.wear(mut s: State) {
 
 priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     s.screen = screen
+    s.theme.open = ui.Id.none()
+    s.theme.held = ui.Id.none()
     s.look(mut cmds)
     if screen is .Exits && !(s.world.journey().has_page()) { s.start_job(.Exits(.Suggest)) }
     if screen is .Settings && s.settings.update is .Unasked { settings.begin(mut s.settings, .Check); s.start_job(.Settings(.Check)) }

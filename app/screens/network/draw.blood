@@ -5,7 +5,7 @@ priv const ASIDE: f32 = 320.0
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let running = s.check is .Running
     let about = if running { "Checking. This takes a few seconds." } else if s.report is .Some(_) { "Checked ${grayscale.since(w.now, s.checked)}." } else { "How well this network carries your tailnet." }
-    t.page(mut v, w, "Network", about, { mut v =>
+    t.boxed_page(mut v, w, "Network", about, { mut v =>
         t.button(mut v, "check", if running { "Checking…" } else { "Check again" }, grayscale.Button { icon: .Some(.Refresh), phase: if running { .Busy } else { .Ready } }, .Check)
     }) { mut v, room =>
         let wide = room >= 760.0
@@ -37,7 +37,7 @@ priv fn look_of(level: Level) -> (grayscale.Icon, grayscale.Ink) {
 }
 
 priv fn draw_check(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    t.group(mut v, "check", "This network", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "check", "This network", { _v => () }) { mut v =>
         if s.check is .Running { v.col("running", ui.Box { pad: ui.Insets { left: 12.0, top: 8.0, bottom: 8.0 } }) { mut v => t.progress(mut v, "progress", "Checking the network", width - 40.0, .Unknown) } }
         if s.check is .Failed(why) { t.notice(mut v, "failed", .Failed, .Danger, why) { _v => () } }
         let .Some(report) = s.report else {
@@ -51,7 +51,7 @@ priv fn draw_check(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>
             return
         }
         let sum = verdict(report)
-        t.item(mut v, "verdict") { mut v =>
+        t.boxed_item(mut v, "verdict") { mut v =>
             let (icon, ink) = look_of(sum.level)
             t.icon(mut v, "icon", icon, 24.0, t.ink(ink))
             v.col("words", ui.Box { w: .Fill }) { mut v =>
@@ -80,7 +80,7 @@ priv fn draw_finding(finding: Finding, t: grayscale.Theme, mut v: ui.View<Msg>) 
 priv fn draw_connections(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let count = tally(w)
     let total = count.direct + count.through + count.relayed + count.quiet
-    t.group(mut v, "connections", "Connections", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "connections", "Connections", { _v => () }) { mut v =>
         v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 4.0 } }) { mut v =>
             if total == 0 { t.prose(mut v, "none", "No other device is online.", .Small, .Secondary); return }
             let parts = [(count.direct, t.c.success), (count.through, t.c.accent), (count.relayed, t.c.warning), (count.quiet, t.c.pressed)]
@@ -105,7 +105,7 @@ priv fn draw_connections(w: grayscale.World, t: grayscale.Theme, width: f32, mut
         for peer in w.devices() {
             if left == 0 || !peer.online || !(peer.route is .Derp(_)) { continue }
             left -= 1
-            t.row(mut v, peer.id, 48.0, false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
+            t.strip(mut v, peer.id, 48.0, false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
                 t.icon(mut v, "icon", .Relay, 20.0, t.c.warning)
                 v.col("words", ui.Box { w: .Fill }) { mut v =>
                     t.line(mut v, "name", peer.name, .Label, .Text)
@@ -127,7 +127,7 @@ priv fn draw_count(label: str, count: u64, ink: ui.Color, t: grayscale.Theme, mu
 }
 
 priv fn draw_health(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.group(mut v, "health", "Health", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "health", "Health", { _v => () }) { mut v =>
         for warning in w.warnings { draw_warning(warning, t, mut v) }
         if !w.warnings.is_empty() { return }
         for i in 0..w.known.health.len() { v.col_ix(i, ui.Box {}) { mut v => draw_finding(Finding { level: .Slow, title: w.known.health[i].clone(), words: "" }, t, mut v) } }
@@ -145,7 +145,7 @@ priv fn draw_warning(warning: tailscale.Warning, t: grayscale.Theme, mut v: ui.V
 }
 
 priv fn draw_lock(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.group(mut v, "lock", "Tailnet lock", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "lock", "Tailnet lock", { _v => () }) { mut v =>
         match s.lock {
             .Unread => v.col("reading", ui.Box { pad: ui.Insets.all(12.0) }) { mut v => t.skeleton(mut v, "one", 160.0, 12.0) }
             .Failed(why) => draw_finding(Finding { level: .Plain, title: "Couldn’t read the tailnet lock", words: why.clone() }, t, mut v)

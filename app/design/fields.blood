@@ -23,7 +23,7 @@ pub fn Theme.field_ink<Msg>(t: Theme, mut v: ui.View<Msg>, empty: bool) -> ui.St
 }
 
 @inline
-pub fn Theme.field<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, move enter: Msg, send: |move str| -> Msg) {
+pub fn Theme.field<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, move enter: Msg, send: |move str| -> Msg) {
     let wrong = !f.problem.is_empty()
     v.col(key, ui.Box { gap: 8.0 }) { mut v =>
         t.line(mut v, "name", f.name, .Label, .Text)
@@ -40,7 +40,7 @@ pub fn Theme.field<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, move 
 }
 
 @inline
-pub fn Theme.finder<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, box: SearchBox, move clear: Msg, move enter: Msg, send: |move str| -> Msg) {
+pub fn Theme.finder<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, box: SearchBox, move clear: Msg, move enter: Msg, send: |move str| -> Msg) {
     let id = v.scope_id().child(key).child("field")
     let frame = t.field_frame(mut v, id, false, ui.Insets { left: 10.0, right: 2.0 })
     let input = t.field_ink(mut v, box.value.is_empty())
@@ -82,5 +82,16 @@ priv fn shortened<Msg>(mut v: ui.View<Msg>, name: str, font: ui.Font, width: f32
 }
 
 pub fn Theme.right_cell<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32) {
-    v.text_box(key, words, .Fixed(width), .Fixed(Type.Caption.line()), v.style(ui.Style { text_align: .Some(.Right), ..t.type_style(.Caption, .Muted) }))
+    v.text_box(key, words, .Fixed(width), .Fixed(Type.Fact.line()), v.style(ui.Style { text_align: .Some(.Right), ..t.type_style(.Fact, .Secondary) }))
+}
+
+@inline
+pub fn Theme.find<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, move clear: Msg, move enter: Msg, send: |move str| -> Msg) {
+    let input = v.style(ui.Style { font: Type.Small.font(), ..v.lookup_style(t.field_ink(mut v, value.is_empty())) })
+    v.row(key, ui.Box { h: .Fixed(32.0), gap: 10.0, align: .Center }) { mut v =>
+        t.icon(mut v, "icon", .Search, 18.0, t.c.muted)
+        v.field("field", label, value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
+        v.on_key(.Enter, ui.Mods {}, move enter)
+        if !value.is_empty() { t.sign(mut v, "clear", .Close, "Clear search", move clear, .Below) }
+    }
 }

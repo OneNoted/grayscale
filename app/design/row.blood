@@ -1,0 +1,104 @@
+namespace grayscale
+
+pub const ROW: f32 = 48.0
+priv const ICON: f32 = 20.0
+priv const GAP: f32 = 14.0
+priv const LEAST: f32 = 150.0
+
+@derive(Copy, Eq)
+pub enum Acts { Never, Pointed, Always }
+
+pub struct Row {
+    pub icon: Option<Icon> = .None
+    pub ink: Ink = .Muted
+    pub name: str
+    pub tint: Ink = .Text
+    pub fact: str = ""
+    pub fact_type: Type = .Fact
+    pub fact_ink: Ink = .Muted
+    pub value: str = ""
+    pub acts: Acts = .Never
+    pub chosen: bool = false
+    pub phase: Phase = .Ready
+    pub progress: Option<Progress> = .None
+    pub still: bool = false
+    pub moves: bool = false
+    pub inset: f32 = 0.0
+    pub width: f32 = 0.0
+}
+
+priv fn Row.lead(r: Row) -> f32 { r.inset + (if r.icon is .Some(_) { ICON + GAP } else { 0.0 }) }
+
+@inline
+pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, move press: Option<Msg>, actions: |mut ui.View<Msg>| -> ()) {
+    let id = v.scope_id().child(key)
+    let side = id.child("main").child("side")
+    let live = !r.still && !(r.phase is .Off)
+    let over = live && (v.hover_within(id) || t.held == side)
+    let lit = v.spring("${key}-lit", if over { 1.0 } else { 0.0 }, POINT)
+    let shown = r.acts is .Always || (over && r.acts is .Pointed)
+    let style = v.style(ui.Style {
+        radius: RADIUS_ROW, corners: .Squircle, focus_for: id
+        bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: if live { .Some(t.c.pressed) } else { .None }
+        animate: r.moves, fade_enter: r.moves, fade_exit: r.moves, snap_children: true
+    })
+    v.stack(key, ui.Box { h: .Fixed(ROW), style }) { mut v =>
+        if live { v.on_click(move press ?? Msg.asking(.Hold(side))) }
+        v.describe((if r.chosen { ui.SELECTED } else { 0 }) | (if r.phase is .Off { ui.DISABLED } else { 0 }), r.spoken())
+        v.row("main", ui.Box { h: .Fill, gap: GAP, align: .Center, pad: ui.Insets { left: EDGE + r.inset } }) { mut v =>
+            if r.icon is .Some(icon) { t.icon(mut v, "icon", icon, ICON, t.ink(if r.chosen { .Accent } else { r.ink })) }
+            t.row_words(mut v, r)
+            v.row("side", ui.Box { w: .Hug, h: .Fill, gap: if shown { 4.0 } else { GAP }, align: .Center, pad: ui.Insets { right: if shown && !r.chosen { EDGE - REACH } else { EDGE } } }) { mut v =>
+                if shown { actions(mut v) } else {
+                    if r.phase is .Busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
+                    if !r.value.is_empty() { t.word(mut v, "value", r.value, .Fact, if r.phase is .Off { .Muted } else { .Secondary }) }
+                }
+                if r.chosen { t.icon(mut v, "check", .Check, ICON, t.c.accent) }
+            }
+        }
+        if r.progress is .Some(progress) { t.thread(mut v, r.lead(), r.width_in(t) - r.lead(), progress) }
+    }
+    if live { holds(mut v, side) }
+}
+
+priv fn Row.width_in(r: Row, t: Theme) -> f32 { if r.width > 0.0 { r.width } else { t.column } }
+
+pub fn Row.spoken(r: Row) -> str {
+    let words = r.name.clone()
+    if !r.fact.is_empty() { words.push(", ${r.fact}") }
+    if !r.value.is_empty() { words.push(", ${r.value}") }
+    words
+}
+
+priv fn Theme.row_words<Msg>(t: Theme, mut v: ui.View<Msg>, r: Row) {
+    let value = if r.value.is_empty() { 0.0 } else { v.measure_text(r.value, Type.Fact.font()) + GAP }
+    let fact = if r.fact.is_empty() { 0.0 } else { std.f32.min(v.measure_text(r.fact, r.fact_type.font()), 120.0) + 10.0 }
+    let room = std.f32.max(r.width_in(t) - r.lead() - std.f32.max(value, if r.acts is .Never { 0.0 } else { LEAST }) - fact, 80.0)
+    let ink: Ink = if r.chosen { .Accent } else if r.phase is .Off { .Secondary } else { r.tint }
+    let name = shortened(mut v, r.name, Type.Name.font(), room)
+    v.row("words", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+        t.word(mut v, "name", name, .Name, ink)
+        if !r.fact.is_empty() {
+            v.col("fact", ui.Box { w: .Fill, pad: ui.Insets { top: 1.0 } }) { mut v => t.line(mut v, "text", r.fact, r.fact_type, r.fact_ink) }
+        }
+    }
+}
+
+priv fn Theme.thread<Msg>(t: Theme, mut v: ui.View<Msg>, lead: f32, width: f32, progress: Progress) {
+    v.col("progress", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: EDGE + lead } }) { mut v =>
+        let track = v.style(ui.Style { bg: .Some(t.c.line), corners: .Capsule, clip_children: true })
+        v.stack("track", ui.Box { w: .Fixed(width), h: .Fixed(2.0), style: track }) { mut v =>
+            match progress {
+                .Part(of) => {
+                    let done = v.spring("part", ui.clamp01(of), ui.motion.GLIDE)
+                    t.bar(mut v, "part", width * done, t.c.accent)
+                }
+                .Unknown => v.canvas("sweep", ui.Size { w: width, h: 2.0 }) { mut c, _time =>
+                    let drift: ui.canvas.Drift = if t.calm { .Breathe { period_ns: 1_600_000_000, low: 0.45 } } else { .Slide { period_ns: 1_600_000_000 } }
+                    c.line(ui.canvas.Pt.new(0.0, 1.0), ui.canvas.Pt.new(width, 1.0), ui.canvas.StrokeStyle { width: 2.0, ink: t.c.accent, s0: 0.0, s1: if t.calm { 1.0 } else { 0.25 }, drift })
+                }
+            }
+        }
+        v.decorative()
+    }
+}

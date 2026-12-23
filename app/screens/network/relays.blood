@@ -6,7 +6,7 @@ priv fn draw_relays(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg
     let .Some(report) = s.report else { return }
     let count = report.latencies.len()
     if count == 0 { return }
-    t.group(mut v, "relays", "Relays by distance", { _v => () }) { mut v =>
+    t.boxed_group(mut v, "relays", "Relays by distance", { _v => () }) { mut v =>
         v.row("about", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 8.0 } }) { mut v =>
             t.prose(mut v, "words", "When two devices can’t connect directly, a relay near you passes their traffic along. A shorter bar is faster.", .Small, .Secondary)
         }
@@ -14,7 +14,7 @@ priv fn draw_relays(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg
         let longest = report.latencies[shown - 1].latency_ms
         for i in 0..shown { draw_relay(report.latencies[i], report.nearest, longest, t, width, mut v) }
         if count > FEW {
-            t.row(mut v, "all", 40.0, false, .ToggleAll) { mut v =>
+            t.strip(mut v, "all", 40.0, false, .ToggleAll) { mut v =>
                 t.line(mut v, "label", if s.all { "Show fewer" } else { "Show all $count relays" }, .Label, .Accent)
             }
         }

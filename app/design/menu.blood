@@ -1,0 +1,96 @@
+namespace grayscale
+
+priv const ITEM: f32 = 36.0
+priv const ROUND: f32 = 6.0
+priv const ITEM_PAD: f32 = 10.0
+
+pub struct Item { pub words: str, pub note: str = "", pub chosen: bool = false, pub ask: Ask }
+
+pub struct Value { pub words: str, pub name: str = "", pub kind: Type = .Fact, pub ink: Ink = .Secondary }
+
+@derive(Copy, Eq)
+pub enum Corner { Left, Right }
+
+pub fn Theme.value<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, value: Value, corner: Corner, width: f32, items: Vec<Item>) {
+    let menu = v.scope_id().child(key)
+    v.stack(key, ui.Box.hug()) { mut v =>
+        t.value_button(mut v, "button", value, menu, items)
+        t.menu_from(mut v, menu, corner, width, value.kind.line() + 12.0, items)
+    }
+}
+
+pub fn Theme.value_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, value: Value, menu: ui.Id, items: Vec<Item>) {
+    let id = v.scope_id().child(key)
+    let open = t.open == menu
+    let over = v.is_hovered(id)
+    let ink = if over || open { t.c.text } else { t.ink(value.ink) }
+    let first = items.find_index({ item => item.chosen }) ?? 0
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(value.kind.line() + 8.0), gap: 3.0, align: .Center, style: v.style(t.bare(id)) }) { mut v =>
+        v.on_click(Msg.asking(if open { .Shut } else { .Unfold { menu, first, back: if over { ui.Id.none() } else { id } } }))
+        v.on_key(.Down, ui.Mods {}, Msg.asking(.Unfold { menu, first, back: id }))
+        v.describe(if open { ui.EXPANDED } else { 0 }, if value.name.is_empty() { value.words.clone() } else { "${value.name}, ${value.words}" })
+        v.text_box("words", value.words, .Hug, .Fixed(value.kind.line()), v.style(ui.Style { font: value.kind.font(), color: .Some(ink) }))
+        t.icon(mut v, "arrow", .ChevronDown, if value.kind is .Title { 18.0 } else { 14.0 }, ink)
+    }
+    takes_ring(mut v)
+}
+
+pub fn menu_item_id(menu: ui.Id, at: u64) -> ui.Id { menu.child("menu").child("hang").child("edge").child("panel").index(at) }
+
+pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, corner: Corner, width: f32, below: f32, items: Vec<Item>) {
+    let open = t.open == menu
+    let grown = v.spring("grown", if open { 1.0 } else { 0.0 }, GROW)
+    if grown < 0.02 { return }
+    let height = ITEM * items.len().to_f32() + ROUND * 2.0
+    let left = corner is .Left
+    if open { backdrop(mut v) }
+    v.col("menu", ui.Box { w: if left { .Fixed(0.0) } else { .Fill }, h: .Fixed(0.0), align: .End, pad: ui.Insets { top: below } }) { mut v =>
+        v.row("hang", ui.Box { w: .Fixed(if left { ROUND + ITEM_PAD - REACH } else { 0.0 }), h: .Fixed(0.0) }) { mut v =>
+            if !left { v.spacer("out", .Fixed(EDGE - REACH), .Fixed(1.0)) }
+            v.col("edge", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0), align: if left { .Start } else { .End } }) { mut v =>
+                let style = v.style(ui.Style { opacity: ui.clamp01(grown * 1.4), clip_children: grown < 0.999, ..t.raised_style() })
+                let shape = ui.Box { w: .Fixed(width), h: .Fixed(ITEM + (height - ITEM) * grown), pad: ui.Insets.all(ROUND), style }
+                v.col("panel", shape) { mut v =>
+                    v.key(.Escape, ui.Mods {}, Msg.asking(.Shut))
+                    for at in 0..items.len() { t.item(mut v, menu, at, items) }
+                }
+            }
+        }
+    }
+}
+
+pub fn Theme.raised_style(t: Theme) -> ui.Style {
+    ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(t.c.raised), radius: RADIUS_FLOAT, corners: .Squircle
+        border_w: if t.scheme is .Light { 1.0 } else { 0.0 }, border: .Some(t.c.line)
+        shadow_blur: 28.0, shadow_dy: 14.0, shadow_alpha: if t.scheme is .Dark { 0.5 } else { 0.16 }
+    }
+}
+
+priv fn backdrop<Msg: Asks>(mut v: ui.View<Msg>) {
+    let clear = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.clear()) })
+    v.col("behind", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0), align: .Center, justify: .Center }) { mut v =>
+        v.rect("backdrop", ui.Box { w: .Fixed(8000.0), h: .Fixed(8000.0), style: clear })
+        v.on_click(Msg.asking(.Shut))
+        v.decorative()
+    }
+}
+
+priv fn Theme.item<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, at: u64, items: Vec<Item>) {
+    let item = items[at]
+    let count = items.len()
+    let over = ui.Color.mix_srgb(t.c.raised, t.c.text, 0.07)
+    let style = v.style(ui.Style {
+        radius: 9.0, corners: .Squircle, pad: ui.Insets.xy(ITEM_PAD, 0.0)
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(over), pressed_bg: .Some(over)
+    })
+    v.row_ix(at, ui.Box { h: .Fixed(ITEM), gap: 10.0, align: .Center, style }) { mut v =>
+        v.on_click(Msg.asking(.Choose(Box.new(item.ask.clone()))))
+        v.on_key(.Down, ui.Mods {}, Msg.asking(.Focus(menu_item_id(menu, (at + 1) % count))))
+        v.on_key(.Up, ui.Mods {}, Msg.asking(.Focus(menu_item_id(menu, (at + count - 1) % count))))
+        v.describe(ui.SELECTABLE | (if item.chosen { ui.SELECTED } else { 0 }), item.words)
+        t.line(mut v, "words", item.words, .Label, if item.chosen { .Accent } else { .Text })
+        if !item.note.is_empty() { t.word(mut v, "note", item.note, .Fact, .Muted) }
+        if item.chosen { t.icon(mut v, "check", .Check, 16.0, t.c.accent) }
+    }
+}

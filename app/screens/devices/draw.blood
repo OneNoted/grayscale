@@ -81,7 +81,7 @@ priv fn draw_rows(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
                 let peer = devices[s.rows[row]]
                 let chosen = s.chosen is .Some(id) && id == peer.id
                 v.col_at("device", row, ui.Box { h: .Fixed(ROW), pad: ui.Insets.xy(w.page_pad() - 12.0, 2.0) }) { mut v =>
-                    t.row(mut v, "row", ROW - 4.0, chosen, .Choose(peer.id.clone())) { mut v => draw_device(peer, w, t, width, mut v) }
+                    t.strip(mut v, "row", ROW - 4.0, chosen, .Choose(peer.id.clone())) { mut v => draw_device(peer, w, t, width, mut v) }
                 }
             }
         }
