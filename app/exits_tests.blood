@@ -405,3 +405,11 @@ test "a city can be used while its country is still opening" {
     told(mut s, .Exits(.Press(move city)))
     assert !asked(s).is_empty()
 }
+
+test "Ctrl F searches the exit nodes while they are on screen" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Exits)))
+    told(mut s, .Ask(.FindDevice))
+    assert s.screen is .Exits
+    assert s.exits.searching
+}

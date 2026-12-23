@@ -12,7 +12,7 @@ hertz=${HERTZ:-60}
 command -v sway >/dev/null || { echo "measure: needs sway, which gives the app an invisible screen" >&2; exit 1; }
 
 weigh() {
-  local screen=${1%% *} play=${1#"${1%% *}"} port=$((20000 + RANDOM % 20000)) room compositor pretend window display= arguments
+  local screen=${1%% *} play=${1#"${1%% *}"} port=$((20000 + RANDOM % 20000)) room compositor pretend window display="" arguments
   arguments=(--screen "$screen" --play "$play")
   room=$(mktemp -d)
   chmod 700 "$room"

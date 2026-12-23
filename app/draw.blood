@@ -16,7 +16,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         draw_overlay(s, t, mut v)
-        if s.toast is .Some(toast) { draw_toast(toast, t, mut v) }
+        if s.toast is .Some(toast) { draw_toast(toast, s.world, t, mut v) }
     }
 }
 
@@ -101,28 +101,47 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv const KEYS: [(str, str); 10] = [
-    ("Search or run a command", "Ctrl K"), ("Find a device", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …"), ("Fold or open the sidebar", "Ctrl B")
-    ("Next or previous device", "Down or Up"), ("Close what’s open", "Esc"), ("Move between controls", "Tab"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Q")
+priv const ANYWHERE: [(str, str); 8] = [
+    ("Search or run a command", "Ctrl K"), ("Find a device, place or file", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
+    ("Fold or open the sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Q")
 ]
 
+priv const LISTS: [(str, str); 4] = [("Move through it", "Arrows"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Show hidden files to send", "Ctrl H")]
+
+priv const PICTURES: [(str, str); 2] = [("Next or previous", "Right or Left"), ("Zoom in or out", "+ or -")]
+
 priv fn draw_shortcuts(s: State, t: Theme, mut v: ui.View<Msg>) {
-    t.dialog(mut v, "shortcuts", 440.0, .None, .Ask(.Dismiss)) { mut v =>
-        v.col("inner", ui.Box { gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
+    let wide = std.f32.min(680.0, s.world.window.w - 48.0)
+    t.dialog(mut v, "shortcuts", wide, .None, .Ask(.Dismiss)) { mut v =>
+        v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 20.0, bottom: 24.0 } }) { mut v =>
             draw_heading("Keyboard shortcuts", t, mut v)
-            for i in 0..KEYS.len() {
-                v.row_ix(i, ui.Box { h: .Fixed(32.0), align: .Center }) { mut v =>
-                    t.line(mut v, "what", KEYS[i].0, .Small, .Secondary)
-                    t.word(mut v, "key", KEYS[i].1, .Small, .Text)
+            v.row("columns", ui.Box { gap: 48.0 }) { mut v =>
+                v.col("left", ui.Box { w: .Fill }) { mut v => draw_keys("Anywhere", ANYWHERE, t, mut v) }
+                v.col("right", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+                    draw_keys("In a list or a folder", LISTS, t, mut v)
+                    draw_keys("In a picture", PICTURES, t, mut v)
                 }
             }
         }
     }
 }
 
-priv fn draw_toast(toast: Toast, t: Theme, mut v: ui.View<Msg>) {
+priv fn draw_keys(title: str, keys: [(str, str)], t: Theme, mut v: ui.View<Msg>) {
+    v.col(title, ui.Box {}) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v => t.word(mut v, "words", title, .Part, .Muted) }
+        for i in 0..keys.len() {
+            v.row_ix(i, ui.Box { h: .Fixed(32.0), align: .Center }) { mut v =>
+                t.line(mut v, "what", keys[i].0, .Small, .Secondary)
+                t.word(mut v, "key", keys[i].1, .Small, .Text)
+            }
+        }
+    }
+}
+
+priv fn draw_toast(toast: Toast, w: World, t: Theme, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { blocks_input: false, fade_enter: true, fade_exit: true, enter_dy: 12.0, transition: .Curve(ENTER), pad: ui.Insets { left: 16.0, right: 10.0, top: 8.0, bottom: 8.0 }, ..t.raised_style() })
-    v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets.all(24.0) }) { mut v =>
+    let beside = v.spring("toast-beside", w.window.w - w.page_width(), ui.motion.SETTLE)
+    v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: beside + 24.0, right: 24.0, bottom: 24.0 } }) { mut v =>
         v.row_ix(toast.id, ui.Box { w: .Hug, max_w: 560.0, min_h: 46.0, gap: 10.0, align: .Center, style }) { mut v =>
             t.icon(mut v, "icon", if toast.ink is .Danger { .Failed } else if toast.ink is .Accent { .Info } else { .Check }, 20.0, t.ink(toast.ink))
             v.text_box("words", toast.words, .Hug, .Hug, v.style(t.type_style(.Small, .Text)))

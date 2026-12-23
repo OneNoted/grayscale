@@ -381,7 +381,9 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         }
         .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
-        .FindDevice => if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) } else { s.grant(.Devices(.Seek), mut cmds) }
+        .FindDevice => if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) }
+            else if s.screen is .Exits && !s.world.journey().has_page() { cmds.send(.Exits(.Seek)) }
+            else { s.grant(.Devices(.Seek), mut cmds) }
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
             focus_when_shown(palette.field(), mut cmds)
@@ -423,7 +425,10 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Refresh(job) => { s.world.disregard(job); s.issue(move job) }
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
-        .Folders(msg) => s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
+        .Folders(msg) => {
+            if msg is .Show(_) && !(s.screen is .Files) { s.visit(.Files, mut cmds) }
+            s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
+        }
         .Later { ms, ask: next } => cmds.after(std.time.millis(ms), .Ask(next.get()))
         .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
         .Network(msg) => s.grant_all(network.update(mut s.network, move msg), mut cmds)

@@ -34,7 +34,7 @@ test "the palette wraps around with the arrow keys" {
     let s = searched("")
     told(mut s, .Palette(.Step(-1)))
     let .Palette(state) = s.overlay else { assert false; return }
-    assert state.at == state.hits.len() - 1
+    assert state.roll.at == state.hits.len() - 1
 }
 
 test "the palette offers to connect when Tailscale is off" {
@@ -43,4 +43,29 @@ test "the palette offers to connect when Tailscale is off" {
     told(mut s, .Ask(.OpenPalette))
     assert titles(s).contains("Connect")
     assert !titles(s).contains("Disconnect")
+}
+
+test "the wheel moves the palette’s list and leaves the choice where it was" {
+    let s = searched("")
+    told(mut s, .Palette(.Scroll(120.0)))
+    let .Palette(state) = s.overlay else { assert false; return }
+    assert state.roll.at == 0
+    told(mut s, .Palette(.PickCurrent))
+    assert s.screen is .Overview
+}
+
+test "a press picks the line that was drawn, whatever was typed since" {
+    let s = searched("")
+    let .Palette(state) = s.overlay else { assert false; return }
+    let drawn = state.hits[1]
+    told(mut s, .Palette(.Search("jonas")))
+    told(mut s, .Palette(.Pick(drawn)))
+    assert s.screen is .Devices
+    assert s.devices.chosen is .None
+}
+
+test "the palette opens the folders other devices share" {
+    let s = searched("shared folders")
+    told(mut s, .Palette(.PickCurrent))
+    assert s.screen is .Files && s.folders.open
 }

@@ -2,6 +2,7 @@ namespace grayscale.palette
 
 pub const LIMIT: u64 = 50
 pub const SHOWN: u64 = 7
+priv const HIT: f32 = 44.0
 
 pub struct Entry {
     pub icon: grayscale.Icon
@@ -15,13 +16,14 @@ pub struct State {
     pub query: str = ""
     pub entries: Vec<Entry> = []
     pub hits: Vec<u64> = []
-    pub at: u64 = 0
+    pub roll: grayscale.Roll = grayscale.Roll.of(HIT)
 }
 
 pub enum Msg {
     Search { query: str }
     Step { by: i64 }
-    Pick { hit: u64 }
+    Scroll { dy: f32 }
+    Pick { entry: u64 }
     PickCurrent
 }
 
@@ -33,39 +35,39 @@ pub fn State.open(w: grayscale.World, choice: grayscale.Choice) -> State {
 
 pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
     match move msg {
-        .Search(query) => { s.query = move query; s.at = 0; s.rank() }
+        .Search(query) => { s.query = move query; s.rank() }
         .Step(by) => if !s.hits.is_empty() {
             let count = s.hits.len().to_i64()
-            s.at = ((s.at.to_i64() + by + count) % count).to_u64()
+            s.roll.to(((s.roll.at.to_i64() + by + count) % count).to_u64())
         }
-        .Pick(hit) => { s.at = hit; return s.current() }
+        .Scroll(dy) => s.roll.scroll(dy)
+        .Pick(entry) => return .Some(s.entries[entry].ask.clone())
         .PickCurrent => return s.current()
     }
     .None
 }
 
 pub fn State.current(s: State) -> Option<grayscale.Ask> {
-    if s.at >= s.hits.len() { return .None }
-    .Some(s.entries[s.hits[s.at]].ask.clone())
+    if s.roll.at >= s.hits.len() { return .None }
+    .Some(s.entries[s.hits[s.roll.at]].ask.clone())
 }
 
-pub fn State.first(s: State) -> u64 { if s.at < SHOWN { 0 } else { s.at + 1 - SHOWN } }
+priv fn State.height(s: State) -> f32 { HIT * std.num.min(s.hits.len(), SHOWN).to_f32() }
 
 priv fn State.rank(mut s: State) {
-    if s.query.trim().is_empty() {
-        s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)]
-        return
+    if s.query.trim().is_empty() { s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)] } else {
+        let lines = ["${entry.title} ${entry.hint} ${entry.also}" for entry in s.entries]
+        let matcher = fuzzy.Matcher.new(.Insensitive)
+        s.hits = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
     }
-    let lines = ["${entry.title} ${entry.hint} ${entry.also}" for entry in s.entries]
-    let matcher = fuzzy.Matcher.new(.Insensitive)
-    s.hits = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
+    s.roll.fit(s.hits.len(), s.height())
+    s.roll.to(0)
 }
 
 priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     let out: Vec<Entry> = []
-    for screen in grayscale.screens() {
-        out.push(Entry { icon: screen.icon(), title: screen.title(), hint: "Go to screen", ask: .Go(screen) })
-    }
+    let screens = grayscale.screens()
+    for i in 0..screens.len() { out.push(Entry { icon: screens[i].icon(), title: screens[i].title(), hint: "Ctrl ${i + 1}", also: "go to screen", ask: .Go(screens[i]) }) }
     if w.can_turn() {
         let on = w.is_on()
         out.push(Entry { icon: .Power, title: if on { "Disconnect" } else { "Connect" }, hint: "Tailscale", ask: .Connect(!on) })
@@ -83,6 +85,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     if w.journey() is .Connected {
         out.push(Entry { icon: .Send, title: "Send files", hint: "Files", ask: .Files(.Send(.None)) })
+        out.push(Entry { icon: .Files, title: "Look in shared folders", hint: "Files", also: "browse open taildrive pictures", ask: .Folders(.Show(true)) })
         out.push(Entry { icon: .Serve, title: "Share an app, a folder or a note", hint: "Services", ask: .Serve(.Add) })
         out.push(Entry { icon: .Network, title: "Check the network", hint: "Network", ask: .Network(.Check) })
     }
@@ -110,28 +113,31 @@ pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
     let width = std.f32.min(560.0, w.window.w - 48.0)
     let top = std.f32.max(24.0, (w.window.h - 400.0) * 0.3)
+    let height = v.spring("palette-height", if s.hits.is_empty() { HIT * 2.0 } else { s.height() }, ui.motion.SWIFT)
     t.dialog(mut v, "palette", width, .Some(top), .Ask(.Dismiss)) { mut v =>
         v.key(.Down, ui.Mods {}, .Palette(.Step(1)))
         v.key(.Up, ui.Mods {}, .Palette(.Step(-1)))
         v.key(.Enter, ui.Mods {}, .Palette(.PickCurrent))
-        v.col("top", ui.Box { pad: ui.Insets { left: 19.0, right: 14.0, top: 14.0, bottom: 10.0 } }) { mut v =>
-            t.find(mut v, "search", "Find a device, a screen or an action", s.query, .Palette(.Search("")), .Palette(.PickCurrent)) { move query => .Palette(.Search(move query)) }
+        v.col("top", ui.Box { pad: ui.Insets { left: 22.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v =>
+            v.row("search", ui.Box { h: .Fixed(40.0), gap: 14.0, align: .Center }) { mut v =>
+                t.icon(mut v, "icon", .Search, 20.0, t.c.muted)
+                v.field("field", "Find a device, a screen or an action", s.query, ui.FieldSpec { h: .Fixed(28.0), style: t.field_ink(mut v, s.query.is_empty()) }) { move query => .Palette(.Search(move query)) }
+                v.on_key(.Enter, ui.Mods {}, .Palette(.PickCurrent))
+                if !s.query.is_empty() { t.sign(mut v, "clear", .Close, "Clear search", .Palette(.Search("")), .Below) }
+            }
         }
-        v.col("hits", ui.Box { h: .Fixed(HIT * SHOWN.to_f32() + 8.0), pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
-            if s.hits.is_empty() { t.blank(mut v, "none", "Nothing matches “${s.query}”", "") { _v => () } }
-            let first = s.first()
-            for hit in first..std.num.min(first + SHOWN, s.hits.len()) { draw_hit(s, hit, t, mut v) }
+        v.col("hits", ui.Box { h: .Fixed(height + 8.0), pad: ui.Insets { left: 8.0, right: 4.0, bottom: 8.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if s.hits.is_empty() { v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => t.word(mut v, "words", "Nothing matches “${s.query}”", .Small, .Muted) } }
+            else { t.roll(mut v, "list", s.roll, s.height(), { dy => .Palette(.Scroll(dy)) }) { mut v, hit => draw_hit(s, hit, t, mut v) } }
         }
     }
 }
 
-priv const HIT: f32 = 42.0
-
 priv fn draw_hit(s: State, hit: u64, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
     let entry = s.entries[s.hits[hit]]
-    let here = hit == s.at
-    v.row("hit-${hit}", ui.Box { h: .Fixed(HIT), gap: 14.0, align: .Center, style: v.style(t.picked(here)) }) { mut v =>
-        v.on_click(.Palette(.Pick(hit)))
+    let here = hit == s.roll.at
+    v.row("hit", ui.Box { h: .Fixed(HIT - 2.0), gap: 14.0, align: .Center, style: v.style(t.picked(here)) }) { mut v =>
+        v.on_click(.Palette(.Pick(s.hits[hit])))
         v.describe(ui.SELECTABLE | (if here { ui.SELECTED } else { 0 }), "${entry.title}, ${entry.hint}")
         t.icon(mut v, "icon", entry.icon, 20.0, if here { t.c.text } else { t.c.muted })
         t.line(mut v, "title", entry.title, .Label, .Text)
