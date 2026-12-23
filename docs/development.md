@@ -1,6 +1,6 @@
 # Development
 
-You need [mise](https://mise.jdx.dev), [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and D-Bus. Run `mise run setup` once. It fetches the two dependencies below and takes a few seconds.
+You need [mise](https://mise.jdx.dev), [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and D-Bus. Run `mise run setup` once. It fetches the dependencies below and takes a few seconds.
 
 On Ubuntu 24.04, `sudo .github/dependencies.sh` installs the system packages, `.github/blood.sh` installs Blood, and `export BLOOD_CC=clang-19` points Blood at the right compiler. CI uses the same two scripts.
 
@@ -34,14 +34,19 @@ Unset `DISPLAY` too. NVIDIA's Vulkan driver opens an X connection when it loads,
 
 - `tailscale` speaks the LocalAPI over the daemon's Unix socket. Every call goes through the `tailscale.Daemon` service, so a test can answer in its place.
 - `exposure` finds what this computer shares: open ports and running tunnels from `/proc`, joined with what Tailscale serves. It knows nothing about Tailscale except what is passed in, and `Report.unseen` lists what it can’t know.
+- `preview` turns the bytes of a picture into pixels at the size it is shown. It has no needs, so it can’t read a file or the network, and it refuses a picture before it asks for memory when its header promises too much.
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
 - `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. The ones in `app/native` need real sockets and the real text engine, so `test:window` runs them natively.
 
-The interface never waits for the daemon. One worker runs the jobs that change the connection, in order. Three assistants run everything else, such as reading a folder, opening a page, measuring a delay or checking the network, so the switch never waits for them. Three carriers move files, and each transfer has its own stop flag. Each worker posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
+The interface never waits for the daemon. One worker runs the jobs that change the connection, in order. Three assistants run everything else, such as reading a folder, opening a page, measuring a delay or checking the network, so the switch never waits for them. Three carriers move files, and each transfer has its own stop flag. Three peekers list folders on other devices and fetch and decode what is looked at. Each worker posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
 
 Every job leaves with a `Ticket`, and `World.running` holds the tickets that still count. An answer without one is dropped. `State.forget` throws away everything that belongs to an account, tickets included, when `Who` says another account took its place. A worker also checks the account right before it changes anything. News and answers carry the time they were asked for, so news from before a change can’t undo it on screen.
 
 Closing gives the workers a quarter of a second to finish, then stops their calls. A program started for the person, such as a browser, goes through `set_going`. It runs in its own session and is never killed. “Open a terminal” goes the same way: `xdg-terminal-exec` first, then `$TERMINAL`, with every argument passed as it is and no shell in between.
+
+Folders and previews work with bytes from other computers. A `Glance` is one errand for a peeker, such as a listing, a tile or the text of a file, and its `Sight` is the answer. `State.plan` starts errands only for tiles on screen and calls the others off. A tile first shows the small picture inside a JPEG and is sharpened later. `Album` holds at most `BUDGET` bytes of tiles, and `State.freed` lists the images the window gives back to the graphics card. Leaving Files frees all of them, and nothing is written to disk. Looking at a received file only reads it: saving and deleting are other requests. A waiting file has no account in its address, so a peeker checks the account before and after it reads one.
+
+Only `main` can put a picture on the graphics card, so `peeks.blood` does that between two frames. `main` also asks the C library to give freed memory back sooner. Without that, every peeker keeps the room its largest picture needed.
 
 `Survey` is the job behind the findings on Overview. It reads the tailnet, what is served and `/proc` in one go, once a minute, when the tailnet changes and at every piece of news while Exposure is open. It also fills Exposure. It must stay in `Job.is_quiet`, because a job that isn’t quiet asks for news and news starts a survey. A change that could affect the answer, such as making something private, forgets a survey that is still on its way and starts a new one. What someone calls fine is kept for each account in `attention.json`. It is forgotten once it has been gone for a week, so the same thing is mentioned again if it comes back later.
 
@@ -49,7 +54,7 @@ Notifications follow the same rules. `look_around` finds what Overview shows, an
 
 The traffic graph slides in Blood’s paint phase, so `draw` runs once for each sample and never for a frame. It is cut into blocks of samples. A new sample moves every block one step to the left and `Style.animate` carries them there. An empty block always waits beyond the right edge, because a block that has just appeared has nowhere to slide from. The slide stops after `SLIDE_MS`, when it is less than a tenth of a pixel from its place.
 
-The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
+The app declares two C symbols of its own. `blood_ui_post_event` is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way. `mallopt` sets when freed memory goes back to the system.
 
 “Keep running when the window is closed” ends the UI runner completely, which gives back everything on the graphics card, and `keep_watch` in `app/unseen.blood` takes over. It waits on the same mailbox, calls the same `update` and keeps the timers itself. Focus and animations have no meaning there and are dropped. `State.unseen` slows the news to every half minute, or every ten seconds while `Bell` waits to believe a change, and the survey to every two minutes, and `State.shows` is false for every screen. The window opens again with the same `State`.
 
@@ -57,7 +62,7 @@ Only one Grayscale runs for each daemon socket. The first one holds a lock in `$
 
 ## The pretend daemon
 
-Build it once with `blood build --dev faked.main -o dist/faked`, then start it with a scene:
+Build it once with `mise run faked`, then start it with a scene. The build is optimised because it draws pictures while it answers.
 
 ```sh
 dist/faked --socket /tmp/grayscale.sock --scene home
@@ -66,7 +71,7 @@ curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/
 
 The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped`, `unhealthy`, `guest` for someone who isn’t the operator, `stalled` for a daemon that never answers, `old` for one that can’t choose an exit node by itself, and `mullvad` for a tailnet with about 500 VPN servers. `POST pretend/operator` and `POST pretend/stall` change that while it runs, and `POST pretend/sleep?name=se-got` takes every device whose name starts that way offline. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `eventful` is `home` with a public page, a key that expires in five days, an urgent update and a device that joins six ticks after something first watches the bus. `POST pretend/join`, `pretend/urgent`, `pretend/key?days=N` and `pretend/doze?device=NAME` cause the same things one at a time. In `home`, the first account may share folders and the second may not.
 
-`--folders PORT` also answers for the folders on other devices, on that loopback port. `dist/faked proc FOLDER` writes a pretend `/proc` for `exposure.scan`.
+`--folders PORT` also answers for the folders on other devices, on that loopback port. Give the app the same place with `--folders 127.0.0.1:PORT`. Without it, an app with a pretend socket has no folders to open. Every picture in them is drawn by `scenery.blood`. `archive` has 240 pictures to scroll through, and `photos/Odd ones` has one on its side, a slow one, one of 31 MB, one that is cut short, one that promises impossible dimensions and files that aren’t what their names say. `dist/faked proc FOLDER` writes a pretend `/proc` for `exposure.scan`.
 
 `dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command. `--proc FOLDER` makes the app look for open ports and tunnels in a pretend `/proc`. Give it for every picture, or the picture shows what is open on your computer. A `State` made in a test has no `/proc` at all.
 
@@ -78,7 +83,7 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 `World.devices()` holds a person's own devices and `World.servers()` holds Mullvad's servers. `tailscale.decode_status` splits them once, so no list of devices has to leave the servers out. A `Way` is how someone chooses to reach the internet: straight, automatic, a device, a country or a city. `World.choice_for` turns it into the best server at that moment, and `World.picked()` includes a choice that is still on its way. Mullvad's servers only speak WireGuard, so Tailscale can't ping them and Grayscale shows no delay for them.
 
-`--screen` also opens what a screen can show, such as `files/pebble`, `files/send`, `files/folder`, `services/add` or `devices/attic-nas`.
+`--screen` also opens what a screen can show, such as `files/pebble`, `files/send`, `files/folder`, `files/folders`, `services/add` or `devices/attic-nas`.
 
 [Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `setting.blood` for a switch, a choice or a value typed in place, `fold.blood` for what unfolds under a row, `tile.blood`, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu.
 
@@ -94,7 +99,7 @@ The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, 
 
 ## Pinned dependencies
 
-Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `toml`, `xml` and `fuzzy` packages come the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. Neither is committed.
+Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `fuzzy`, `image`, `syntax`, `toml` and `xml` packages come the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. Neither is committed.
 
 Blood draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native) on Linux. The usual build brings along OpenGL, two more shader languages and a 200 MB reservation of graphics memory ([anomalyco/blood#812](https://github.com/anomalyco/blood/issues/812)), so `graphics/build.sh` builds it with only Vulkan and one patched line. The Graphics library workflow runs that script and publishes the result as a release of its own. `scripts/setup.sh` downloads it and checks its SHA-256 digest, and it becomes part of the program. To move to a new version, change the tag and commit in `graphics/build.sh`, run the workflow with a new release name, then change the name and digests in `scripts/setup.sh`.
 
@@ -102,7 +107,7 @@ Blood draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native) on Linu
 
 Motion runs at the full rate of the display, and nothing is drawn when nothing moves. `State.pace` decides how often the app asks Tailscale for news: every two seconds while something live is on screen, every ten otherwise. Tailscale pushes most changes by itself.
 
-`mise run measure` opens the app on an invisible screen and prints its CPU and memory use. It needs `sway`. `./scripts/measure.sh closed hidden` measures Grayscale after its window has closed and after a start without one, and more than 0.1 % of a core there is a problem. `HERTZ=240` tries a fast display, and `SECONDS_TO_SETTLE=20` waits until the pretend tailnet has played its opening. An Overview that uses more than 1 % of a core at 60 Hz has a problem.
+`mise run measure` opens the app on an invisible screen and prints its CPU and memory use. It needs `sway`. `./scripts/measure.sh closed hidden` measures Grayscale after its window has closed and after a start without one, and more than 0.1 % of a core there is a problem. A screen can be followed by steps to play first, such as `scripts/measure.sh "files/folders wait:800 press:420,174 wait:2000"`, and the measuring starts after `SECONDS_TO_SETTLE`. `HERTZ=240` tries a fast display, and `SECONDS_TO_SETTLE=20` waits until the pretend tailnet has played its opening. An Overview that uses more than 1 % of a core at 60 Hz has a problem.
 
 ## Releases
 

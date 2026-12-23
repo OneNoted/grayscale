@@ -12,7 +12,8 @@ hertz=${HERTZ:-60}
 command -v sway >/dev/null || { echo "measure: needs sway, which gives the app an invisible screen" >&2; exit 1; }
 
 weigh() {
-  local screen=$1 room compositor pretend window display= arguments=(--screen "$1")
+  local screen=${1%% *} play=${1#"${1%% *}"} port=$((20000 + RANDOM % 20000)) room compositor pretend window display= arguments
+  arguments=(--screen "$screen" --play "$play")
   room=$(mktemp -d)
   chmod 700 "$room"
   mkdir -p "$room/home/.config/grayscale"
@@ -31,14 +32,14 @@ weigh() {
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway --unsupported-gpu -c "$room/sway.conf" > "$room/sway.log" 2>&1 &
   compositor=$!
   "$faked" proc "$room/proc"
-  "$faked" --socket "$room/pretend.sock" > "$room/faked.log" 2>&1 &
+  "$faked" --socket "$room/pretend.sock" --folders "$port" > "$room/faked.log" 2>&1 &
   pretend=$!
   for _ in $(seq 50); do
     display=$(find "$room" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f')
     if [ -n "$display" ] && [ -S "$room/pretend.sock" ]; then break; fi
     sleep 0.1
   done
-  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" "${arguments[@]}" > "$room/app.log" 2>&1 &
+  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" "${arguments[@]}" > "$room/app.log" 2>&1 &
   window=$!
   sleep "$settle"
   if [ "$screen" = closed ]; then
@@ -53,7 +54,7 @@ weigh() {
     {
       join "$room/before" "$room/after" | awk -v s="$seconds" '{ cpu += $4 - $2; wakes += $5 - $3 } END { print cpu / s / 10000000, wakes / s }'
       awk '/^Pss:/ { p = $2 } /^Rss:/ { r = $2 } /^Anonymous:/ { a = $2 } END { print p / 1024, a / 1024, r / 1024 }' "/proc/$window/smaps_rollup"
-    } | paste -sd' ' | awk -v screen="$screen" '{ printf "%-12s %5.2f %% of one core, %3.0f wakeups a second, %3.0f MB of memory (%.0f MB its own, %.0f MB with shared libraries)\n", screen, $1, $2, $3, $4, $5 }'
+    } | paste -sd' ' | awk -v screen="$screen${play:+ after $(wc -w <<< "$play") steps}" '{ printf "%-29s %5.2f %% of one core, %3.0f wakeups a second, %3.0f MB of memory (%.0f MB its own, %.0f MB with shared libraries)\n", screen, $1, $2, $3, $4, $5 }'
     kill "$window"
   else
     echo "$screen: the app did not start" >&2
