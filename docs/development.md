@@ -10,6 +10,8 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, 
 | `mise run build` | Build the optimised `dist/grayscale` in about thirty |
 | `dist/grayscale-dev --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
 
+Name test files when you run `blood test` by hand, such as `blood test tailscale/*_tests.blood`. A folder target gives the same result but rescans the whole workspace, which takes about 22 seconds after an edit instead of 2.
+
 ## Packages
 
 - `tailscale` speaks the LocalAPI over the daemon's Unix socket. Every call goes through the `tailscale.Daemon` service, so a test can answer in its place.

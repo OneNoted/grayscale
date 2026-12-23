@@ -15,7 +15,7 @@ run = "blood test app/*_tests.blood --engine vm"
 [tasks."test:client"]
 description = "Test the Tailscale client against the pretend daemon"
 depends = ["setup"]
-run = "blood test tailscale/ faked/"
+run = "blood test $(ls tailscale/*_tests.blood faked/*_tests.blood 2>/dev/null)"
 
 [tasks.test]
 description = "Run every test"
