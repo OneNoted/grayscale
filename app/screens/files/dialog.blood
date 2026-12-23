@@ -70,9 +70,9 @@ priv fn draw_files_step(sending: Sending, s: State, w: grayscale.World, t: grays
 
 priv fn device_menu(to: str, s: State, w: grayscale.World) -> Vec<grayscale.Item> {
     let items: Vec<grayscale.Item> = []
-    for id in s.ranked(w) {
-        let .Some(peer) = w.device(id) else { continue }
-        if items.len() < BRIEF { items.push(grayscale.Item { words: peer.name.clone(), chosen: id == to, ask: .Files(.Choose(id.clone())) }) }
+    for id in s.receivers {
+        if items.len() == BRIEF { break }
+        if w.device(id) is .Some(peer) { items.push(grayscale.Item { words: peer.name.clone(), chosen: id == to, ask: .Files(.Choose(id.clone())) }) }
     }
     items.push(grayscale.Item { words: "Other devices…", ask: .Files(.Another) })
     move items

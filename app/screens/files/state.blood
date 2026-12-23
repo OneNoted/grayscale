@@ -34,6 +34,7 @@ pub struct State {
     pub arriving: Vec<tailscale.Incoming> = []
     pub transfers: Vec<Transfer> = []
     pub sent: Vec<Sent> = []
+    pub receivers: Vec<str> = []
     groups: u64 = 0
     pub leaf: u64 = 0
     pub all_sent: bool = false

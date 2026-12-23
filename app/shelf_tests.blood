@@ -215,3 +215,17 @@ test "a received name can't turn its letters around or break its line, and every
         assert toast.offer is .Some(offer) && offer.ask == .Files(.Save(name.clone()))
     }
 }
+
+test "the order of who to send to follows every change, without being worked out for each frame" {
+    let s = sharing()
+    assert s.files.receivers == ["n7", "n6"]
+    told(mut s, .Ask(.Files(.Send(.Some("n6")))))
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("notes.txt", .File, 3)] })
+    press_row(mut s, 0)
+    told(mut s, .Files(.Go))
+    assert s.files.receivers == ["n6", "n7"] && s.files.receivers == s.files.ranked(s.world)
+    let status = same(s).status.clone()
+    for peer in mut status.peers { if peer.id == "n6" { peer.online = false } }
+    synced(mut s, move status)
+    assert s.files.receivers == ["n7"]
+}

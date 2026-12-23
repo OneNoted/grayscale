@@ -190,6 +190,7 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     s.groups += 1
     for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account(), s.groups) }
     s.places.note_receiver(w.account(), device)
+    s.receivers = s.ranked(w)
     let asks: Vec<grayscale.Ask> = [.Run(.Files(.KeepReceivers(write_receivers(s.places.receivers))))]
     if moved { asks.push(.Run(.Files(.Recall(folder)))) }
     asks
@@ -237,6 +238,7 @@ priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {
 }
 
 pub fn State.arrange(mut s: State, w: grayscale.World) {
+    s.receivers = s.ranked(w)
     let _ = s.with_picker { mut picker =>
         picker.arrange(pick_height(w))
         []

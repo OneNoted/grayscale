@@ -5,7 +5,7 @@ pub struct Receiver { pub account: str, pub device: str, pub count: u64 }
 
 priv const KEPT: u64 = 60
 
-priv struct Rank { id: str, count: u64, place: u64, kin: u64 }
+priv struct Rank { id: str, count: u64, place: u64, kin: u64, name: str }
 
 pub fn read_receivers(words: str) -> Vec<Receiver> {
     let list: Vec<Receiver> = []
@@ -31,25 +31,21 @@ fn Places.note_receiver(mut p: Places, account: str, device: str) {
     p.receivers.truncate(KEPT)
 }
 
-priv fn kinship(w: grayscale.World, id: str) -> u64 {
-    let .Some(peer) = w.device(id) else { return 3 }
-    if !peer.tags.is_empty() { 2 } else if w.is_mine(peer) { 0 } else { 1 }
-}
+priv fn kinship(w: grayscale.World, peer: tailscale.Peer) -> u64 { if !peer.tags.is_empty() { 2 } else if w.is_mine(peer) { 0 } else { 1 } }
 
 pub fn State.ranked(s: State, w: grayscale.World) -> Vec<str> {
     let account = w.account()
     let known = [one.clone() for one in s.places.receivers if one.account == account]
     let list: Vec<Rank> = []
-    for id in receivers(w) {
-        let rank = Rank { id: id.clone(), count: 0, place: known.len(), kin: kinship(w, id) }
-        if known.find_index({ one => one.device == id }) is .Some(at) { rank.count = known[at].count; rank.place = at }
+    for peer in w.devices() {
+        if w.is_this(peer) || !(reach(w, peer) is .Open) { continue }
+        let rank = Rank { id: peer.id.clone(), count: 0, place: known.len(), kin: kinship(w, peer), name: std.text.lower(peer.name) }
+        if known.find_index({ one => one.device == peer.id }) is .Some(at) { rank.count = known[at].count; rank.place = at }
         list.push(move rank)
     }
     list.sort_by { (a: Rank, b: Rank) -> Ordering =>
-        let used = b.count.cmp(a.count)
-        if !(used is .Equal) { return used }
-        let recent = a.place.cmp(b.place)
-        if recent is .Equal { a.kin.cmp(b.kin) } else { recent }
+        for step in [b.count.cmp(a.count), a.place.cmp(b.place), a.kin.cmp(b.kin)] { if !(step is .Equal) { return step } }
+        a.name.cmp(b.name)
     }
     [rank.id.clone() for rank in list]
 }
