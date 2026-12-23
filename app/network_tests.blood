@@ -175,3 +175,11 @@ test "what goes through a relay is told in a sentence" {
     synced(mut s, move status)
     assert grayscale.network.relayed_words(s.world) == "lantern and lamp go through relays right now."
 }
+
+test "the title does not say all is well above a warning" {
+    let s = connected()
+    s.network.report = .Some(report())
+    assert grayscale.network.headline(s.network, s.world, true).title == "Your network works well"
+    told(mut s, .Arrived(.Warned([tailscale.Warning { code: "relay", title: "Relay server unavailable", text: "…", blocks_traffic: true }])))
+    assert grayscale.network.headline(s.network, s.world, true).title == "Something is in the way"
+}

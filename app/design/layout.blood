@@ -110,7 +110,7 @@ pub fn Theme.table_entry<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, ent
     let side = id.child("main").child("side")
     let style = v.style(ui.Style {
         radius: RADIUS_ROW, corners: .Squircle, focus_for: id
-        bg: .Some(if entry.picked { t.c.selected } else if t.held == side || t.open == side { t.c.hover } else { ui.Color.clear() })
+        bg: .Some(if entry.picked { t.c.selected } else if t.held == side || t.held == side.child("buttons") || t.open == side { t.c.hover } else { ui.Color.clear() })
         hover_bg: .Some(if entry.picked { t.c.selected } else { t.c.hover }), pressed_bg: .Some(if entry.picked { t.c.selected } else { t.c.pressed })
     })
     v.row(key, ui.Box { h: .Fixed(TABLE_ROW), align: .Center, gap: entry.gap, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>

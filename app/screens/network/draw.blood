@@ -10,7 +10,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
     let wide = room.width - side - between
     let size = ui.Size { w: wide + grayscale.EDGE * 2.0, h: std.f32.clamp(std.f32.min(wide + 36.0, room.height - 150.0), MAP_LEAST, 780.0) }
     let mapped = wide >= MAP_LEAST && room.height >= 560.0 && !s.spots.is_empty()
-    let head = headline(s, mapped)
+    let head = headline(s, w, mapped)
     t.wide_page(mut v, room, head.title, head.words, 20.0, { _v => () }) { mut v =>
         draw_health(w, t, mut v)
         if mapped {
@@ -34,7 +34,8 @@ priv fn draw_side(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
     draw_relays(s, w, t, width, few, mut v)
 }
 
-fn headline(s: State, mapped: bool) -> Verdict {
+fn headline(s: State, w: grayscale.World, mapped: bool) -> Verdict {
+    if grayscale.overview.blocking(w) is .Some(_) { return Verdict { level: .Slow, title: "Something is in the way", words: "Tailscale has a warning about this network." } }
     let .Some(report) = s.report else {
         return if s.check is .Failed(why) { Verdict { level: .Bad, title: "Couldn’t check the network", words: why.clone() } }
             else { Verdict { level: .Plain, title: "Checking your network", words: "This takes a few seconds." } }

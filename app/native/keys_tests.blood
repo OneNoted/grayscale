@@ -624,6 +624,27 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
     }
 }
 
+test "the actions of a device are reached with the keyboard, and Escape goes back to the device" {
+    let s = crowd()
+    let w = opened(mut s)
+    let row = grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list").child("n4")
+    let more = row.child("main").child("side").child("buttons").child("more").child("button")
+    assert w.rect_of(row) is .Some(_) && w.rect_of(more) is .None
+    focused(mut w, mut s, row)
+    wait(mut w, mut s)
+    assert w.rect_of(more) is .Some(_)
+    focused(mut w, mut s, more)
+    for _ in 0..3 { wait(mut w, mut s) }
+    assert w.rect_of(more) is .Some(_)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    for _ in 0..3 { wait(mut w, mut s) }
+    assert s.theme.open == row.child("main").child("side")
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.theme.open.is_none()
+    assert w.focused() == row
+}
+
 test "the first frame after the window changes size is already laid out for it" {
     for screen in [grayscale.Screen.Overview, .Devices, .Network] {
         let s = crowd()
