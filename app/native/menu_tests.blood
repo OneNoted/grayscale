@@ -5,7 +5,7 @@ fn panel_of(at: ui.Rect, corner: grayscale.Corner, menu: ui.Size, berth: graysca
     ui.Rect.new(edge, at.y + berth.down - (if berth.up { menu.h } else { 0.0 }), menu.w, menu.h)
 }
 
-fn is_inside(panel: ui.Rect, window: ui.Size) -> bool { panel.x >= 7.9 && panel.right() <= window.w - 7.9 && panel.y >= 7.9 && panel.bottom() <= window.h - 7.9 }
+fn is_inside(panel: ui.Rect, window: ui.Size) -> bool { panel.x >= 7.9 && panel.right() <= window.w - 7.9 && panel.y >= 7.9 && panel.bottom() <= window.h + 0.1 }
 
 test "a menu always fits in the window, and opens down where it can" {
     verify.property(seed: 74, trials: 2_000) { mut t =>

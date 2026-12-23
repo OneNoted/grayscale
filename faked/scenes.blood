@@ -1,12 +1,13 @@
 namespace faked
 
 @derive(Copy, Eq, Show)
-pub enum Scene { Home, Homelab, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful, Mullvad }
+pub enum Scene { Home, Homelab, Crowded, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful, Mullvad }
 
 pub fn Scene.from_name(name: str) -> Option<Scene> {
     match name {
         "home" => .Some(.Home)
         "homelab" => .Some(.Homelab)
+        "crowded" => .Some(.Crowded)
         "large" => .Some(.Large)
         "signed-out" => .Some(.SignedOut)
         "needs-approval" => .Some(.NeedsApproval)
@@ -27,6 +28,7 @@ priv fn new_world(scene: Scene, born: std.time.Timestamp) -> World {
     match scene {
         .Home => ()
         .Homelab => homelab(mut world)
+        .Crowded => crowded(mut world)
         .Guest => world.operator = false
         .Stalled => world.stalled = true
         .Old => world.version = "1.84.3"

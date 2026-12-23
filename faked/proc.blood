@@ -50,14 +50,17 @@ priv fn prepare_proc(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 pub fn write_scene_proc(root: str, scene: Scene) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    if scene != .Homelab { return write_proc(root)? }
+    if !(scene is .Homelab | .Crowded) { return write_proc(root)? }
     prepare_proc(root)?
     let boot = std.sys.Clock.wall().ns / 1_000_000_000 - UPTIME.to_i64()
     std.sys.write_text("$root/stat", "btime $boot\n")?
     for folder in ["code/field-notes", "Music"] { std.sys.Fs.make_dir_all("$root/self/root/home/maya/$folder")? }
+    if scene is .Crowded { for share in crowded_drive().shares { if share.name != "guides" { std.sys.Fs.make_dir_all("$root/self/root${share.path}")? } } }
     std.sys.write_text("$root/self/environ", "HOME=/home/maya\0")?
     let tcp = table_head()
-    for port in [3000u64, 4321, 5173, 8384, 5432, 6007, 8888, 1883, 3306, 6379, 8025, 9000, 9229, 11434, 20241, 27017, 45678, 45679] {
+    let ports = [3000u64, 4321, 5173, 8384, 5432, 6007, 8888, 1883, 3306, 6379, 8025, 9000, 9229, 11434, 20241, 27017, 45678, 45679].to_vec()
+    if scene is .Crowded { for i in 0..14u64 { ports.push(4_104 + i) } }
+    for port in ports {
         row(mut tcp, "0100007F", port, "0A", 1000, port)
     }
     for port in [22u64, 631, 22_000] { row(mut tcp, "00000000", port, "0A", 0, port) }
@@ -76,6 +79,7 @@ pub fn write_scene_proc(root: str, scene: Scene) needs { std.sys.Fs, std.sys.Clo
     std.sys.write_text("$root/1410/cgroup", "0::/system.slice/docker-${digits(1410, 64)}.scope\n")?
     program(root, 1510, "storybook", "/home/maya/code/atlas", 1_800, [6007])?
     program(root, 1610, "jupyter", "/home/maya/notebooks", 3_600, [8888])?
+    if scene is .Crowded { for i in 0..14u64 { program(root, 2_000 + i, if i % 2 == 0 { "node" } else { "a-program-with-a-rather-long-name" }, "/home/maya/code/${if i % 5 == 4 { "a project folder whose name goes on for quite a while" } else { "project-${i + 1}" }}", 600 * (i + 1), [4_104 + i])? } }
 }
 
 priv const UPTIME: u64 = 28 * 86_400

@@ -121,7 +121,9 @@ priv fn waiting_item(file: Waiting) -> Item {
         "ferry-tickets.pdf" => .Tickets
         "deploy.log" => .Deploy
         "sourdough notes.txt" => .Words(SOURDOUGH)
-        _ => .Picture { scene: match file.name { "IMG_2041.jpg" => 0, "IMG_2044.jpg" => 1, _ => 8 }, w: 1800, h: 1200, small: true, turn: 1 }
+        _ if file.name.ends_with(".txt") || file.name.ends_with(".md") => .Words(SOURDOUGH)
+        _ if file.name.ends_with(".sh") => .Words(BACKUP)
+        _ => .Picture { scene: match file.name { "IMG_2041.jpg" => 0, "IMG_2044.jpg" => 1, "harbour at dusk.jpg" => 8, _ => file.size / 71_000 % 12 }, w: 1800, h: 1200, small: true, turn: 1 }
     }
     Item { path: file.name.clone(), size: .Some(file.size), inside }
 }
