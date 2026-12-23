@@ -7,6 +7,7 @@ pub enum Job {
     List { folder: str }
     Open { path: str }
     Remember { folder: str }
+    Recall { folder: str }
 }
 
 @derive(Eq, Show)
@@ -33,7 +34,11 @@ pub fn Job.perform(job: Job, settings: str) -> grayscale.Answer needs { tailscal
         } catch { error => grayscale.refusal(error) }
         .List(folder) => .Files(list_folder(folder))
         .Open(path) => if grayscale.opens(path) { .Done } else { .Failed("Nothing on this device could open “${file_name(path)}”.") }
-        .Remember(folder) => remember_folder(settings, folder)
+        .Remember(folder) => remember_folder(settings, "save-folder", folder)
+        .Recall(folder) => {
+            if !settings.is_empty() { let _ = remember_folder(settings, "send-folder", folder) }
+            .Done
+        }
     }
 }
 
@@ -68,10 +73,10 @@ priv fn unlisted(kind: std.sys.IoKind) -> str {
     }
 }
 
-priv fn remember_folder(settings: str, folder: str) -> grayscale.Answer needs { std.sys.Fs } {
+priv fn remember_folder(settings: str, name: str, folder: str) -> grayscale.Answer needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(settings)?
-        std.sys.Fs.write_atomic(std.path.join(settings, "save-folder"), std.bytes.of_str(folder))?
+        std.sys.Fs.write_atomic(std.path.join(settings, name), std.bytes.of_str(folder))?
         grayscale.Answer.Done
     } catch { std.sys.IoError { .. } => .Failed("Grayscale couldn’t remember this folder in ${settings}. Files are still saved there until you close it.") }
 }

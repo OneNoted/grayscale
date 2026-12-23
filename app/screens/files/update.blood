@@ -38,7 +38,7 @@ priv fn all_devices(w: grayscale.World) -> Choice {
 }
 
 priv fn State.begin(mut s: State, move device: Option<str>, w: grayscale.World) -> Vec<grayscale.Ask> {
-    let picker = Picker.open(.Files, s.places.home)
+    let picker = Picker.open(.Files, if s.places.last.is_empty() { s.places.home } else { s.places.last })
     s.dialog = .Send(match move device {
         .Some(id) => Sending { picker: move picker, to: move id }
         .None => Sending { picker: move picker, step: .Device(all_devices(w)) }
@@ -109,9 +109,12 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     let .Some(peer) = w.device(device) else { return [] }
     if reach(w, peer) is .Closed(why) { return [closed(peer.name, why)] }
     let files = sending.picker.chosen.clone()
+    let folder = std.path.parent(files[files.len() - 1].path) ?? s.places.home.clone()
+    let moved = folder != s.places.last
+    s.places.last = folder.clone()
     s.dialog = .None
     for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name) }
-    []
+    if moved { [.Run(.Files(.Recall(folder)))] } else { [] }
 }
 
 priv fn State.size_of(s: State, name: str) -> u64 {

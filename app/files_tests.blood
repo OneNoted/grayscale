@@ -323,3 +323,19 @@ test "clearing one list leaves the other" {
     told(mut s, .Files(.Forget(true)))
     assert s.files.transfers.is_empty()
 }
+
+fn folder_of(s: grayscale.State) -> str { if s.files.dialog is .Send(sending) { sending.picker.folder.clone() } else { "" } }
+
+test "the picker opens where the last files came from, and at home when that folder is gone" {
+    let s = choosing()
+    assert folder_of(s) == "/home/mira"
+    pick(mut s, .Visit("/home/mira/Boat"))
+    answered(mut s, .Listed { folder: "/home/mira/Boat", entries: [grayscale.files.Entry { name: "plan.pdf", path: "/home/mira/Boat/plan.pdf", sort: .File }] })
+    pick(mut s, .Press(0))
+    told(mut s, .Files(.Go))
+    assert asked(s).contains(.Files(.Recall("/home/mira/Boat")))
+    told(mut s, .Ask(.Files(.Send(.Some("n7")))))
+    assert folder_of(s) == "/home/mira/Boat"
+    answered(mut s, .Unlisted { folder: "/home/mira/Boat", why: "This folder isn’t there any more." })
+    assert folder_of(s) == "/home/mira"
+}

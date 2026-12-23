@@ -42,7 +42,14 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
         }
         .Unread(why) => s.inbox = .Failed(move why)
         .Listed { folder, entries } => s.fill(folder, .Ready(entries), w)
-        .Unlisted { folder, why } => s.fill(folder, .Failed(why), w)
+        .Unlisted { folder, why } => {
+            if folder == s.places.last && folder != s.places.home && s.dialog is .Send(sending) && sending.picker.folder == folder {
+                s.places.last = ""
+                let home = s.places.home.clone()
+                return s.with_picker { mut picker => picker.update(.Visit(home.clone()), pick_height(w)) }
+            }
+            s.fill(folder, .Failed(why), w)
+        }
     }
     []
 }
