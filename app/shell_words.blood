@@ -1,0 +1,11 @@
+namespace grayscale
+
+pub fn shell_word(text: str) -> str {
+    if !text.is_empty() && !text.starts_with("-") && std.bytes.of_str(text).all({ c => is_plain(c) }) { return text.clone() }
+    let safe = text.replace("'", "'\\''")
+    "'${safe}'"
+}
+
+priv fn is_plain(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '-' || c == '_' || c == ':'
+}

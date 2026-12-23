@@ -60,7 +60,7 @@ priv fn draw_addresses(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Th
         v.col("list", ui.Box { w: .Fill }) { mut v =>
             if !peer.dns_name.is_empty() { t.copyable(mut v, "dns", grayscale.without_dot(peer.dns_name), w.copied) { what => .Ask(.Copy(what.clone())) } }
             for i in 0..peer.ips.len() { t.copyable(mut v, "ip-${i}", peer.ips[i], w.copied) { what => .Ask(.Copy(what.clone())) } }
-            if peer.runs_ssh { t.copyable(mut v, "ssh", "ssh ${peer.name}", w.copied) { what => .Ask(.Copy(what.clone())) } }
+            if peer.runs_ssh { t.copyable(mut v, "ssh", "ssh ${grayscale.shell_word(peer.name)}", w.copied) { what => .Ask(.Copy(what.clone())) } }
         }
     }
 }

@@ -29,3 +29,11 @@ test "a ping says how long it took and which way it went" {
     let relayed = tailscale.Pong { node: "nas", latency_ms: 4.2, path: .Derp("hel") }
     assert grayscale.pong_words(relayed) == grayscale.Answer.Pong { ms: 4.2, words: "4.2 ms, relayed through Helsinki" }
 }
+
+test "a folder name can’t change the command a person pastes" {
+    assert grayscale.shell_word("/srv/photos") == "/srv/photos"
+    assert grayscale.shell_word("/home/mira/My Files") == "'/home/mira/My Files'"
+    assert grayscale.shell_word("/srv/a; b") == "'/srv/a; b'"
+    assert grayscale.shell_word("it's") == "'it'\\''s'"
+    assert grayscale.shell_word("--bg") == "'--bg'"
+}

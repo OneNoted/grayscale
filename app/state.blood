@@ -59,6 +59,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     let s = State { still: options.calm, motion, opening: options.open.clone() }
     s.choice = options.choice ?? remembered ?? .Desktop
     s.world.window = Viewport { w: options.w, h: options.h }
+    s.world.traffic.spacing_ns = options.every_ms * 750_000
     s.network.program = options.netcheck.clone()
     s.wear()
     if options.choice is .None { s.jobs.push(.ReadDesktop) }

@@ -70,7 +70,7 @@ priv fn missing_folder(change: Change) -> Option<str> needs { std.sys.Fs } {
 priv fn refused(change: Change, error: tailscale.ApiError) -> Refusal {
     if change is .Add(entry) && entry.target is .Folder(path) && entry.listener is .Web { port, mount, https, .. } {
         let kept_out = error is .Forbidden(_) || (error is .Refused { status, message } && (status == 401 || message.contains("root")))
-        if kept_out { return .Administrator("sudo tailscale serve --bg --${if https { "https" } else { "http" }}=${port} --set-path=${mount} ${path}") }
+        if kept_out { return .Administrator("sudo tailscale serve --bg --${if https { "https" } else { "http" }}=${port} --set-path=${grayscale.shell_word(mount)} ${grayscale.shell_word(path)}") }
     }
     .Said(reason(error))
 }

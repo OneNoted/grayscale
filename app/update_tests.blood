@@ -112,3 +112,12 @@ test "news in the background leaves the palette and a question open, and a choic
         assert s.overlay is .None
     }
 }
+
+test "extra news does not squeeze the traffic graph" {
+    let traffic = grayscale.Traffic { spacing_ns: 1_500_000_000 }
+    for tick in [1_000_000_000u64, 3_000_000_000, 3_100_000_000, 3_200_000_000, 5_000_000_000] {
+        traffic.note(tailscale.Status { peers: [tailscale.Peer { received: tick / 1_000_000, ..device("n2", "nas", true) }] }, tick)
+    }
+    assert traffic.total.len() == 2
+    assert traffic.latest().down == 1000.0
+}

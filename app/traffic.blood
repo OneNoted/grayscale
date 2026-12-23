@@ -13,6 +13,7 @@ pub struct Meter {
 
 pub struct Traffic {
     tick: u64 = 0
+    pub spacing_ns: u64 = 0
     pub count: u64 = 0
     pub total: Vec<Sample> = []
     meters: Map<str, Meter> = Map.new()
@@ -30,6 +31,7 @@ pub fn Traffic.latest(t: Traffic) -> Sample {
 }
 
 pub fn Traffic.note(mut t: Traffic, status: tailscale.Status, tick: u64) {
+    if t.tick != 0 && tick > t.tick && tick - t.tick < t.spacing_ns { return }
     let seconds = if t.tick == 0 || tick <= t.tick { 0.0f32 } else { ((tick - t.tick).to_f64() / 1_000_000_000.0).to_f32() }
     t.tick = tick
     let sum = Sample {}
