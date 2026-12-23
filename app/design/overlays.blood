@@ -10,6 +10,14 @@ pub fn Theme.float_style(t: Theme) -> ui.Style {
     }
 }
 
+pub const SETTLE_MS: i64 = 350
+
+pub fn shield<Msg>(mut v: ui.View<Msg>, move settle: Msg) {
+    v.rect("shield", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+    v.on_click(move settle)
+    v.decorative()
+}
+
 @inline
 pub fn Theme.dialog<Msg: std.Clone>(t: Theme, mut v: ui.View<Msg>, key: str, width: f32, top: Option<f32>, move close: Msg, body: |mut ui.View<Msg>| -> ()) {
     let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0, 0, 0, if t.scheme is .Dark { 0.55 } else { 0.3 })), fade_enter: true, transition: .Curve(FEEDBACK) })

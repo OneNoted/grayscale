@@ -25,6 +25,7 @@ pub struct Picker {
     pub chosen: Vec<Entry> = []
     pub roll: grayscale.Roll = grayscale.Roll.of(ROW)
     from: str = ""
+    pub settling: bool = false
 }
 
 @derive(Eq)
@@ -39,6 +40,7 @@ pub enum Pick {
     Sort { order: Order }
     ToggleHidden
     Clear
+    Settle
 }
 
 pub fn Picker.open(wanted: Wanted, folder: str) -> Picker { Picker { wanted, folder: folder.clone() } }
@@ -55,6 +57,7 @@ pub fn Picker.update(mut p: Picker, pick: Pick, height: f32) -> Vec<grayscale.As
         .Sort(order) => { p.order = order; p.roll.to(0); p.arrange(height) }
         .ToggleHidden => { p.hidden = !p.hidden; p.arrange(height) }
         .Clear => p.chosen = []
+        .Settle => { p.settling = false; return [.Focus(search_field())] }
     }
     []
 }
@@ -65,7 +68,8 @@ priv fn Picker.visit(mut p: Picker, move folder: str) -> Vec<grayscale.Ask> {
     p.listing = .Reading
     p.rows = []
     p.roll = grayscale.Roll.of(ROW)
-    [.Run(.Files(.List(p.folder.clone()))), .Focus(search_field())]
+    p.settling = true
+    [.Run(.Files(.List(p.folder.clone()))), .Focus(search_field()), .Later { ms: grayscale.SETTLE_MS, ask: Box.new(grayscale.Ask.Files(.Pick(.Settle))) }]
 }
 
 priv fn Picker.press(mut p: Picker) -> Vec<grayscale.Ask> {

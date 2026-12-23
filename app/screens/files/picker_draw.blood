@@ -19,7 +19,10 @@ priv fn draw_picker(p: Picker, s: State, w: grayscale.World, t: grayscale.Theme,
         }
         v.col("list", ui.Box.fill()) { mut v =>
             draw_trail(p, s.places, w, t, mut v)
-            draw_listing(p, w, t, height, mut v)
+            v.stack("listing", ui.Box { h: .Fixed(height) }) { mut v =>
+                v.col("rows", ui.Box { h: .Fill }) { mut v => draw_listing(p, w, t, height, mut v) }
+                if p.settling { grayscale.shield(mut v, .Pick(.Settle)) }
+            }
         }
     }
 }

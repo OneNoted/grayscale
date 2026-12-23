@@ -3,6 +3,7 @@ namespace grayscale.folders
 pub fn draw(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     if s.room() is .Some(room) { draw_room(room, s, f, w, t, mut v); return }
     t.headed_page(mut v, "Files", 6.0, { _v => () }, { mut v => grayscale.files.draw_tabs(true, t, mut v) }) { mut v =>
+        if s.others is .Barred && s.own is .Barred { draw_rule(t, mut v, "Your access rules don’t let this device open or share folders."); return }
         draw_others(s, t, mut v)
         draw_own(s, f, t, mut v)
     }

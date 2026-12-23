@@ -123,7 +123,8 @@ pub fn State.open_viewer(mut s: State, move subjects: Vec<Subject>, at: u64, bac
     s.viewer = .Some(Viewer { subjects: move subjects, at })
     s.back = back
     s.look_closer(w)
-    [.Focus(ui.Id.none())]
+    s.settling = true
+    [.Focus(ui.Id.none()), settle()]
 }
 
 fn State.with_viewer(mut s: State, change: |mut Viewer| -> ()) {

@@ -31,6 +31,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         }
         .Sort(order) => { s.in_room { mut r => r.order = order }; s.arrange(w); return [.Focus(field())] }
         .Scroll(dy) => { s.in_room { mut r => { let _ = r.list.scroll_by(dy) } }; s.plan(w) }
+        .Settle => { s.settling = false; if !s.rooms.is_empty() && s.viewer is .None { return [.Focus(field())] } }
         .TryTile(path) => { let _ = s.album.fates.remove(key_of(.Shared(path))); s.plan(w) }
         .View { subjects, at, back } => return s.open_viewer(move subjects, at, back, w)
         .Eye(eye) => return s.watch(eye, w)
@@ -50,8 +51,11 @@ priv fn State.enter(mut s: State, path: Vec<str>, w: grayscale.World) -> Vec<gra
     s.rooms.push(Room { path: path.clone() })
     s.begin(.List(path.clone()))
     s.arrange(w)
-    [.FocusSoon(field())]
+    s.settling = true
+    [.FocusSoon(field()), settle()]
 }
+
+fn settle() -> grayscale.Ask { .Later { ms: grayscale.SETTLE_MS, ask: Box.new(grayscale.Ask.Folders(.Settle)) } }
 
 priv fn State.climb(mut s: State, to: u64, w: grayscale.World) -> Vec<grayscale.Ask> {
     if to >= s.rooms.len() { return [] }

@@ -27,6 +27,19 @@ fn step_into(mut s: grayscale.State, name: str) needs { tailscale.Daemon, std.sy
     look_on(mut s)
 }
 
+test "the second click of a double click doesn’t press what just opened" {
+    let s = received()
+    let w = opened(mut s)
+    click(mut w, mut s, 600.0, 344.0)
+    assert s.folders.is_viewing() && s.folders.settling
+    click(mut w, mut s, 1_021.0, 32.0)
+    assert s.files.saving("a.txt") is .None
+    for _ in 0..2 { wait(mut w, mut s) }
+    assert !s.folders.settling
+    click(mut w, mut s, 1_021.0, 32.0)
+    assert s.files.saving("a.txt") is .Some(_)
+}
+
 fn is_still(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) -> bool {
     for _ in 0..240 { let _ = ticked(mut w, mut s) }
     for _ in 0..60 { if !(ticked(mut w, mut s) is .Idle) { return false } }

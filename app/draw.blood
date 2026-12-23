@@ -59,6 +59,7 @@ priv fn draw_files(s: State, t: Theme, mut v: ui.View<Msg>) {
             else { v.scope("files", { move msg => Msg.Files(move msg) }) { mut v => files.draw(s.files, s.world, t, mut v) } }
         }
         v.scope("viewing", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw_viewer(s.folders, s.files, s.world, t, grown, mut v) }
+        if s.folders.settling { shield(mut v, Msg.Folders(.Settle)) }
     }
 }
 

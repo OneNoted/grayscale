@@ -29,6 +29,7 @@ pub struct State {
     pub running: Vec<Glance> = []
     stale: bool = false
     away: bool = true
+    pub settling: bool = false
     scale: f32 = 1.0
     last: u64 = 0
 }
@@ -51,6 +52,7 @@ pub enum Msg {
     Sort { order: Order }
     Scroll { dy: f32 }
     TryTile { path: Vec<str> }
+    Settle
     View { subjects: Vec<Subject>, at: u64, back: ui.Id }
     Eye { eye: Eye }
 }
