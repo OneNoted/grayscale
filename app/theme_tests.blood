@@ -13,7 +13,7 @@ test "without colour every surface is grey, and warnings and errors are not" {
 }
 
 fn unreadable(c: grayscale.Palette) -> str {
-    for ground in [c.canvas, c.panel, c.hover, c.raised] {
+    for ground in [c.canvas, c.panel, c.hover, c.raised, c.selected] {
         if grayscale.contrast(c.text, ground) < 7.0 { return "text" }
         if grayscale.contrast(c.secondary, ground) < 4.5 { return "secondary" }
         if grayscale.contrast(c.muted, ground) < 4.5 { return "muted" }
@@ -22,7 +22,6 @@ fn unreadable(c: grayscale.Palette) -> str {
         if grayscale.contrast(c.danger, ground) < 4.5 { return "danger" }
         if grayscale.contrast(c.warning, ground) < 4.5 { return "warning" }
     }
-    if grayscale.contrast(c.text, c.selected) < 7.0 { return "chosen" }
     if grayscale.contrast(c.on_accent, c.accent) < 4.5 { return "on accent" }
     if grayscale.contrast(c.on_danger, c.danger) < 4.5 { return "on danger" }
     if grayscale.contrast(c.on_solid, c.solid) < 7.0 { return "on solid" }
@@ -55,6 +54,8 @@ test "a warning looks like one, whatever a theme calls yellow" {
         assert grayscale.hue(c.warning) > 40.0 && grayscale.hue(c.warning) < 118.0
         assert grayscale.hue(c.danger) > -15.0 && grayscale.hue(c.danger) < 48.0
     }
+    let olive = grayscale.Palette.dressed(grayscale.Tones { warn: .Some(0x4A4000), bad: .Some(0x400000), ..dusk() })
+    assert unalarming(olive) == ""
     let amber = grayscale.Palette.dressed(grayscale.Tones { accent: 0xF5CB83, warn: .Some(0xF5CB83), ..dusk() })
     assert grayscale.difference(amber.warning, amber.accent) >= 0.08
     let online = grayscale.Palette.dressed(grayscale.Tones { good: .Some(0xF0A020), ..dusk() })
@@ -73,4 +74,23 @@ test "a theme without colours still has actions that stand out" {
     let c = grayscale.Palette.dressed(grayscale.Tones { ground: 0xFFFFFF, text: 0x000000, accent: 0x6E6E6E, quiet: .Some(0x808080) })
     assert c.accent == c.text
     assert grayscale.contrast(c.accent, c.canvas) > grayscale.contrast(c.muted, c.canvas) * 1.5
+}
+
+fn unalarming(c: grayscale.Palette) -> str {
+    if grayscale.vividness(c.warning) < 0.05 || grayscale.hue(c.warning) < 40.0 || grayscale.hue(c.warning) > 118.0 { return "warning" }
+    if grayscale.vividness(c.danger) < 0.05 || grayscale.hue(c.danger) < -15.0 || grayscale.hue(c.danger) > 48.0 { return "danger" }
+    if grayscale.difference(c.warning, c.accent) < 0.03 { return "warning like accent" }
+    if grayscale.difference(c.warning, c.text) < 0.03 { return "warning like text" }
+    if grayscale.vividness(c.success) >= 0.035 && !(grayscale.hue(c.success) >= 112.0 || grayscale.hue(c.success) <= -110.0) { return "success" }
+    ""
+}
+
+test "a white or yellow accent from the desktop leaves the chosen row readable" {
+    for scheme in [grayscale.Scheme.Dark, .Light] {
+        for rgb in [0xFFFFFFu32, 0xFFFF00, 0xF6D32D, 0x000000, 0x808080, 0x3584E4, 0xE62D42] {
+            let c = grayscale.Palette.of(scheme).accented(scheme, rgb)
+            assert unreadable(c) == "" && unreadable(c.tinted(0.0)) == "" && unalarming(c) == ""
+            assert grayscale.difference(c.selected, c.canvas) >= 0.04 && grayscale.difference(c.selected, c.hover) >= 0.02
+        }
+    }
 }

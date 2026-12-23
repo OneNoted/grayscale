@@ -61,6 +61,11 @@ priv fn grey(c: ui.Color) -> ui.Color {
     ui.Color { r: light, g: light, b: light, a: c.a }
 }
 
+priv fn faded(c: ui.Color, colour: f32) -> ui.Color {
+    let g = grey(c)
+    ui.Color { r: g.r + (c.r - g.r) * colour, g: g.g + (c.g - g.g) * colour, b: g.b + (c.b - g.b) * colour, a: c.a }
+}
+
 priv fn Palette.each(p: Palette, change: |ui.Color| -> ui.Color) -> Palette {
     Palette {
         canvas: change(p.canvas), panel: change(p.panel), layer: change(p.layer), raised: change(p.raised)
@@ -91,7 +96,7 @@ priv const DIM: f32 = 0.035
 pub fn Palette.tinted(p: Palette, colour: f32) -> Palette {
     if colour >= 1.0 { return p.clone() }
     let shade = DIM * grey(p.canvas).r * (1.0 - ui.clamp01(colour))
-    let worn = p.each { c => ui.Color.mix_srgb(grey(c), c, colour) }
+    let worn = p.each { c => faded(c, colour) }
     worn.canvas = ui.Color.mix_srgb(worn.canvas, worn.text, shade)
     worn.panel = ui.Color.mix_srgb(worn.panel, worn.text, shade)
     worn.layer = ui.Color.mix_srgb(worn.layer, worn.text, shade)

@@ -27,16 +27,27 @@ test "a new theme fades in like the connection does, also when another one follo
     assert ticked(mut w, mut s) is .Idle
 }
 
+fn any_tones(mut t: std.Tape) -> grayscale.Tones {
+    grayscale.Tones {
+        ground: t.pick(0x1000000).to_u32(), text: t.pick(0x1000000).to_u32(), accent: t.pick(0x1000000).to_u32()
+        side: if t.pick(2) == 0 { .Some(t.pick(0x1000000).to_u32()) } else { .None }, chosen: .Some(t.pick(0x1000000).to_u32()), float: .Some(t.pick(0x1000000).to_u32())
+        quiet: if t.pick(2) == 0 { .Some(t.pick(0x1000000).to_u32()) } else { .None }
+        good: .Some(t.pick(0x1000000).to_u32()), warn: .Some(t.pick(0x1000000).to_u32()), bad: .Some(t.pick(0x1000000).to_u32())
+    }
+}
+
 test "any colours a desktop has can be read, connected, grey and in between" {
-    verify.property(seed: 41, trials: 400) { mut t =>
-        let tones = grayscale.Tones {
-            ground: t.pick(0x1000000).to_u32(), text: t.pick(0x1000000).to_u32(), accent: t.pick(0x1000000).to_u32()
-            side: if t.pick(2) == 0 { .Some(t.pick(0x1000000).to_u32()) } else { .None }, chosen: .Some(t.pick(0x1000000).to_u32()), float: .Some(t.pick(0x1000000).to_u32())
-            quiet: if t.pick(2) == 0 { .Some(t.pick(0x1000000).to_u32()) } else { .None }
-            good: .Some(t.pick(0x1000000).to_u32()), warn: .Some(t.pick(0x1000000).to_u32()), bad: .Some(t.pick(0x1000000).to_u32())
-        }
-        let c = grayscale.Palette.dressed(tones)
-        unreadable(c).is_empty() && unreadable(c.tinted(0.0)).is_empty() && unreadable(c.tinted(0.5)).is_empty()
+    verify.property(seed: 41, trials: 1000) { mut t =>
+        let c = grayscale.Palette.dressed(any_tones(mut t))
+        unalarming(c).is_empty() && unreadable(c).is_empty() && unreadable(c.tinted(0.0)).is_empty() && unreadable(c.tinted(0.5)).is_empty()
+    }
+}
+
+test "any accent a desktop has fits Grayscale's own colours" {
+    verify.property(seed: 41, trials: 1000) { mut t =>
+        let scheme: grayscale.Scheme = if t.pick(2) == 0 { .Dark } else { .Light }
+        let c = grayscale.Palette.of(scheme).accented(scheme, t.pick(0x1000000).to_u32())
+        unalarming(c).is_empty() && unreadable(c).is_empty() && unreadable(c.tinted(0.0)).is_empty() && unreadable(c.tinted(0.5)).is_empty()
     }
 }
 
