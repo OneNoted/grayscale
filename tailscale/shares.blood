@@ -1,0 +1,129 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct Share { pub name: str, pub path: str, pub user: str = "" }
+
+@derive(Eq, Show)
+pub enum ShareError {
+    NotAllowed
+    BadName
+    NameTaken
+    NotFound
+    BadFolder { message: str }
+}
+
+pub fn shares() -> Vec<Share> needs { Daemon } fails { ApiError, ShareError } {
+    let body = ask_shares(.Get, [])?
+    try {
+        let c = std.json.Cursor.new(body)
+        let found: Vec<Share> = []
+        if c.kind()? is .Null { return move found }
+        while c.next_elem()? is .Some(share) {
+            found.push(Share { name: share.str_or("name", "")?, path: share.str_or("path", "")?, user: share.str_or("who", "")? })
+        }
+        move found
+    } catch { std.json.Bad { .. } => fail .Garbled("the shared folders") }
+}
+
+pub fn add_share(name: str, path: str) needs { Daemon } fails { ApiError, ShareError } {
+    let wanted = tidy_name(name)?
+    if shares()?.any({ share => share.name == wanted }) { fail .NameTaken }
+    let body = std.json.Writer.new()
+    body.object { mut b =>
+        b.key("name")
+        b.str(wanted)
+        b.key("path")
+        b.str(path)
+    }
+    let _ = ask_shares(.Put, body.finish_bytes().into_vec())?
+}
+
+pub fn rename_share(name: str, next: str) needs { Daemon } fails { ApiError, ShareError } {
+    let wanted = tidy_name(next)?
+    if wanted == name { return }
+    let body = std.json.Writer.new()
+    body.array { mut b =>
+        b.str(name)
+        b.str(wanted)
+    }
+    let _ = ask_shares(.Post, body.finish_bytes().into_vec())?
+}
+
+pub fn remove_share(name: str) needs { Daemon } fails { ApiError, ShareError } {
+    let _ = ask_shares(.Delete, std.bytes.of_str(name))?
+}
+
+priv fn ask_shares(method: Method, move body: Vec<u8>) -> Vec<u8> needs { Daemon } fails { ApiError, ShareError } {
+    let answer = Daemon.call(Request { method, path: "drive/shares", body }) catch {
+        error => {
+            match error {
+                .Forbidden(message) if message.contains("drive:share") => fail ShareError.NotAllowed
+                .Refused { status: 404, message } if message == "share not found" => fail ShareError.NotFound
+                .Refused { status: 400, message } => match message {
+                    "invalid share name" => fail ShareError.BadName
+                    "share name already used" => fail ShareError.NameTaken
+                    _ => fail ShareError.BadFolder(message.clone())
+                }
+                _ => fail error.clone()
+            }
+        }
+    }
+    answer.body
+}
+
+priv fn tidy_name(name: str) -> str fails { ShareError } {
+    let tidy = std.text.lower(name).trim()
+    if !is_share_name(tidy) { fail .BadName }
+    tidy
+}
+
+pub fn is_share_name(name: str) -> bool {
+    if name.is_empty() || name != name.trim() { return false }
+    for i in 0..name.len() { if !is_share_byte(name.byte(i)) { return false } }
+    true
+}
+
+priv fn is_share_byte(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == ' ' || c == '(' || c == ')' }
+
+priv const PLAIN_LETTERS: [(str, str); 14] = [
+    ("àáâãäåā", "a"), ("æ", "ae"), ("çćč", "c"), ("ðď", "d"), ("èéêëēęě", "e"), ("ìíîïī", "i")
+    ("ñńň", "n"), ("òóôõöøō", "o"), ("œ", "oe"), ("śš", "s"), ("ß", "ss"), ("ùúûüūů", "u"), ("ýÿ", "y"), ("źžż", "z")
+]
+
+pub fn share_name_for(folder: str, taken: Vec<str>) -> str {
+    let words = std.text.lower(file_name(if folder.ends_with("/") { folder[0..folder.len() - 1].clone() } else { folder.clone() }))
+    let name = ""
+    let at: u64 = 0
+    while at < words.len() {
+        let next = at + 1
+        while !words.is_char_boundary(next) { next += 1 }
+        let letter = words[at..next].clone()
+        at = next
+        if letter.len() == 1 { name.push(if is_share_byte(letter.byte(0)) { letter } else { " " }) } else { name.push(plain_letter(letter)) }
+    }
+    while name.contains("  ") { name = name.replace("  ", " ") }
+    name = name.trim()
+    if name.is_empty() { name = "folder" }
+    let free = name.clone()
+    let copy: u64 = 0
+    while taken.contains(free) {
+        copy += 1
+        free = "$name ($copy)"
+    }
+    move free
+}
+
+priv fn plain_letter(letter: str) -> str {
+    for pair in PLAIN_LETTERS { if pair.0.contains(letter) { return pair.1.clone() } }
+    ""
+}
+
+pub fn gvfs_opens_dav(data_folders: Vec<str>) -> bool needs { std.sys.Fs } {
+    for folder in data_folders {
+        let mount = std.sys.Fs.read_text(std.path.join(folder, "gvfs/mounts/dav.mount")) catch { std.sys.IoError { .. } | std.Malformed { .. } => { continue } }
+        for line in mount.lines() {
+            if line.starts_with("Exec=") { return std.sys.Fs.exists(line.replace("Exec=", "").trim()) ?? false }
+        }
+    }
+    false
+}

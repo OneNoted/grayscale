@@ -68,6 +68,11 @@ pub struct Status {
     pub health: Vec<str> = []
     pub https: bool = false
     pub funnel_ports: Vec<PortSpan> = []
+    pub admin: bool = false
+    pub may_share_folders: bool = false
+    pub may_open_folders: bool = false
+    pub has_interface: bool = true
+    pub own_ports: Vec<u64> = []
 }
 
 pub fn status() -> Status needs { Daemon } fails { ApiError } {
@@ -85,12 +90,17 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
         auth_url: c.str_or("AuthURL", "")?
         dns_suffix: c.str_or("MagicDNSSuffix", "")?
         health: strings(c, "Health")?
+        has_interface: c.bool_or("TUN", true)?
     }
     if c.opt_field("CurrentTailnet")? is .Some(tailnet) { status.tailnet = tailnet.str_or("Name", "")? }
     if c.opt_field("Self")? is .Some(this) {
         status.this = .Some(read_peer(this)?)
+        for url in strings(this, "PeerAPIURL")? { status.own_ports.push(port_of(url)) }
         if this.opt_field("CapMap")? is .Some(grants) {
             status.https = grants.get_field("https")? is .Some(_)
+            status.admin = grants.get_field("https://tailscale.com/cap/is-admin")? is .Some(_) || grants.get_field("https://tailscale.com/cap/is-owner")? is .Some(_)
+            status.may_share_folders = grants.get_field("drive:share")? is .Some(_)
+            status.may_open_folders = grants.get_field("drive:access")? is .Some(_)
             if grants.get_field("funnel")? is .Some(_) { status.funnel_ports = read_funnel_ports(mut grants)? }
         }
     }
@@ -103,6 +113,11 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
         }
     }
     move status
+}
+
+priv fn port_of(url: str) -> u64 {
+    let colon = std.text.rfind(url, ":") ?? 0
+    std.num.parse_u64(url[colon + 1..url.len()].clone().replace("/", "")) ?? 0
 }
 
 priv fn read_user(c: std.json.Cursor) -> User fails { std.json.Bad } {

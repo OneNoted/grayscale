@@ -1,0 +1,87 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct ServicePort { pub protocol: str = "", pub first: u64, pub last: u64 }
+
+@derive(Eq, Show)
+pub enum Page { NotWeb, At { url: str }, Unsure { address: str } }
+
+@derive(Eq, Show)
+pub struct Service {
+    pub id: str
+    pub name: str
+    pub host: str = ""
+    pub addresses: Vec<str> = []
+    pub ports: Vec<ServicePort> = []
+    pub page: Page = .NotWeb
+}
+
+pub fn services(dns_suffix: str) -> Vec<Service> needs { Daemon } fails { ApiError } {
+    let body = Daemon.call(Request { path: "services" })?.body
+    decode_services(body, dns_suffix)?
+}
+
+pub fn decode_services(bytes: [u8], dns_suffix: str) -> Vec<Service> fails { ApiError } {
+    let c = std.json.Cursor.new(bytes)
+    try { read_services(mut c, dns_suffix)? } catch { std.json.Bad { .. } => fail .Garbled("the services") }
+}
+
+priv fn read_services(mut c: std.json.Cursor, dns_suffix: str) -> Vec<Service> fails { std.json.Bad } {
+    let found: Vec<Service> = []
+    if c.kind()? is .Null { return move found }
+    while c.next_field()? is .Some(entry) { found.push(read_service(entry.key_str()?, entry.value, dns_suffix)?) }
+    found.sort_by { a, b => std.text.lower(a.name).cmp(std.text.lower(b.name)) }
+    move found
+}
+
+priv fn read_service(id: str, c: std.json.Cursor, dns_suffix: str) -> Service fails { std.json.Bad } {
+    let label = if id.starts_with("svc:") { id[4..id.len()].clone() } else { id.clone() }
+    let shown = c.str_or("DisplayName", "")?
+    let service = Service {
+        id: id.clone()
+        name: if shown.is_empty() { label.clone() } else { shown }
+        host: if label.is_empty() || dns_suffix.is_empty() { "" } else { "$label.$dns_suffix" }
+        addresses: strings(c, "Addrs")?
+    }
+    for words in strings(c, "Ports")? { if read_ports(words) is .Some(ports) { service.ports.push(move ports) } }
+    service.page = read_page(c, service)?
+    move service
+}
+
+priv fn read_ports(words: str) -> Option<ServicePort> {
+    let colon = std.text.rfind(words, ":") ?? words.len()
+    let protocol = if colon == words.len() { "" } else { words[0..colon].clone().replace("*", "") }
+    let span = if colon == words.len() { words.clone() } else { words[colon + 1..words.len()].clone() }
+    if span == "*" { return .Some(ServicePort { protocol, first: 0, last: 65_535 }) }
+    let ends = span.split("-")
+    let first = std.num.parse_u64(ends[0]) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    let last = std.num.parse_u64(ends[ends.len() - 1]) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    .Some(ServicePort { protocol, first, last })
+}
+
+priv const WEB_CLIENT: str = "tailscale.com/cap/web-client-url"
+
+priv fn read_page(c: std.json.Cursor, service: Service) -> Page fails { std.json.Bad } {
+    let web: Vec<u64> = []
+    let has_actions = false
+    if c.opt_field("Actions")? is .Some(actions) {
+        while actions.next_elem()? is .Some(action) {
+            has_actions = true
+            if action.opt_field("Attributes")? is .Some(attributes) {
+                let url = attributes.str_or(WEB_CLIENT, "")?
+                if url.starts_with("https://") || url.starts_with("http://") { return .At(url) }
+            }
+            if action.str_or("Type", "")? == "http" { web.push(action.u64_or("Port", 0)?) }
+        }
+    }
+    if !has_actions {
+        for span in service.ports { if (span.protocol.is_empty() || span.protocol == "tcp") && span.first == span.last && (span.first == 80 || span.first == 443) { web.push(span.first) } }
+    }
+    if web.is_empty() { return .NotWeb }
+    if service.host.is_empty() { return if service.addresses.is_empty() { .NotWeb } else { .Unsure("${bracketed(service.addresses[0])}:${web[0]}") } }
+    if web.contains(443) { return .At("https://${service.host}/") }
+    if web.contains(80) { return .At("http://${service.host}/") }
+    .Unsure("${service.host}:${web[0]}")
+}
+
+priv fn bracketed(address: str) -> str { if address.contains(":") { "[$address]" } else { address.clone() } }
