@@ -36,8 +36,8 @@ priv fn draw_actions(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Them
                 let job = grayscale.Job.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }
                 t.button(mut v, "ping", "Ping", grayscale.Button { icon: .Some(.Ping), phase: w.phase(job) }, .Ask(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }))
             }
-            if peer.exit_node { t.button(mut v, "exit", "Stop using exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(""))) }
-            else if peer.offers_exit && peer.online && other { t.button(mut v, "exit", "Use as exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(peer.id.clone()))) }
+            if peer.exit_node { t.button(mut v, "exit", "Stop using exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
+            else if peer.offers_exit && peer.online && other { t.button(mut v, "exit", "Use as exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(.Device(peer.id.clone())))) }
             t.button(mut v, "admin", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(admin_page(peer))))
         }
         if w.ping is .Some(pong) && pong.device == peer.id {

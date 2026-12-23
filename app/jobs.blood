@@ -6,36 +6,48 @@ pub enum Job {
     SignIn
     StartService
     Ping { device: str, address: str }
-    UseExit { device: str, before: str }
+    UseExit { choice: tailscale.ExitChoice, before: tailscale.ExitChoice }
     OpenPage { url: str }
     ReadDesktop
     Remember { choice: Choice }
+    Change { edit: tailscale.Edit, before: tailscale.Edit }
+    Exits { job: exits.Job }
+    Settings { job: settings.Job }
+    Accounts { job: accounts.Job }
 }
 
 @derive(Eq, Show)
 pub enum Answer {
     Done
-    Pong { words: str }
+    Pong { ms: f64, words: str }
     Desktop { scheme: Scheme, calm: bool }
     Forbidden
     Failed { why: str }
+    Changed { prefs: tailscale.Prefs }
+    Exits { answer: exits.Answer }
+    Settings { answer: settings.Answer }
+    Accounts { answer: accounts.Answer }
 }
 
 pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
     match job {
         .Connect(on) => change(.Running(on))
-        .UseExit { device, .. } => change(.Exit(if device.is_empty() { .Direct } else { .Device(device.clone()) }))
+        .UseExit { choice, .. } => exits.leave_through(choice)
         .SignIn => try { tailscale.sign_in()?; Answer.Done } catch { error => refusal(error) }
         .Ping { address, .. } => ping(address)
         .StartService => start_service()
         .OpenPage(url) => open_page(url)
         .ReadDesktop => read_desktop()
         .Remember(choice) => remember_choice(settings, choice)
+        .Change { edit, .. } => change(edit)
+        .Exits(inner) => inner.perform()
+        .Settings(inner) => inner.perform(settings)
+        .Accounts(inner) => inner.perform()
     }
 }
 
-priv fn change(edit: tailscale.Edit) -> Answer needs { tailscale.Daemon } {
-    try { let _ = tailscale.edit(edit)?; Answer.Done } catch { error => refusal(error) }
+pub fn change(edit: tailscale.Edit) -> Answer needs { tailscale.Daemon } {
+    try { Answer.Changed(tailscale.edit(edit)?) } catch { error => refusal(error) }
 }
 
 pub fn refusal(error: tailscale.ApiError) -> Answer {
@@ -44,10 +56,12 @@ pub fn refusal(error: tailscale.ApiError) -> Answer {
         .Offline => .Failed("Tailscale isn’t answering. Check that its service is running.")
         .TimedOut => .Failed("Tailscale took too long to answer. Try again.")
         .Conflict => .Failed("Something else changed these settings at the same time. Try again.")
-        .Refused { message, .. } => .Failed("Tailscale refused: ${message}.")
+        .Refused { message, .. } => .Failed("Tailscale refused: ${full_stop(message)}")
         .Garbled(what) => .Failed("Grayscale couldn’t read ${what} from Tailscale.")
     }
 }
+
+priv fn full_stop(message: str) -> str { if message.ends_with(".") { message.clone() } else { "${message}." } }
 
 priv fn ping(address: str) -> Answer needs { tailscale.Daemon } {
     try { pong_words(tailscale.ping(address, .Disco, 5_000)?) } catch {
@@ -62,5 +76,7 @@ pub fn pong_words(pong: tailscale.Pong) -> Answer {
         .PeerRelay(_) => "through a relay in your tailnet"
         .Derp(code) => "relayed through ${place(code)}"
     }
-    .Pong("${std.text.fmt_f64_fixed(pong.latency_ms, if pong.latency_ms < 10.0 { 1 } else { 0 })} ms, ${path}")
+    .Pong { ms: pong.latency_ms, words: "${delay_words(pong.latency_ms)}, ${path}" }
 }
+
+pub fn delay_words(ms: f64) -> str { "${std.text.fmt_f64_fixed(ms, if ms < 10.0 { 1 } else { 0 })} ms" }

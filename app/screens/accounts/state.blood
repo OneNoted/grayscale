@@ -1,6 +1,6 @@
 namespace grayscale.accounts
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
 @derive(Copy)
 pub struct State {}
@@ -11,4 +11,29 @@ pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grays
     match move msg { .Ask(ask) => .Some(move ask) }
 }
 
-pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}
+pub fn title(account: tailscale.Account) -> str { if account.tailnet.is_empty() { account.user.login.clone() } else { account.tailnet.clone() } }
+
+pub fn switching(account: tailscale.Account) -> Job { .Switch { id: account.id.clone(), title: title(account) } }
+
+priv fn content() -> ui.Id { grayscale.page_id().child("accounts").child("scroll").child("page").child("content") }
+
+pub fn ask_to_sign_out(w: grayscale.World) -> grayscale.Ask {
+    let login = match w.me() { .Some(me) => me.login.clone(), .None => "your account" }
+    .Confirm(grayscale.Question {
+        title: "Sign out of ${w.tailnet_name()}?"
+        words: "This device leaves the tailnet and the other devices can’t reach it. To come back, sign in again as ${login}. An admin may have to approve this device again."
+        verb: "Sign out"
+        ask: Box.new(grayscale.Ask.Accounts(.SignOut))
+        back: content().child("current").child("body").child("panel").child("actions").child("sign-out")
+    })
+}
+
+pub fn ask_to_remove(account: tailscale.Account) -> grayscale.Ask {
+    .Confirm(grayscale.Question {
+        title: "Remove ${title(account)}?"
+        words: "Grayscale forgets ${account.user.login} on this device. To use it again, sign in again. An admin can still see this device in ${title(account)} until they remove it there."
+        verb: "Remove account"
+        ask: Box.new(grayscale.Ask.Accounts(.Remove(account.id.clone())))
+        back: content().child("others").child("body").child("panel").child(account.id).child("remove").child("button")
+    })
+}

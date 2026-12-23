@@ -1,0 +1,55 @@
+namespace grayscale
+
+fn hear(inbox: std.sync.Channel<Event>, mut s: State, done: |State| -> bool) needs { std.sys.Clock } {
+    for _ in 0..400 {
+        while inbox.try_recv() is .Ok(event) { grayscale.tests.told(mut s, .Arrived(move event)) }
+        if done(s) { return }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+test "a change made in a terminal shows up by itself" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let socket = folder.join("d.sock")?
+        let ready = std.sync.WaitFlag.new()
+        defer ready.close()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        let quit = std.sync.WaitFlag.new()
+        defer quit.close()
+        let inbox = std.sync.Channel.unbounded<Event>()
+        defer inbox.release()
+        let nudges = std.sync.Channel.new<bool>(1)
+        defer nudges.release()
+        let window = std.sync.Shared.new_atomic<u64>(0)
+        defer window.release_atomic()
+        scope {
+            let server = fork { faked.run(socket, .Home, 20, ready, stop) ?? () }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert ready.wait_timeout(2_000_000_000)
+            let poller = fork {
+                provide { tailscale.Daemon.Unix(socket.clone()) } {
+                    let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                    poll(mailbox, nudges, 20)
+                    mailbox.close()
+                }
+            }
+            let listener = fork {
+                provide { tailscale.Daemon.Unix(socket.clone()) } {
+                    let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                    listen(mailbox, nudges, quit)
+                    mailbox.close()
+                }
+            }
+            defer { nudges.close(); quit.notify_all(); std.tasks.Task.join_ok(move poller); std.tasks.Task.join_ok(move listener) }
+            let s = State {}
+            hear(inbox, mut s) { s => s.world.saved is .Some(_) && s.world.accounts is .Known { .. } }
+            provide { tailscale.Daemon.Unix(socket.clone()) } { let _ = tailscale.edit(.Ssh(true))? }
+            hear(inbox, mut s) { s => s.world.saved is .Some(prefs) && prefs.ssh }
+            assert s.world.prefs() is .Some(prefs) && prefs.ssh
+            assert s.world.others().len() == 1
+        }
+    }
+}

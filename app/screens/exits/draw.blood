@@ -1,0 +1,50 @@
+namespace grayscale.exits
+
+pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let width = room(w)
+    v.key(.Down, ui.Mods {}, .Step(1))
+    v.key(.Up, ui.Mods {}, .Step(-1))
+    v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
+        draw_head(s, w, t, width, mut v)
+        let main = if is_wide(w) { width - ASIDE - GAP } else { width }
+        v.row("columns", ui.Box { w: .Fixed(width + 24.0), h: .Fill, gap: GAP - 12.0 }) { mut v =>
+            draw_rows(s, w, t, main + 24.0, mut v)
+            if is_wide(w) {
+                v.scroll("aside", ui.Box { w: .Fixed(ASIDE), h: .Fill }) { mut v =>
+                    v.col("inner", ui.Box { gap: GAP, pad: ui.Insets { top: 12.0, bottom: GAP } }) { mut v =>
+                        draw_now(w, t, mut v)
+                        draw_options(w, t, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { w: .Fixed(width), h: .Fixed(HEAD), gap: 12.0, align: .Center, pad: ui.Insets { top: 24.0, bottom: 4.0 } }) { mut v =>
+        t.word(mut v, "name", "Exit nodes", if width < 620.0 { .Title } else { .Heading }, .Text)
+        v.space()
+        v.col("find", ui.Box { w: .Fixed(std.f32.clamp(width * 0.4, 200.0, 320.0)) }) { mut v =>
+            t.search(mut v, "search", grayscale.SearchBox { label: "Country, city or name", value: s.query.clone() }, .Search("")) { move query => .Search(move query) }
+        }
+        t.icon_button(mut v, "measure", grayscale.IconButton { icon: .Ping, name: "Ping all", phase: if is_measuring(s, w) { .Busy } else { .Ready }, w: 36.0, h: 36.0 }, .Measure)
+    }
+}
+
+priv fn draw_rows(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let height = list_height(w)
+    let at = s.list.shown()
+    v.stack("rows", ui.Box { w: .Fixed(width), h: .Fixed(height) }) { mut v =>
+        v.list("list", ui.Box { h: .Fixed(height) }, at) { mut v =>
+            for row in at.first..at.end {
+                let chosen = s.at is .Some(chosen) && chosen == row
+                v.col_at("row", row, ui.Box { h: .Fixed(s.rows[row].height()) }) { mut v => draw_row(s, s.rows[row], w, t, width, chosen, mut v) }
+            }
+        }
+        let total: f32 = 0.0
+        for row in s.rows { total += row.height() }
+        t.scrollbar(mut v, height, total, ui.engine.points(s.list.offset()))
+    }
+    v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
+}

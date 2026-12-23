@@ -1,0 +1,39 @@
+namespace grayscale.accounts
+
+@derive(Eq, Show)
+pub enum Job {
+    Switch { id: str, title: str }
+    Add
+    Remove { id: str }
+    SignOut
+}
+
+@derive(Eq, Show)
+pub enum Answer { Switched, Added, Removed { id: str }, SignedOut }
+
+pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon } {
+    try {
+        match job {
+            .Switch { id, .. } => { tailscale.switch_account(id)?; grayscale.Answer.Accounts(.Switched) }
+            .Add => { tailscale.add_account()?; grayscale.Answer.Accounts(.Added) }
+            .Remove(id) => { tailscale.remove_account(id)?; grayscale.Answer.Accounts(.Removed(id.clone())) }
+            .SignOut => { tailscale.sign_out()?; grayscale.Answer.Accounts(.SignedOut) }
+        }
+    } catch { error => grayscale.refusal(error) }
+}
+
+pub fn begin(mut w: grayscale.World, job: Job) { if job is .Switch { title, .. } { w.start_switching(title) } }
+
+pub fn settle(mut w: grayscale.World, answer: Answer) -> Option<grayscale.Ask> {
+    match answer {
+        .Switched => w.land()
+        .Added => return .Some(.SignIn)
+        .Removed(id) => w.accounts = match w.accounts {
+            .Known { all, current } => .Known { all: [account.clone() for account in all if account.id != id], current: current.clone() }
+            .Unread => .Unread
+            .Barred => .Barred
+        }
+        .SignedOut => {}
+    }
+    .None
+}

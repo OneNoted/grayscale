@@ -1,14 +1,33 @@
 namespace grayscale.exits
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
-@derive(Copy)
-pub struct State {}
-
-pub enum Msg { Ask { ask: grayscale.Ask } }
-
-pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grayscale.Ask> {
-    match move msg { .Ask(ask) => .Some(move ask) }
+pub enum Row {
+    Now
+    Automatic
+    Heading { words: str }
+    Node { at: u64, title: str, detail: str, code: str, depth: u64 }
+    Place { key: str, title: str, detail: str, code: str, depth: u64, best: u64, nodes: Vec<u64>, open: bool }
+    Nothing
+    Options
 }
 
-pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}
+pub struct State {
+    pub query: str = ""
+    pub open: Vec<str> = []
+    pub rows: Vec<Row> = []
+    pub at: Option<u64> = .None
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    pub waiting: Vec<Job> = []
+}
+
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Search { query: str }
+    Toggle { place: str }
+    Step { by: i64 }
+    Scroll { dy: f32 }
+    Measure
+}
+
+pub fn Row.is_choice(row: Row) -> bool { row is .Automatic | .Node { .. } | .Place { .. } }

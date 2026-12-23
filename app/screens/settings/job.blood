@@ -1,0 +1,60 @@
+namespace grayscale.settings
+
+@derive(Copy, Eq, Show)
+pub enum Motion { Desktop, Reduced }
+
+pub const MOTIONS: [Motion; 2] = [.Desktop, .Reduced]
+
+@derive(Copy, Eq, Show)
+pub enum Job {
+    Check
+    Remember { motion: Motion }
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Checked { update: tailscale.Update }
+    Unchecked { why: str }
+}
+
+@derive(Eq, Show)
+pub enum Check {
+    Unasked
+    Asking
+    Answered { answer: Answer }
+}
+
+pub fn Job.perform(job: Job, folder: str) -> grayscale.Answer needs { tailscale.Daemon, std.sys.Fs } {
+    match job {
+        .Check => check()
+        .Remember(motion) => remember(folder, motion)
+    }
+}
+
+priv fn check() -> grayscale.Answer needs { tailscale.Daemon } {
+    try { grayscale.Answer.Settings(.Checked(tailscale.check_for_update()?)) } catch {
+        error => {
+            let why = match grayscale.refusal(error) { .Failed(why) => why.clone(), _ => "Only the operator of this device can check for updates." }
+            .Settings(.Unchecked(why))
+        }
+    }
+}
+
+priv fn remember(folder: str, motion: Motion) -> grayscale.Answer needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write_atomic(std.path.join(folder, "motion"), std.bytes.of_str(if motion is .Reduced { "reduced" } else { "desktop" }))?
+        grayscale.Answer.Done
+    } catch { std.sys.IoError { .. } => grayscale.Answer.Failed("Grayscale couldn’t save your motion choice in ${folder}.") }
+}
+
+pub fn remembered_motion(folder: str) -> Motion needs { std.sys.Fs } {
+    let words = std.sys.Fs.read_text(std.path.join(folder, "motion")) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => { return .Desktop }
+    }
+    if words.trim() == "reduced" { .Reduced } else { .Desktop }
+}
+
+pub fn begin(mut s: State, job: Job) { if job is .Check { s.update = .Asking } }
+
+pub fn settle(mut s: State, answer: Answer) { s.update = .Answered(answer.clone()) }

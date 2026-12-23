@@ -10,9 +10,13 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, 
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
 | `mise run faked` | Build the pretend daemon |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
-| `dist/grayscale-dev --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
+| `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
 
 Name test files when you run `blood test` by hand, such as `blood test tailscale/*_tests.blood`. A folder target gives the same result but rescans the whole workspace, which takes about 22 seconds after an edit instead of 2.
+
+Always pass `--screen` for pictures. The headless host plays a fixed input script that includes Ctrl K, and `--screen` puts the app back.
+
+Unset `DISPLAY` too. NVIDIA's Vulkan driver opens an X connection when it loads, even for a Wayland window. If the X server is stuck, every Vulkan program that has `DISPLAY` waits forever.
 
 ## Packages
 
@@ -40,6 +44,10 @@ A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_su
 ## Screens
 
 Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for the worker.
+
+The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, which adds the changes that are still on their way, and change them with `Ask.Change`. The switch then turns at once and goes back by itself if the daemon refuses. `Ask.Confirm` opens a dialog with Cancel focused.
+
+A control inside a virtual list sets `listed: true`. The focus ring needs an input handler, and that would keep the wheel from reaching the list.
 
 ## Pinned dependencies
 

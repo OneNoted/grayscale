@@ -1,0 +1,72 @@
+namespace grayscale
+
+pub enum Accounts {
+    Unread
+    Barred
+    Known { all: Vec<tailscale.Account>, current: str }
+}
+
+@derive(Eq, Show)
+pub enum Moving {
+    Settled
+    Switching { from: str, to: str, landed: bool, waited: bool }
+}
+
+pub fn read_accounts() -> Accounts needs { tailscale.Daemon } {
+    let found = try {
+        let current = match tailscale.current_account()? { .Some(account) => account.id.clone(), .None => "" }
+        Accounts.Known { all: tailscale.accounts()?, current }
+    }
+    match move found { .Ok(known) => move known, .Err(error) => if error is .Forbidden(_) { .Barred } else { .Unread } }
+}
+
+fn identity(status: tailscale.Status) -> str {
+    let this = match status.this { .Some(peer) => peer.id.clone(), .None => "" }
+    "${this}/${status.backend is .NeedsLogin}"
+}
+
+fn catch_up(mailbox: Mailbox) needs { tailscale.Daemon, Wake } {
+    if (try tailscale.prefs()) is .Ok(prefs) { mailbox.post(.Prefs(prefs.clone())) }
+    mailbox.post(.Accounts(read_accounts()))
+}
+
+pub fn World.this_id(w: World) -> str { match w.known.this { .Some(this) => this.id.clone(), .None => "" } }
+
+pub fn World.start_switching(mut w: World, to: str) {
+    w.moving = .Switching { from: w.this_id(), to: to.clone(), landed: false, waited: false }
+}
+
+pub fn World.land(mut w: World) {
+    if w.moving is .Switching { from, to, .. } { w.moving = .Switching { from: from.clone(), to: to.clone(), landed: true, waited: false } }
+}
+
+fn World.is_stale(mut w: World, status: tailscale.Status) -> bool {
+    let .Switching { from, to, landed, waited } = w.moving.clone() else { return false }
+    let this = match status.this { .Some(peer) => peer.id.clone(), .None => "" }
+    if this == from && !(landed && waited) {
+        w.moving = .Switching { from, to, landed, waited: landed }
+        return true
+    }
+    if this != from { w.forget() }
+    w.moving = .Settled
+    false
+}
+
+priv fn World.forget(mut w: World) {
+    w.traffic = Traffic {}
+    w.ping = .None
+    w.delays = Map.new()
+    w.suggested = ""
+}
+
+pub fn World.others(w: World) -> Vec<tailscale.Account> {
+    match w.accounts {
+        .Known { all, current } => [account.clone() for account in all if account.id != current]
+        .Unread | .Barred => []
+    }
+}
+
+pub fn World.tailnet_name(w: World) -> str {
+    if w.moving is .Switching { to, .. } { return to.clone() }
+    if w.known.tailnet.is_empty() { "Tailscale" } else { w.known.tailnet.clone() }
+}

@@ -24,6 +24,7 @@ pub enum Journey {
     Starting
     Connected
     Lost
+    Switching { to: str }
 }
 
 @derive(Copy, Eq)
@@ -40,12 +41,21 @@ pub struct World {
     pub copied: str = ""
     pub running: Vec<Job> = []
     pub ping: Option<Pong> = .None
+    pub saved: Option<tailscale.Prefs> = .None
+    pub accounts: Accounts = .Unread
+    pub moving: Moving = .Settled
+    pub suggested: str = ""
+    pub delays: Map<str, Delay> = Map.new()
     pub window: Viewport = Viewport { w: 1100.0, h: 720.0 }
 }
+
+@derive(Copy, Eq, Show)
+pub enum Delay { Took { ms: f64 }, Silent }
 
 pub struct Pong { pub device: str, pub words: str, pub reached: bool }
 
 pub fn World.journey(w: World) -> Journey {
+    if w.moving is .Switching { to, .. } { return .Switching(to.clone()) }
     match w.link {
         .Looking => .Looking
         .Missing(error) => match error {
@@ -67,7 +77,7 @@ pub fn World.journey(w: World) -> Journey {
     }
 }
 
-pub fn World.is_on(w: World) -> bool { w.journey() is .Connected | .Starting | .Lost }
+pub fn World.is_on(w: World) -> bool { w.journey() is .Connected | .Starting | .Lost | .Switching(_) }
 
 pub fn World.can_turn(w: World) -> bool { w.journey() is .Connected | .Starting | .Stopped }
 
@@ -88,6 +98,10 @@ pub fn World.is_this(w: World, peer: tailscale.Peer) -> bool {
 
 pub fn World.exit_node(w: World) -> Option<view tailscale.Peer> {
     let devices = w.devices()
+    if w.saved is .Some(prefs) {
+        if prefs.exit is .Direct { return .None }
+        if prefs.exit is .Device(id) { return w.device(id) }
+    }
     for i in 0..devices.len() { if devices[i].exit_node { return .Some(devices[i]) } }
     .None
 }
@@ -111,16 +125,18 @@ pub fn World.online_count(w: World) -> u64 {
 pub fn World.arrive(mut w: World, move status: tailscale.Status, now: std.time.Timestamp, tick: u64) {
     w.now = now
     w.known_at = now
+    w.link = .Live
+    if w.is_stale(status) { return }
     w.traffic.note(status, tick)
     if status.this is .Some(this) && !this.id.is_empty() { status.peers.insert(0, this.clone()) ?? () }
     if w.turn is .Turning(on) && on == (status.backend is .Running) { w.turn = .Settled }
     w.known = move status
-    w.link = .Live
 }
 
 pub fn World.lose(mut w: World, move error: tailscale.ApiError, now: std.time.Timestamp) {
     w.now = now
     w.turn = .Settled
+    w.moving = .Settled
     w.link = match w.link {
         .Live | .Lost => .Lost
         .Looking | .Missing(_) => .Missing(move error)
@@ -140,6 +156,8 @@ pub const SIDEBAR: f32 = 232.0
 pub const RAIL: f32 = 72.0
 
 pub fn World.is_narrow(w: World) -> bool { w.window.w < 940.0 }
+
+pub fn World.is_short(w: World) -> bool { w.window.h < 600.0 }
 
 pub fn World.page_width(w: World) -> f32 { w.window.w - (if w.is_narrow() { RAIL } else { SIDEBAR }) }
 

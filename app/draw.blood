@@ -30,7 +30,7 @@ priv fn shortcuts(mut v: ui.View<Msg>) {
 
 priv fn draw_page(s: State, mut v: ui.View<Msg>) {
     let journey = s.world.journey()
-    if journey.has_page() {
+    if journey.has_page() && !s.screen.works_during(journey) {
         v.scope("journey", { move ask => Msg.Ask(move ask) }) { mut v => draw_journey(s.world, journey, s.theme, mut v) }
         return
     }
@@ -42,7 +42,7 @@ priv fn draw_page(s: State, mut v: ui.View<Msg>) {
         .Serve => v.scope("serve", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw(s.serve, s.world, s.theme, mut v) }
         .Network => v.scope("network", { move msg => Msg.Network(move msg) }) { mut v => network.draw(s.network, s.world, s.theme, mut v) }
         .Accounts => v.scope("accounts", { move msg => Msg.Accounts(move msg) }) { mut v => accounts.draw(s.accounts, s.world, s.theme, mut v) }
-        .Settings => v.scope("settings", { move msg => Msg.Settings(move msg) }) { mut v => settings.draw(s.settings, s.world, s.theme, mut v) }
+        .Settings => v.scope("settings", { move msg => Msg.Settings(move msg) }) { mut v => settings.draw(s.settings, s.world, s.choice, s.motion, s.theme, mut v) }
     }
 }
 
@@ -62,6 +62,7 @@ priv fn draw_overlay(s: State, mut v: ui.View<Msg>) {
         .Palette(state) => palette.draw(state, s.world, s.theme, mut v)
         .Operator => draw_operator(s, mut v)
         .Shortcuts => draw_shortcuts(s, mut v)
+        .Confirm(question) => draw_question(question, s.world, s.theme, mut v)
     }
 }
 

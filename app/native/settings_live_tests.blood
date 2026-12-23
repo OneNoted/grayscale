@@ -1,0 +1,49 @@
+namespace grayscale.tests
+
+test "every setting saves, and a refusal goes back with the daemon’s reason" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let socket = folder.join("d.sock")?
+        let ready = std.sync.WaitFlag.new()
+        defer ready.close()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        scope {
+            let server = fork { faked.run(socket, .Home, 20, ready, stop) ?? () }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(socket.clone()) } {
+                let s = grayscale.State {}
+                synced(mut s, tailscale.status()?)
+                told(mut s, .Arrived(.Prefs(tailscale.prefs()?)))
+                let edits: Vec<tailscale.Edit> = [
+                    .AcceptRoutes(false), .MagicDns(false), .ShieldsUp(true), .ShieldsUp(false), .Ssh(true), .WebClient(true), .AllowLan(true)
+                    .HostName("north-star"), .Subnets(["10.9.0.0/16"]), .AutoUpdate(.Install), .Operator("maya"), .RunExitNode(true)
+                ]
+                for edit in edits {
+                    let expected = grayscale.applied(tailscale.prefs()?, edit)
+                    told(mut s, .Ask(.Change(edit.clone())))
+                    assert s.world.prefs() == .Some(expected.clone())
+                    carry_out(mut s)?
+                    assert tailscale.prefs()? == expected
+                    assert s.world.saved == .Some(expected)
+                }
+
+                told(mut s, .Ask(.UseExit(.Automatic)))
+                carry_out(mut s)?
+                assert s.world.exit_choice() is .Direct
+                let .Some(toast) = s.toast else { assert false; return }
+                assert toast.words == "Tailscale refused: Cannot advertise an exit node and use an exit node at the same time."
+
+                let funnel = "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"aurora.example.com:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:1\"}}}},\"AllowFunnel\":{\"aurora.example.com:443\":true}}"
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "serve-config", body: std.bytes.of_str(funnel) })?
+                told(mut s, .Ask(.Change(.ShieldsUp(true))))
+                carry_out(mut s)?
+                assert s.world.prefs() is .Some(prefs) && !prefs.shields_up
+                let .Some(refusal) = s.toast else { assert false; return }
+                assert refusal.words == "Tailscale refused: Cannot enable shields-up when Funnel is enabled."
+            }
+        }
+    }
+}

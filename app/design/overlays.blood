@@ -51,4 +51,5 @@ pub fn Theme.menu_item<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str,
         t.line(mut v, "label", label, .Label, .Text)
         if chosen { t.icon(mut v, "check", .Check, 16.0, t.c.accent) }
     }
+    takes_ring(mut v)
 }

@@ -1,0 +1,31 @@
+namespace grayscale
+
+@inline
+pub fn Theme.setting<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, control: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            t.line(mut v, "title", title, .Label, .Text)
+            if !words.is_empty() { t.prose(mut v, "detail", words, .Small, .Secondary) }
+        }
+        control(mut v)
+    }
+}
+
+@inline
+pub fn Theme.group<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, width: f32, body: |mut ui.View<Msg>| -> ()) {
+    let narrow = width < 760.0
+    let aside = std.f32.clamp(width * 0.28, 216.0, 320.0)
+    let shape = ui.Box { w: .Fixed(width), gap: if narrow { 8.0 } else { 32.0 } }
+    let group = if narrow { v.open_col(key, shape) } else { v.open_row(key, shape) }
+    defer v.end(move group)
+    let head = if narrow { ui.Box { gap: 4.0, pad: ui.Insets.xy(16.0, 0.0) } } else { ui.Box { w: .Fixed(aside), gap: 4.0, pad: ui.Insets { top: 16.0 } } }
+    v.col("head", head) { mut v =>
+        t.line(mut v, "title", title, .Strong, .Text)
+        if !words.is_empty() { t.prose(mut v, "words", words, .Small, .Secondary) }
+    }
+    v.col("body", ui.Box { w: .Fixed(if narrow { width } else { std.f32.min(width - aside - 32.0, 720.0) }) }) { mut v => t.panel(mut v, "panel") { mut v => body(mut v) } }
+}
+
+pub fn Theme.hint<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str) {
+    v.row(key, ui.Box { pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v => t.prose(mut v, "words", words, .Small, .Secondary) }
+}

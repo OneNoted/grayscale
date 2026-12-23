@@ -1,0 +1,59 @@
+namespace grayscale.exits
+
+@derive(Eq, Show)
+pub enum Job {
+    Suggest
+    Measure { device: str, address: str }
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Suggested { device: str }
+    Measured { device: str, delay: grayscale.Delay }
+}
+
+priv const PATIENCE_MS: u64 = 1_500
+
+pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon } {
+    match job {
+        .Suggest => {
+            let best = if (try tailscale.suggested_exit_node()) is .Ok(.Some(best)) { best.id.clone() } else { "" }
+            .Exits(.Suggested(best))
+        }
+        .Measure { device, address } => {
+            let pong: Option<tailscale.Pong> = try tailscale.ping(address, .Disco, PATIENCE_MS)
+            let delay = if pong is .Some(heard) { grayscale.Delay.Took(heard.latency_ms) } else { grayscale.Delay.Silent }
+            .Exits(.Measured { device: device.clone(), delay })
+        }
+    }
+}
+
+pub fn leave_through(choice: tailscale.ExitChoice) -> grayscale.Answer needs { tailscale.Daemon } {
+    let answer = grayscale.change(.Exit(choice.clone()))
+    if choice is .Automatic && answer is .Changed(prefs) && !(prefs.exit is .Automatic) {
+        return .Failed("This version of Tailscale can’t choose an exit node by itself. Choose one from the list.")
+    }
+    move answer
+}
+
+pub fn chooses_by_itself(version: str) -> bool {
+    let parts = version.split(".")
+    if parts.len() < 2 { return false }
+    let major = std.num.parse_u64(parts[0]) ?? 0
+    major > 1 || (major == 1 && (std.num.parse_u64(parts[1]) ?? 0) >= 86)
+}
+
+pub fn settle(mut s: State, mut w: grayscale.World, answer: Answer) -> Option<grayscale.Ask> {
+    match answer {
+        .Suggested(device) => w.suggested = device.clone()
+        .Measured { device, delay } => {
+            w.delays.insert(device.clone(), delay)
+            if !s.waiting.is_empty() && s.waiting.try_remove(0) is .Some(next) { return .Some(.Exits(move next)) }
+        }
+    }
+    .None
+}
+
+pub fn is_measuring(s: State, w: grayscale.World) -> bool {
+    !s.waiting.is_empty() || w.running.any { job => job is .Exits(inner) && inner is .Measure { .. } }
+}

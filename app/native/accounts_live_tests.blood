@@ -1,0 +1,51 @@
+namespace grayscale.tests
+
+test "accounts switch, sign out and come back through the sign-in journey" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let socket = folder.join("d.sock")?
+        let ready = std.sync.WaitFlag.new()
+        defer ready.close()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        scope {
+            let server = fork { faked.run(socket, .Home, 20, ready, stop) ?? () }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(socket.clone()) } {
+                let s = grayscale.State {}
+                synced(mut s, tailscale.status()?)
+                told(mut s, .Arrived(.Accounts(grayscale.read_accounts())))
+                assert s.world.others().len() == 1
+
+                told(mut s, .Ask(.Accounts(grayscale.accounts.switching(s.world.others()[0]))))
+                assert s.world.journey() is .Switching(_)
+                carry_out(mut s)?
+                assert s.world.journey() is .Connected
+                assert s.world.tailnet_name() == "Paper Kite Studio"
+
+                told(mut s, .Arrived(.Accounts(grayscale.read_accounts())))
+                told(mut s, .Ask(.Accounts(.Remove(s.world.others()[0].id.clone()))))
+                carry_out(mut s)?
+                assert s.world.others().is_empty()
+                assert tailscale.accounts()?.len() == 1
+
+                told(mut s, .Ask(grayscale.accounts.ask_to_sign_out(s.world)))
+                told(mut s, .Ask(.Dismiss))
+                carry_out(mut s)?
+                assert s.world.journey() is .Connected
+                told(mut s, .Ask(.Accounts(.SignOut)))
+                carry_out(mut s)?
+                assert s.world.journey() is .SignedOut
+                assert tailscale.accounts()?.is_empty()
+
+                s.screen = .Accounts
+                told(mut s, .Ask(.Accounts(.Add)))
+                carry_out(mut s)?
+                assert s.jobs.contains(grayscale.Job.SignIn)
+                assert s.screen is .Overview
+            }
+        }
+    }
+}

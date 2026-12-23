@@ -70,8 +70,10 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         out.push(Entry { icon: .Power, title: if on { "Disconnect" } else { "Connect" }, hint: "Tailscale", ask: .Connect(!on) })
     }
     if w.journey() is .SignedOut { out.push(Entry { icon: .Key, title: "Sign in", hint: "Tailscale", ask: .SignIn }) }
+    if !(w.journey().has_page()) { out.push(Entry { icon: .Exit, title: "Choose exit node", hint: "Exit nodes", ask: .BrowseExits }) }
+    for account in w.others() { out.push(Entry { icon: .Person, title: "Switch to ${grayscale.accounts.title(account)}", hint: account.user.login.clone(), ask: .Accounts(grayscale.accounts.switching(account)) }) }
     if w.exit_node() is .Some(node) {
-        out.push(Entry { icon: .Exit, title: "Stop using exit node", hint: node.name.clone(), ask: .UseExit("") })
+        out.push(Entry { icon: .Exit, title: "Stop using exit node", hint: node.name.clone(), ask: .UseExit(.Direct) })
     }
     if w.known.this is .Some(this) && !this.ips.is_empty() {
         out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
@@ -85,11 +87,11 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     for peer in w.devices() {
         if !peer.offers_exit || !peer.online || peer.exit_node { continue }
-        out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .UseExit(peer.id.clone()) })
+        out.push(Entry { icon: .Exit, title: "Use ${peer.name} as exit node", hint: "Exit node", ask: .UseExit(.Device(peer.id.clone())) })
     }
     move out
 }
-pub fn field() -> ui.Id { ui.key("palette").child("place").child("panel").child("search").child("slot").child("field") }
+pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("panel").child("top").child("search").child("slot").child("field") }
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
     let width = std.f32.min(560.0, w.window.w - 48.0)

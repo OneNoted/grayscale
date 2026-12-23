@@ -1,0 +1,25 @@
+namespace grayscale
+
+@derive(Eq)
+pub struct Question {
+    pub title: str
+    pub words: str
+    pub verb: str
+    pub ask: Box<Ask>
+    pub back: ui.Id = ui.Id.none()
+}
+
+pub fn cancel_id() -> ui.Id { ui.key("root").child("confirm").child("place").child("panel").child("inner").child("actions").child("cancel") }
+
+pub fn draw_question(q: Question, w: World, t: Theme, mut v: ui.View<Msg>) {
+    t.dialog(mut v, "confirm", std.f32.min(480.0, w.window.w - 48.0), .None, .Ask(.Dismiss)) { mut v =>
+        v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+            t.prose(mut v, "title", q.title, .Title, .Text)
+            t.prose(mut v, "words", q.words, .Body, .Secondary)
+            v.row("actions", ui.Box { gap: 8.0, justify: .End, pad: ui.Insets { top: 8.0 } }) { mut v =>
+                t.button(mut v, "cancel", "Cancel", Button {}, .Ask(.Dismiss))
+                t.button(mut v, "go", q.verb, Button { tone: .Danger }, .Ask(q.ask.get()))
+            }
+        }
+    }
+}

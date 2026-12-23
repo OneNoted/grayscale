@@ -13,6 +13,7 @@ pub struct Button {
     pub phase: Phase = .Ready
     pub compact: bool = false
     pub wide: bool = false
+    pub listed: bool = false
 }
 
 pub fn Theme.button_style(t: Theme, tone: Tone, phase: Phase) -> ui.Style {
@@ -50,7 +51,7 @@ priv fn button_ink(tone: Tone, phase: Phase) -> Ink {
 pub fn Theme.button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, b: Button, move msg: Msg) {
     let ink = button_ink(b.tone, b.phase)
     let pad: f32 = if b.compact { 8.0 } else { 12.0 }
-    let style = v.style(ui.Style { pad: ui.Insets.xy(pad, 0.0), ..t.button_style(b.tone, b.phase) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(pad, 0.0), focus_for: v.scope_id().child(key), pressed_border: .Some(t.c.focus), ..t.button_style(b.tone, b.phase) })
     v.row(key, ui.Box {
         w: if b.wide { .Fill } else { .Hug }, h: .Fixed(if b.compact { 28.0 } else { 32.0 })
         gap: 8.0, align: .Center, justify: .Center, style
@@ -60,6 +61,7 @@ pub fn Theme.button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, b:
         else if b.icon is .Some(icon) { t.icon(mut v, "icon", icon, 16.0, t.ink(ink)) }
         t.word(mut v, "label", label, .Label, ink)
     }
+    if b.phase is .Ready && !b.listed { takes_ring(mut v) }
 }
 
 @derive(Copy, Eq)
@@ -73,10 +75,11 @@ pub struct IconButton {
     pub chosen: bool = false
     pub w: f32 = 32.0
     pub h: f32 = 32.0
+    pub listed: bool = false
 }
 
 pub fn Theme.icon_button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, b: IconButton, move msg: Msg) {
-    let base = t.button_style(.Plain, .Ready)
+    let base = ui.Style { focus_for: v.scope_id().child(key).child("button"), border_w: 1.0, border: .Some(ui.Color.clear()), pressed_border: .Some(t.c.focus), ..t.button_style(.Plain, .Ready) }
     let style = v.style(if b.chosen { ui.Style { bg: .Some(t.c.selected), hover_bg: .Some(t.c.selected), ..base } } else { base })
     let ink = if b.chosen { t.c.accent } else if b.phase is .Off { t.c.muted } else { t.c.secondary }
     v.stack(key, ui.Box.fixed(b.w, b.h)) { mut v =>
@@ -86,6 +89,7 @@ pub fn Theme.icon_button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, b: IconBu
             v.describe((if b.phase is .Ready { 0 } else { ui.DISABLED }) | (if b.chosen { ui.SELECTED } else { 0 }), b.name)
             if b.phase is .Busy { t.spinner(mut v, "busy", 20.0, ink) } else { t.icon(mut v, "icon", b.icon, 20.0, ink) }
         }
+        if b.phase is .Ready && !b.listed { takes_ring(mut v) }
         if v.is_hovered(id) { t.tip(mut v, b) }
     }
 }
@@ -125,7 +129,7 @@ pub fn Theme.toggle<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, on:
     let track = v.style(ui.Style {
         bg: .Some(ui.Color.mix_srgb(off_track, t.c.accent, slide)), corners: .Capsule
         border_w: 1.0, border: .Some(ui.Color.mix_srgb(t.c.edge, t.c.accent, slide))
-        opacity: if phase is .Off { 0.5 } else { 1.0 }
+        opacity: if phase is .Off { 0.5 } else { 1.0 }, focus_for: v.scope_id().child(key)
     })
     let thumb = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.c.secondary, t.c.on_accent, slide)), corners: .Circle })
     v.row(key, ui.Box { w: .Fixed(40.0), h: .Fixed(24.0), align: .Center, pad: ui.Insets { left: 4.0 + 16.0 * slide }, style: track }) { mut v =>
@@ -135,6 +139,7 @@ pub fn Theme.toggle<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, on:
         if phase is .Busy { t.spinner(mut v, "busy", 16.0, ui.Color.mix_srgb(t.c.text, t.c.on_accent, slide)) }
         else { v.rect("thumb", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: thumb }) }
     }
+    if phase is .Ready { takes_ring(mut v) }
 }
 
 @inline
@@ -143,11 +148,12 @@ pub fn Theme.segmented<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, labels: [st
         bg: .Some(t.c.canvas), border_w: 1.0, border: .Some(t.c.line)
         radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.all(4.0)
     })
-    let plain = v.style(ui.Style { radius: RADIUS_SMALL, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.c.hover), pressed_bg: .Some(t.c.pressed) })
+    let plain = ui.Style { radius: RADIUS_SMALL, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.c.hover), pressed_bg: .Some(t.c.pressed) }
     let fill = v.style(ui.Style { radius: RADIUS_SMALL, bg: .Some(t.c.layer), border_w: 1.0, border: .Some(t.c.edge), transition: .Curve(FEEDBACK) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(36.0), gap: 4.0, align: .Center, style: frame }) { mut v =>
         for i in 0..labels.len() {
-            v.stack_ix(i, ui.Box { w: .Hug, h: .Fixed(28.0), style: plain }) { mut v =>
+            let style = v.style(ui.Style { focus_for: v.scope_id().index(i), ..plain })
+            v.stack_ix(i, ui.Box { w: .Hug, h: .Fixed(28.0), style }) { mut v =>
                 v.on_click(pick(i))
                 v.describe(ui.SELECTABLE | (if i == chosen { ui.SELECTED } else { 0 }), labels[i])
                 if i == chosen {
@@ -158,6 +164,7 @@ pub fn Theme.segmented<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, labels: [st
                     t.word(mut v, "label", labels[i], .Label, if i == chosen { .Text } else { .Secondary })
                 }
             }
+            takes_ring(mut v)
         }
     }
 }
@@ -187,12 +194,13 @@ pub fn Theme.search<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, box: SearchBox
 }
 
 priv fn Theme.clear_button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, move msg: Msg) {
-    let style = v.style(ui.Style { radius: 6.0, ..t.button_style(.Plain, .Ready) })
+    let style = v.style(ui.Style { radius: 6.0, focus_for: v.scope_id().child(key), ..t.button_style(.Plain, .Ready) })
     v.row(key, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
         v.on_click(move msg)
         v.describe(0, "Clear search")
         t.icon(mut v, "icon", .Close, 16.0, t.c.secondary)
     }
+    takes_ring(mut v)
 }
 
 pub fn Theme.keycap<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str) {
@@ -202,7 +210,7 @@ pub fn Theme.keycap<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str) {
 
 @inline
 pub fn Theme.copyable<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, copied: str, copy: |str| -> Msg) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..t.button_style(.Plain, .Ready) })
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), focus_for: v.scope_id().child(key), ..t.button_style(.Plain, .Ready) })
     let done = copied == text
     v.row(key, ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style }) { mut v =>
         v.on_click(copy(text))
@@ -211,4 +219,5 @@ pub fn Theme.copyable<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, c
         if done { t.word(mut v, "done", "Copied", .Caption, .Success) }
         t.icon(mut v, "icon", if done { .Check } else { .Copy }, 16.0, if done { t.c.success } else { t.c.muted })
     }
+    takes_ring(mut v)
 }

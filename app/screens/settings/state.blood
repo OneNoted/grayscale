@@ -1,14 +1,88 @@
 namespace grayscale.settings
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
-@derive(Copy)
-pub struct State {}
-
-pub enum Msg { Ask { ask: grayscale.Ask } }
-
-pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grayscale.Ask> {
-    match move msg { .Ask(ask) => .Some(move ask) }
+pub struct State {
+    pub name: Option<str> = .None
+    pub name_error: str = ""
+    pub operator: Option<str> = .None
+    pub route: str = ""
+    pub route_error: str = ""
+    pub update: Check = .Unasked
 }
 
-pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Name { text: str }
+    SaveName
+    Operator { text: str }
+    SaveOperator
+    Route { text: str }
+    AddRoute
+    DropRoute { route: str }
+}
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<grayscale.Ask> {
+    let .Some(prefs) = w.prefs() else { return if msg is .Ask(ask) { .Some(ask.clone()) } else { .None } }
+    match move msg {
+        .Ask(ask) => return .Some(move ask)
+        .Name(text) => { s.name = .Some(move text); s.name_error = "" }
+        .SaveName => {
+            let name = (s.name ?? prefs.host_name.clone()).trim().clone()
+            if name == prefs.host_name { s.name = .None; return .None }
+            s.name_error = name_problem(name)
+            return .Some(if s.name_error.is_empty() { .Change(.HostName(name)) } else { .Focus(field_of("this", "name")) })
+        }
+        .Operator(text) => s.operator = .Some(move text)
+        .SaveOperator => {
+            let user = (s.operator ?? prefs.operator.clone()).trim().clone()
+            if user == prefs.operator { s.operator = .None; return .None }
+            return .Some(.Confirm(operator_question(user)))
+        }
+        .Route(text) => { s.route = move text; s.route_error = "" }
+        .AddRoute => match Route.read(s.route, prefs.subnets) {
+            .Fine(route) => {
+                let routes = prefs.subnets.clone()
+                routes.push(route.clone())
+                return .Some(.Change(.Subnets(move routes)))
+            }
+            .Wrong(why) => { s.route_error = why.clone(); return .Some(.Focus(field_of("routes", "add"))) }
+        }
+        .DropRoute(route) => return .Some(.Change(.Subnets([other.clone() for other in prefs.subnets if other != route])))
+    }
+    .None
+}
+
+pub fn State.saved(mut s: State, edit: tailscale.Edit) {
+    match edit {
+        .HostName(_) => s.name = .None
+        .Operator(_) => s.operator = .None
+        .Subnets(routes) => if Route.read(s.route, []) is .Fine(route) && routes.contains(route) { s.route = ""; s.route_error = "" }
+        _ => {}
+    }
+}
+
+pub fn name_problem(name: str) -> str {
+    if name.len() > 63 { return "Use 63 characters or fewer." }
+    for i in 0..name.len() {
+        let byte = name.byte(i)
+        let fine = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == ' ' || byte == '.' || byte == '_'
+        if !fine { return "Use letters from a to z, numbers and hyphens, such as living-room." }
+    }
+    ""
+}
+
+pub fn field_of(group: str, entry: str) -> ui.Id {
+    grayscale.page_id().child("settings").child("scroll").child("page").child("content").child(group).child("body").child("panel").child(entry).child("line").child("frame").child("slot").child("field")
+}
+
+priv fn operator_question(user: str) -> grayscale.Question {
+    let words = if user.is_empty() { "Grayscale can no longer change anything on this device unless it runs as root. You can still look at your devices." }
+        else { "Only ${user} and root can then change Tailscale on this device. If you use another account on this computer, Grayscale can no longer change anything for you." }
+    grayscale.Question {
+        title: if user.is_empty() { "Remove the operator?" } else { "Make ${user} the operator?" }, words
+        verb: if user.is_empty() { "Remove operator" } else { "Change operator" }
+        ask: Box.new(grayscale.Ask.Change(.Operator(user.clone())))
+        back: field_of("operator", "user")
+    }
+}

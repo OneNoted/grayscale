@@ -3,7 +3,7 @@ namespace grayscale.tests
 fn titles(s: grayscale.State) -> Vec<str> {
     match s.overlay {
         .Palette(state) => [state.entries[i].title.clone() for i in state.hits]
-        .None | .Operator | .Shortcuts => []
+        .None | .Operator | .Shortcuts | .Confirm(_) => []
     }
 }
 

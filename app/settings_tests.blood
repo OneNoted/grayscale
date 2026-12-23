@@ -1,0 +1,130 @@
+namespace grayscale.tests
+
+fn why(text: str, known: Vec<str>) -> str {
+    match grayscale.settings.Route.read(text, known) { .Fine(route) => "ok ${route}", .Wrong(why) => why.clone() }
+}
+
+fn configured() -> grayscale.State {
+    let s = connected()
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench", magic_dns: true, subnets: ["10.1.0.0/16"] })))
+    move s
+}
+
+fn prefs(s: grayscale.State) -> tailscale.Prefs { s.world.prefs() ?? tailscale.Prefs {} }
+
+test "a wrong network is explained" {
+    assert why(" 192.168.1.0/24 ", []) == "ok 192.168.1.0/24"
+    assert why("fd00:12::/48", []) == "ok fd00:12::/48"
+    assert why("", []) == "Enter a network, such as 192.168.1.0/24."
+    assert why("192.168.1.0", []) == "Add the size of the network after a slash, such as 192.168.1.0/24."
+    assert why("192.168.300.0/24", []) == "“192.168.300.0” isn’t an IP address. Enter a network, such as 192.168.1.0/24."
+    assert why("10.0.0.0/33", []) == "The number after the slash must be between 1 and 32."
+    assert why("10.0.0.0/x", []) == "The number after the slash must be between 1 and 32."
+    assert why("192.168.1.7/24", []) == "192.168.1.7/24 is an address inside a network. Enter 192.168.1.0/24 to share the whole network."
+    assert why("0.0.0.0/0", []) == "That is the whole internet. To share it, run this device as an exit node."
+    assert why("10.1.0.0/16", ["10.1.0.0/16"]) == "This device already shares 10.1.0.0/16."
+    for odd in ["1.2.3/24", "1.2.3.4.5/24", "01.2.3.4/24", "a::b::c/64", "12345::/16", "1.2.3.0/24/1", ":/8"] { assert !why(odd, []).starts_with("ok") }
+}
+
+test "a wrong network stays in the field and asks nothing of the daemon" {
+    let s = configured()
+    told(mut s, .Settings(.Route("192.168.1.7/24")))
+    told(mut s, .Settings(.AddRoute))
+    assert s.jobs.is_empty()
+    assert s.settings.route == "192.168.1.7/24"
+    assert !s.settings.route_error.is_empty()
+    told(mut s, .Settings(.Route("192.168.1.0/24")))
+    assert s.settings.route_error.is_empty()
+}
+
+test "a switch turns at once, ignores a second press and goes back when refused" {
+    let s = configured()
+    told(mut s, .Ask(.Change(.ShieldsUp(true))))
+    assert prefs(s).shields_up
+    told(mut s, .Ask(.Change(.ShieldsUp(false))))
+    assert s.jobs.len() == 1
+    let job = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job, answer: .Failed("Tailscale refused: Funnel is on.") }))
+    assert !prefs(s).shields_up
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "Tailscale refused: Funnel is on."
+}
+
+test "two different settings can change at the same time" {
+    let s = configured()
+    told(mut s, .Ask(.Change(.Ssh(true))))
+    told(mut s, .Ask(.Change(.MagicDns(false))))
+    assert prefs(s).ssh && !prefs(s).magic_dns
+    let job = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job, answer: .Forbidden }))
+    assert !prefs(s).ssh && !prefs(s).magic_dns
+    assert s.overlay is .Operator
+}
+
+test "removing a network can be undone" {
+    let s = configured()
+    told(mut s, .Settings(.DropRoute("10.1.0.0/16")))
+    assert prefs(s).subnets.is_empty()
+    let job = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job, answer: .Changed(tailscale.Prefs {}) }))
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "Stopped sharing 10.1.0.0/16."
+    assert toast.undo == .Some(grayscale.Ask.Change(.Subnets(["10.1.0.0/16"])))
+}
+
+test "a name is checked before it is sent" {
+    let s = configured()
+    told(mut s, .Settings(.Name("north*star")))
+    told(mut s, .Settings(.SaveName))
+    assert s.jobs.is_empty()
+    assert !s.settings.name_error.is_empty()
+    told(mut s, .Settings(.Name("north-star")))
+    told(mut s, .Settings(.SaveName))
+    assert s.jobs.len() == 1
+}
+
+test "changing the operator asks first" {
+    let s = configured()
+    told(mut s, .Settings(.Operator("theo")))
+    told(mut s, .Settings(.SaveOperator))
+    assert s.jobs.is_empty()
+    let .Confirm(question) = s.overlay else { assert false; return }
+    let ask = question.ask.get()
+    told(mut s, .Ask(ask))
+    assert s.overlay is .None
+    assert s.jobs.len() == 1
+}
+
+test "no known update is never called up to date" {
+    let words = grayscale.settings.check_words(.Answered(.Checked(.NoneKnown)))
+    assert words == "Tailscale doesn’t know of a newer version."
+    assert grayscale.settings.check_words(.Answered(.Checked(.Available { version: "1.108.0", urgent: false }))).starts_with("Version 1.108.0 is available.")
+}
+
+test "reduced motion holds whatever the desktop says" {
+    let s = configured()
+    assert !s.calm
+    told(mut s, .Ask(.Move(.Reduced)))
+    assert s.calm
+    told(mut s, .Arrived(.Finished { job: .ReadDesktop, answer: .Desktop { scheme: .Dark, calm: false } }))
+    assert s.calm
+    told(mut s, .Ask(.Move(.Desktop)))
+    assert !s.calm
+    told(mut s, .Arrived(.Finished { job: .ReadDesktop, answer: .Desktop { scheme: .Dark, calm: true } }))
+    assert s.calm
+}
+
+test "adding a network empties the field, and removing another keeps what is typed" {
+    let s = configured()
+    told(mut s, .Settings(.Route("192.168.1.0/24")))
+    told(mut s, .Settings(.AddRoute))
+    let job = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job, answer: .Changed(tailscale.Prefs { subnets: ["10.1.0.0/16", "192.168.1.0/24"] }) }))
+    assert s.settings.route.is_empty()
+    s.jobs = []
+    told(mut s, .Settings(.Route("172.16.")))
+    told(mut s, .Settings(.DropRoute("10.1.0.0/16")))
+    let removal = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job: removal, answer: .Changed(tailscale.Prefs { subnets: ["192.168.1.0/24"] }) }))
+    assert s.settings.route == "172.16."
+}

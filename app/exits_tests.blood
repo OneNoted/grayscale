@@ -1,0 +1,119 @@
+namespace grayscale.tests
+
+fn located(id: str, name: str, country: str, city: str, priority: u64) -> tailscale.Peer {
+    let place = tailscale.Location { country: country.clone(), country_code: std.text.upper(country[0..2].clone()), city: city.clone(), priority }
+    tailscale.Peer { offers_exit: true, location: .Some(place), ..device(id, name, true) }
+}
+
+fn travelled(count: u64) -> grayscale.State {
+    let status = network(.Running)
+    status.version = "1.106.6"
+    status.peers.push(located("t1", "se-sto-1", "Sweden", "Stockholm", 1))
+    status.peers.push(located("t2", "se-sto-2", "Sweden", "Stockholm", 9))
+    status.peers.push(located("t3", "se-got-1", "Sweden", "Gothenburg", 5))
+    status.peers.push(located("t4", "jp-tyo-1", "Japan", "Tokyo", 5))
+    for i in 0..count { status.peers.push(located("m${i}", "de-${i + 1000}", "Germany", "City ${i % 20 + 10}", 1)) }
+    let s = grayscale.State { screen: .Exits }
+    synced(mut s, move status)
+    move s
+}
+
+fn lines(s: grayscale.State) -> Vec<str> {
+    [match row {
+        .Now => "now"
+        .Automatic => "automatic"
+        .Heading(words) => "# ${words}"
+        .Node { title, .. } => title.clone()
+        .Place { title, detail, .. } => "${title}: ${detail}"
+        .Nothing => "nothing"
+        .Options => "options"
+    } for row in s.exits.rows]
+}
+
+test "exit nodes are grouped by country, and by device when nobody knows where they are" {
+    let s = travelled(0)
+    assert lines(s) == ["# Suggested", "automatic", "# In your tailnet", "amsterdam-exit", "# By location", "Japan", "Sweden: 2 cities, 3 exit nodes"]
+    told(mut s, .Exits(.Toggle("Sweden")))
+    assert lines(s)[6..].to_vec() == ["Sweden: 2 cities, 3 exit nodes", "Gothenburg", "Stockholm: 2 exit nodes"]
+    told(mut s, .Exits(.Toggle("Sweden/Stockholm")))
+    assert lines(s)[8..].to_vec() == ["Stockholm: 2 exit nodes", "se-sto-2", "se-sto-1"]
+    told(mut s, .Exits(.Toggle("Sweden")))
+    assert lines(s).len() == 7
+}
+
+test "using a country picks its best online exit node" {
+    let s = travelled(0)
+    let .Place { best, .. } = s.exits.rows[6] else { assert false; return }
+    assert s.world.devices()[best].name == "se-sto-2"
+}
+
+test "search opens the places it finds" {
+    let s = travelled(0)
+    told(mut s, .Exits(.Search("stock")))
+    assert lines(s) == ["# By location", "Sweden: Stockholm, 2 exit nodes", "Stockholm: 2 exit nodes", "se-sto-2", "se-sto-1"]
+    told(mut s, .Exits(.Search("atlantis")))
+    assert lines(s) == ["nothing"]
+}
+
+test "a narrow window keeps the current choice and the options in the list" {
+    let s = travelled(0)
+    told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 480.0, ..ui.WindowInfo {} }))
+    let shown = lines(s)
+    assert shown[0] == "now"
+    assert shown[shown.len() - 1] == "options"
+}
+
+test "arrow keys walk past headings and scroll a long list" {
+    let s = travelled(600)
+    told(mut s, .Exits(.Step(1)))
+    assert s.exits.at == .Some(1)
+    told(mut s, .Exits(.Step(1)))
+    assert s.exits.at == .Some(3)
+    told(mut s, .Exits(.Search("germany")))
+    assert s.exits.at is .None
+    assert s.exits.rows.len() > 600
+    let shown = s.exits.list.shown()
+    assert shown.end - shown.first < 20
+    told(mut s, .Exits(.Step(-1)))
+    assert s.exits.list.shown().end == s.exits.rows.len()
+}
+
+test "a suggested exit node comes first" {
+    let s = travelled(0)
+    told(mut s, .Arrived(.Suggested("t4")))
+    assert lines(s)[0..3].to_vec() == ["# Suggested", "automatic", "jp-tyo-1"]
+}
+
+test "automatic choice is offered from Tailscale 1.86" {
+    assert grayscale.exits.chooses_by_itself("1.86.0")
+    assert grayscale.exits.chooses_by_itself("1.106.6-tabc")
+    assert grayscale.exits.chooses_by_itself("2.0.1")
+    assert !grayscale.exits.chooses_by_itself("1.84.3")
+    assert !grayscale.exits.chooses_by_itself("")
+}
+
+test "undo returns to automatic choice" {
+    let s = travelled(0)
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { exit: .Automatic })))
+    told(mut s, .Ask(.UseExit(.Device("t4"))))
+    assert s.jobs == [grayscale.Job.UseExit { choice: .Device("t4"), before: .Automatic }]
+}
+
+test "pinging all asks one exit node at a time" {
+    let s = travelled(0)
+    told(mut s, .Exits(.Measure))
+    assert s.jobs.len() == 1
+    let first = s.jobs[0].clone()
+    s.jobs = []
+    told(mut s, .Arrived(.Finished { job: first, answer: .Exits(.Measured { device: "n4", delay: .Took(12.0) }) }))
+    assert s.world.delays.get_view("n4") is .Some(delay) && delay == grayscale.Delay.Took(12.0)
+    assert s.jobs.len() == 1
+}
+
+test "the last row stays reachable below the lost contact banner" {
+    let s = travelled(600)
+    told(mut s, .Exits(.Toggle("Germany")))
+    let before = s.exits.list.view
+    lost(mut s, .Offline)
+    assert s.exits.list.view == before - ui.engine.units(grayscale.BANNER)
+}

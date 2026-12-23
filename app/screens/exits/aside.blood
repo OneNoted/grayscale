@@ -1,0 +1,84 @@
+namespace grayscale.exits
+
+struct Now { title: str, words: str, ink: grayscale.Ink, choice: bool }
+
+priv fn now(w: grayscale.World) -> Now {
+    let automatic = w.exit_choice() is .Automatic
+    match w.exit_node() {
+        .Some(node) => {
+            let place = place_words(node)
+            let words = if !node.online { "${node.name} is offline, so this device can’t reach the internet. Stop using it or choose another." }
+                else if place.is_empty() { "Your internet traffic leaves from this device in your tailnet." }
+                else { "Your internet traffic leaves from ${place}." }
+            Now { title: node.name.clone(), words: if automatic && node.online { "${words} Tailscale chose it." } else { words }, ink: if node.online { .Accent } else { .Warning }, choice: true }
+        }
+        .None => match w.exit_choice() {
+            .Direct => Now { title: "None", words: "Your internet traffic leaves straight from this device.", ink: .Muted, choice: false }
+            .Automatic => Now { title: "Choosing", words: "Tailscale is looking for an exit node. Until it finds one, this device can’t reach the internet.", ink: .Warning, choice: true }
+            .Device(_) | .Address(_) => Now { title: "Unknown exit node", words: "The chosen exit node is no longer in your tailnet, so this device can’t reach the internet. Stop using it or choose another.", ink: .Warning, choice: true }
+        }
+    }
+}
+
+pub fn draw_now(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let now = now(w)
+    t.section(mut v, "now", "In use now") { mut v =>
+        v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
+            v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                t.icon(mut v, "icon", if now.ink is .Warning { .Warning } else { .Exit }, 24.0, t.ink(now.ink))
+                t.prose(mut v, "name", now.title, .Strong, .Text)
+            }
+            t.prose(mut v, "words", now.words, .Small, .Secondary)
+            if w.exit_node() is .Some(node) {
+                let samples = w.traffic.of(node.id)
+                if samples.len() >= 4 && grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: ASIDE - 32.0, h: 48.0 }, samples) }
+            }
+            if now.choice { v.row("actions", ui.Box {}) { mut v => t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) } }
+        }
+    }
+}
+
+pub fn draw_strip(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let now = now(w)
+    v.col("strip", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        t.panel(mut v, "panel") { mut v =>
+            v.row("now", ui.Box { h: .Fixed(NOW - 32.0), gap: 16.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                t.icon(mut v, "icon", if now.ink is .Warning { .Warning } else { .Exit }, 24.0, t.ink(now.ink))
+                v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                    t.line(mut v, "name", if now.choice { now.title.clone() } else { "No exit node in use" }, .Strong, .Text)
+                    t.prose(mut v, "detail", now.words, .Small, .Secondary)
+                }
+                if now.choice { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
+            }
+        }
+    }
+}
+
+pub fn draw_options(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let .Some(prefs) = w.prefs() else { return }
+    v.col("options", ui.Box { gap: GAP }) { mut v =>
+        t.section(mut v, "local", "While using an exit node") { mut v =>
+            t.setting(mut v, "lan", "Allow local network access", "Reach printers and other devices near you.") { mut v =>
+                t.toggle(mut v, "switch", "Allow local network access", prefs.allow_lan, .Ready, .Ask(.Change(.AllowLan(!prefs.allow_lan))))
+            }
+        }
+        t.section(mut v, "offer", "This device") { mut v =>
+            t.setting(mut v, "run", "Run as exit node", offer_words(w, prefs)) { mut v =>
+                t.toggle(mut v, "switch", "Run as exit node", prefs.runs_exit_node, .Ready, .Ask(.Change(.RunExitNode(!prefs.runs_exit_node))))
+            }
+            if prefs.runs_exit_node && !is_approved(w) {
+                v.row("approve", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => t.button(mut v, "open", "Approve in the admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(admin_page(w)))) }
+            }
+        }
+    }
+}
+
+priv fn is_approved(w: grayscale.World) -> bool { w.known.this is .Some(this) && this.offers_exit }
+
+priv fn admin_page(w: grayscale.World) -> str { match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN } }
+
+priv fn offer_words(w: grayscale.World, prefs: tailscale.Prefs) -> str {
+    if prefs.runs_exit_node { return if is_approved(w) { "Other devices can send their internet traffic through this one." } else { "Waiting for approval. An admin must approve this device before others can use it." } }
+    if !(prefs.exit is .Direct) { return "A device can’t use an exit node and be one at the same time. Stop using yours first." }
+    "Let other devices send their internet traffic through this one. An admin must approve it."
+}

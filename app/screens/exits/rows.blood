@@ -1,0 +1,106 @@
+namespace grayscale.exits
+
+priv const STEP: f32 = 40.0
+
+pub fn draw_row(s: State, row: Row, w: grayscale.World, t: grayscale.Theme, width: f32, chosen: bool, mut v: ui.View<Msg>) {
+    match row {
+        .Now => draw_strip(w, t, mut v)
+        .Automatic => draw_automatic(w, t, chosen, mut v)
+        .Heading(words) => v.row("heading", ui.Box { h: .Fill, align: .End, pad: ui.Insets { left: 12.0, bottom: 8.0 } }) { mut v => t.line(mut v, "words", words, .Label, .Secondary) }
+        .Node { at, title, detail, code, depth } => {
+            if at < w.devices().len() { draw_node(w.devices()[at], title, detail, code, depth, w, t, width, chosen, mut v) }
+        }
+        .Place { key, title, detail, code, depth, best, nodes, open } => {
+            if best >= w.devices().len() { return }
+            let used = w.exit_node() is .Some(node) && nodes.any { i => i < w.devices().len() && w.devices()[i].id == node.id }
+            draw_frame(t, depth, chosen, .Some(key.clone()), mut v) { mut v =>
+                draw_code(code, t, mut v)
+                draw_words(title, detail, true, used, if open { .Some(.ChevronDown) } else { .Some(.ChevronRight) }, t, mut v)
+                draw_delay(w.devices()[best], w, t, mut v)
+                draw_button(.Device(w.devices()[best].id.clone()), w.devices()[best].online, used, w, t, mut v)
+            }
+        }
+        .Nothing => draw_nothing(s, t, mut v)
+        .Options => v.col("options", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 24.0 } }) { mut v => draw_options(w, t, mut v) }
+    }
+}
+
+@inline
+priv fn draw_frame(t: grayscale.Theme, depth: u64, chosen: bool, opens: Option<str>, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let clear = ui.Color.clear()
+    let base = ui.Style { radius: grayscale.RADIUS_CONTROL, corners: .Squircle, bg: .Some(if chosen { t.c.selected } else { clear }), pad: ui.Insets { left: 12.0 + STEP * depth.to_f32(), right: 12.0 } }
+    let style = v.style(if opens is .Some(_) { ui.Style { hover_bg: .Some(if chosen { t.c.selected } else { t.c.hover }), pressed_bg: .Some(t.c.pressed), ..base } } else { base })
+    v.row("row", ui.Box { h: .Fixed(ROW - 4.0), gap: 12.0, align: .Center, style }) { mut v =>
+        if opens is .Some(key) { v.on_click(.Toggle(key.clone())) }
+        body(mut v)
+    }
+}
+
+priv fn draw_automatic(w: grayscale.World, t: grayscale.Theme, chosen: bool, mut v: ui.View<Msg>) {
+    let used = w.exit_choice() is .Automatic
+    draw_frame(t, 0, chosen, .None, mut v) { mut v =>
+        v.row("sign", ui.Box { w: .Fixed(28.0), justify: .Center }) { mut v => t.icon(mut v, "icon", .Refresh, 20.0, t.c.secondary) }
+        draw_words("Choose automatically", "Tailscale picks the best one and changes it when needed", true, used, .None, t, mut v)
+        draw_button(.Automatic, true, used, w, t, mut v)
+    }
+}
+
+priv fn draw_node(peer: tailscale.Peer, title: str, detail: str, code: str, depth: u64, w: grayscale.World, t: grayscale.Theme, width: f32, chosen: bool, mut v: ui.View<Msg>) {
+    let used = w.exit_node() is .Some(node) && node.id == peer.id
+    draw_frame(t, depth, chosen, .None, mut v) { mut v =>
+        if depth == 0 && code.is_empty() {
+            v.row("sign", ui.Box { w: .Fixed(28.0), justify: .Center }) { mut v => t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, if peer.online { t.c.secondary } else { t.c.muted }) }
+        } else { draw_code(code, t, mut v) }
+        draw_words(title, if peer.online { detail.clone() } else if width < 520.0 || detail.is_empty() { grayscale.seen(w.now, peer) } else { "${detail}. ${grayscale.seen(w.now, peer)}" }, peer.online, used, .None, t, mut v)
+        draw_delay(peer, w, t, mut v)
+        draw_button(.Device(peer.id.clone()), peer.online, used, w, t, mut v)
+    }
+}
+
+priv fn draw_code(code: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if code.is_empty() { return }
+    let style = v.style(ui.Style { radius: grayscale.RADIUS_SMALL, bg: .Some(t.c.layer), border_w: 1.0, border: .Some(t.c.line) })
+    v.row("code", ui.Box { w: .Fixed(28.0), h: .Fixed(20.0), align: .Center, justify: .Center, style }) { mut v => t.word(mut v, "text", code, .Caption, .Secondary) }
+}
+
+priv fn draw_words(title: str, detail: str, online: bool, used: bool, arrow: Option<grayscale.Icon>, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("words", ui.Box { w: .Fill }) { mut v =>
+        v.row("title", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            t.word(mut v, "text", title, .Label, if online { .Text } else { .Secondary })
+            if arrow is .Some(icon) { t.icon(mut v, "arrow", icon, 16.0, t.c.secondary) }
+            if used { t.badge(mut v, "used", "In use", .Accent) }
+        }
+        if !detail.is_empty() { t.line(mut v, "detail", detail, .Caption, .Muted) }
+    }
+}
+
+priv fn draw_delay(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let .Some(job) = measuring(peer) else { return }
+    if w.is_running(.Exits(job.clone())) { t.spinner(mut v, "pinging", 16.0, t.c.secondary); return }
+    match w.delays.get_view(peer.id) {
+        .Some(delay) => match delay {
+            .Took(ms) => t.word(mut v, "delay", grayscale.delay_words(ms), .Small, .Secondary)
+            .Silent => t.word(mut v, "delay", "No answer", .Small, .Muted)
+        }
+        .None => t.icon_button(mut v, "ping", grayscale.IconButton { icon: .Ping, name: "Ping", w: 28.0, h: 28.0, listed: true }, .Ask(.Exits(move job)))
+    }
+}
+
+priv fn draw_button(choice: tailscale.ExitChoice, ready: bool, used: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let wanted = if used { tailscale.ExitChoice.Direct } else { choice.clone() }
+    let busy = w.running.any { job => job is .UseExit { choice: other, .. } && other == wanted }
+    let phase = if busy { grayscale.Phase.Busy } else if ready || used { grayscale.Phase.Ready } else { grayscale.Phase.Off }
+    v.col("action", ui.Box { w: .Fixed(if busy { 72.0 } else { 52.0 }) }) { mut v =>
+        t.button(mut v, "use", if used { "Stop" } else { "Use" }, grayscale.Button { compact: true, wide: true, listed: true, phase }, .Ask(.UseExit(move wanted)))
+    }
+}
+
+priv fn draw_nothing(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if !s.query.trim().is_empty() {
+        t.empty(mut v, "none", .Search, "No results for “${s.query}”", "Try a country, a city or the name of a device.") { mut v => t.button(mut v, "clear", "Clear search", grayscale.Button {}, .Search("")) }
+        return
+    }
+    t.empty(mut v, "none", .Exit, "No exit nodes yet", "Run one of your devices as an exit node and approve it in the admin console. It shows up here by itself.") { mut v =>
+        t.button(mut v, "learn", "How to set one up", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage("https://tailscale.com/kb/1103/exit-nodes")))
+    }
+}

@@ -10,6 +10,10 @@ fn feed(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, ev: ui.Input) {
     let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
 }
 
+fn wait(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) {
+    for i in 1..20u64 { feed(mut w, mut s, .Tick { now_ns: i * 16_000_000 }) }
+}
+
 fn crowd() -> grayscale.State {
     let status = network(.Running)
     for i in 0..395u64 { status.peers.push(device("m${i}", "edge-${i + 1000}", i % 3 != 0)) }
@@ -72,4 +76,92 @@ test "clicking a row opens its details" {
     feed(mut w, mut s, .Down { x: 600.0, y: 150.0 })
     feed(mut w, mut s, .Up { x: 600.0, y: 150.0 })
     assert s.devices.chosen == .Some("n4")
+}
+
+test "Enter in the sign out dialog cancels, because Cancel has the focus" {
+    let s = connected()
+    let w = opened(mut s)
+    w.input_with(mut s, .Key { key: .Char { ch: '1' }, mods: ui.Mods { cmd: true } }, grayscale.draw, { mut s, move _msg, move cmds =>
+        let ask = grayscale.accounts.ask_to_sign_out(s.world)
+        grayscale.update(mut s, .Ask(move ask), mut cmds)
+        move cmds
+    })
+    wait(mut w, mut s)
+    assert s.overlay is .Confirm(_)
+    assert w.focused() == grayscale.cancel_id()
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .None
+    assert s.jobs.is_empty()
+}
+
+test "Enter saves a setting from its field" {
+    let s = connected()
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    s.screen = .Settings
+    let w = opened(mut s)
+    feed(mut w, mut s, .Move { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Down { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Up { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Commit { text: "2" })
+    assert s.settings.name is .Some(_)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.jobs.len() == 1
+}
+
+test "typing works as soon as the palette is open" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    wait(mut w, mut s)
+    feed(mut w, mut s, .Commit { text: "nas" })
+    let .Palette(state) = s.overlay else { assert false; return }
+    assert state.query == "nas"
+}
+
+test "Ctrl F puts the cursor in the device search" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    wait(mut w, mut s)
+    feed(mut w, mut s, .Commit { text: "nas" })
+    assert s.devices.query == "nas"
+}
+
+test "Down and Enter use an exit node from the keyboard" {
+    let s = connected()
+    s.screen = .Exits
+    let w = opened(mut s)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.jobs == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
+}
+
+test "the control with the keyboard has a ring around it" {
+    let s = connected()
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    s.screen = .Settings
+    let w = opened(mut s)
+    for _ in 0..12 {
+        press(mut w, mut s, .Tab, ui.Mods {})
+        wait(mut w, mut s)
+        assert !w.focused().is_none()
+        assert w.slab.shown.focus_anchor != ui.NO_NODE
+    }
+}
+
+test "the wheel scrolls exit nodes with the pointer on a button, and settings with it on a switch" {
+    let s = travelled(300)
+    told(mut s, .Exits(.Toggle("Germany")))
+    let w = opened(mut s)
+    for x in [400.0f32, 690.0] {
+        let before = s.exits.list.offset()
+        feed(mut w, mut s, .Wheel { x, y: 400.0, dy: 200.0 })
+        assert s.exits.list.offset() > before
+    }
+    let t = connected()
+    told(mut t, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    t.screen = .Settings
+    let page = opened(mut t)
+    feed(mut page, mut t, .Wheel { x: 1030.0, y: 237.0, dy: 200.0 })
+    assert page.scroll_of(grayscale.page_id().child("settings").child("scroll")) > 0.0
 }

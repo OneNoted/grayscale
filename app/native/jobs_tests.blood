@@ -28,7 +28,7 @@ test "the switch, exit nodes and ping reach the daemon" {
                 let exit = ""
                 for peer in s.world.devices() { if peer.offers_exit && peer.online { exit = peer.id.clone() } }
 
-                told(mut s, .Ask(.UseExit(exit.clone())))
+                told(mut s, .Ask(.UseExit(.Device(exit.clone()))))
                 carry_out(mut s)?
                 assert s.world.exit_node() is .Some(node) && node.id == exit
                 let .Some(toast) = s.toast else { assert false; return }
