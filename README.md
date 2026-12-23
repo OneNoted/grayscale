@@ -66,16 +66,16 @@ Close the window and Grayscale can keep running to tell you when a file arrives,
 | | |
 | --- | --- |
 | Download | 5 MB |
-| Program | One file of 10 MB, with everything it draws with inside |
+| Program | One file of 11 MB, with everything it draws with inside |
 | Start | About 0.2 seconds to the first picture |
 | Processor, nothing moving | 0.2 % of one core |
-| Processor, live traffic graph | 1.2 % of one core |
-| Processor, no window | 0.05 % of one core |
-| Memory of its own | 23 MB, or 3 MB when it starts without a window |
+| Processor, live traffic graphs | Under 2 % of one core |
+| Processor, no window | Under 0.1 % of one core |
+| Memory of its own | 26 MB, or 6 MB when it starts without a window |
 
 Motion runs at the full rate of your display, and nothing is drawn while nothing moves. Without a window it holds no graphics memory at all.
 
-These are measurements of 0.2 on a desktop with a Ryzen processor and AMD graphics, against the pretend Tailscale below. Counting its part of the graphics libraries your desktop already uses, memory is 45 to 60 MB. NVIDIA's driver keeps more for every program that draws with it, which makes it 43 MB of its own and 75 MB in all. The first start after an update takes about 130 MB, because the driver then prepares what it draws with, and the next start is back to normal. A system monitor may show more, since many count shared libraries in full for every program. Measure it yourself with `mise run measure`.
+These are measurements of 0.3 on a desktop with a Ryzen processor and AMD graphics, with the 43 devices and 12 shares from the pictures above. Counting its part of the graphics libraries your desktop already uses, memory is 35 to 45 MB. NVIDIA's driver keeps more for every program that draws with it, which makes it 43 MB of its own and about 80 MB in all. The first start after an update takes about 130 MB there, because the driver then prepares what it draws with, and the next start is back to normal. A system monitor may show more, since many count shared libraries in full for every program. Measure it yourself with `mise run measure`.
 
 ## Install
 
