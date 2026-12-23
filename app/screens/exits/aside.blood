@@ -31,7 +31,7 @@ pub fn draw_now(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
             t.prose(mut v, "words", now.words, .Small, .Secondary)
             if w.exit_node() is .Some(node) {
                 let samples = w.traffic.of(node.id)
-                if grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: ASIDE - 32.0, h: 48.0 }, samples) }
+                if samples.len() >= 4 && grayscale.peak(samples) > 0.0 { t.sparkline(mut v, "spark", ui.Size { w: ASIDE - 32.0, h: 48.0 }, samples) }
             }
             if now.choice { v.row("actions", ui.Box {}) { mut v => t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) } }
         }

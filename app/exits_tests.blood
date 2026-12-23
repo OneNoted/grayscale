@@ -109,3 +109,11 @@ test "pinging all asks one exit node at a time" {
     assert s.world.delays.get_view("n4") is .Some(delay) && delay == grayscale.Delay.Took(12.0)
     assert s.jobs.len() == 1
 }
+
+test "the last row stays reachable below the lost contact banner" {
+    let s = travelled(600)
+    told(mut s, .Exits(.Toggle("Germany")))
+    let before = s.exits.list.view
+    lost(mut s, .Offline)
+    assert s.exits.list.view == before - ui.engine.units(grayscale.BANNER)
+}

@@ -113,3 +113,18 @@ test "reduced motion holds whatever the desktop says" {
     told(mut s, .Arrived(.Finished { job: .ReadDesktop, answer: .Desktop { scheme: .Dark, calm: true } }))
     assert s.calm
 }
+
+test "adding a network empties the field, and removing another keeps what is typed" {
+    let s = configured()
+    told(mut s, .Settings(.Route("192.168.1.0/24")))
+    told(mut s, .Settings(.AddRoute))
+    let job = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job, answer: .Changed(tailscale.Prefs { subnets: ["10.1.0.0/16", "192.168.1.0/24"] }) }))
+    assert s.settings.route.is_empty()
+    s.jobs = []
+    told(mut s, .Settings(.Route("172.16.")))
+    told(mut s, .Settings(.DropRoute("10.1.0.0/16")))
+    let removal = s.jobs[0].clone()
+    told(mut s, .Arrived(.Finished { job: removal, answer: .Changed(tailscale.Prefs { subnets: ["192.168.1.0/24"] }) }))
+    assert s.settings.route == "172.16."
+}

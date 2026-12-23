@@ -105,6 +105,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         .Lost { error, now } => {
             s.world.lose(move error, now)
             s.devices.arrange(s.world)
+            s.exits.arrange(s.world)
         }
         .Warned(warnings) => s.world.warnings = move warnings
         .Prefs(prefs) => { s.world.saved = .Some(move prefs); s.exits.arrange(s.world) }

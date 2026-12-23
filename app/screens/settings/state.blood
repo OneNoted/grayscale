@@ -57,7 +57,7 @@ pub fn State.saved(mut s: State, edit: tailscale.Edit) {
     match edit {
         .HostName(_) => s.name = .None
         .Operator(_) => s.operator = .None
-        .Subnets(routes) => if Route.read(s.route, routes) is .Wrong(_) { s.route = ""; s.route_error = "" }
+        .Subnets(routes) => if Route.read(s.route, []) is .Fine(route) && routes.contains(route) { s.route = ""; s.route_error = "" }
         _ => {}
     }
 }
