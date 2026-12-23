@@ -38,10 +38,17 @@ pub enum What {
     TailscaleWebClient
 }
 
+@derive(Copy, Eq, Show)
+pub enum Life { Unknown, Running, Nothing }
+
+@derive(Eq, Show)
+pub struct About { pub title: str = "", pub program: str = "", pub folder: str = "", pub since: Option<std.time.Timestamp> = .None, pub life: Life = .Unknown }
+
 @derive(Eq, Show)
 pub struct Thing {
     pub what: What
     pub reach: Reach
+    pub about: About = About {}
     pub places: Vec<Place> = []
     pub on_tailnet: bool = false
     pub firewall_may_block: bool = false

@@ -14,20 +14,28 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - A word in the accent colour is an action. A word followed by a small chevron is a value you can change, such as "Downloads" or "My tailnet".
 - The chosen row has a check and the accent colour. It has no button that says so.
 
-## Space, not boxes
+## Use the room
 
-- Lists sit directly on the canvas. No cards, no panels, no lines between rows.
-- Dialogs, menus and the sidebar are the only surfaces.
-- Everything on a screen shares one left edge: the title, the section names and the row icons. A highlighted row reaches 12 px past that edge on both sides, so its content stays in line.
-- One column, 704 px wide, centred in the space beside the sidebar. A second column has to earn its place. Only Devices has one, for the selected device.
-- Rows are 48 px high. Sections are 32 px apart. If a section needs more air, take something out.
+- A page fills the space beside the sidebar, with 32 px around it (24 px in a small window). It is never a thin column in a wide window. Above 1600 px of page the content stops growing and stays centred.
+- The page answers one question at the top, in the title: how many devices are online, where you are on the internet, whether anything is public. The line under it says the next most useful thing.
+- Then the thing worth looking at: a graph, a map, a table, pictures. Then the lists. What is dead or gone comes last and folded.
+- Two or three columns when the window allows, one when it doesn't. Everything lines up on the same few edges, also between sections.
+- Most things sit directly on the canvas. One or two soft panels on a page hold what belongs beside the rest, such as the details of a device. A panel has a fill and round corners, never an outline, and never holds another panel.
+- A list where things are compared is a table: names line up, numbers line up on their right edge, and columns that don't fit leave in a fixed order. Table rows are 38 px high, other rows 44 or 48.
+
+## Say what it is
+
+- Show a thing by what a person calls it. A shared port is the title of its page, the program and the folder it runs in. The number comes after.
+- Show how it is doing: running or not, how fast, how far away, since when.
+- Live numbers have a small graph when the last minute says more than the last second.
+- Only show what is known. Nothing is guessed, and an unknown value is left out instead of written as “unknown”.
+- Colour means something. Green is direct and working, yellow needs a look, red is broken or public by mistake, blue is what you chose or can press. Everything else is grey.
 
 ## Words
 
-- A screen starts with its title. No sentence under it that says what the title already said.
-- A row is a name, then one quiet fact, then one value on the right.
+- A row is a name, then quiet facts, then values on the right.
 - Say a thing once on a screen.
-- Explain only what is surprising, and only when it matters.
+- A short explanation shows when you point at the thing it explains, or is simply there. It is never behind a click. A problem always explains itself.
 
 ## Sidebar
 
@@ -43,4 +51,6 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Before you call it finished
 
-Look at a picture of the screen and count the shapes with an outline or a fill. Then remove one.
+- Look at it with 43 devices and 12 shares (`faked --scene homelab`), at 1400x1390 and at 1100x720. Then with three devices, and with four hundred.
+- Look at it while it moves and while the window is resized, frame by frame. Nothing may cover words, jump or lag behind.
+- Count the shapes with an outline or a fill. Then remove one.

@@ -48,6 +48,8 @@ pub struct World {
     pub moving: Moving = .Settled
     pub suggested: str = ""
     pub delays: Map<str, Delay> = Map.new()
+    pub pulses: Map<str, Vec<f32>> = Map.new()
+    pub up_since: Option<std.time.Timestamp> = .None
     pub window: Viewport = Viewport { w: 1100.0, h: 720.0 }
     pub watch: Watch = Watch {}
     pub wishes: Wishes = Wishes {}
