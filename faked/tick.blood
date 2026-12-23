@@ -8,6 +8,7 @@ priv fn advance(mut w: World) {
     if backend_of(w) is .Running {
         move_traffic(mut w)
         receive_photo(mut w)
+        act_out(mut w)
     }
 }
 

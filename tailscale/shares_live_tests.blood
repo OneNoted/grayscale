@@ -1,0 +1,117 @@
+namespace tailscale.tests
+
+enum Wish { Add { name: str, path: str }, Rename { name: str, next: str }, Drop { name: str } }
+
+fn wish(wish: Wish) -> str needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    try {
+        match wish {
+            .Add { name, path } => tailscale.add_share(name, path)?
+            .Rename { name, next } => tailscale.rename_share(name, next)?
+            .Drop(name) => tailscale.remove_share(name)?
+        }
+        "it worked"
+    } catch {
+        tailscale.ShareError.NotAllowed => "not allowed"
+        tailscale.ShareError.BadName => "bad name"
+        tailscale.ShareError.NameTaken => "taken"
+        tailscale.ShareError.NotFound => "not found"
+        tailscale.ShareError.BadFolder(message) => message
+        _ => ?
+    }
+}
+
+test "folders are shared, renamed and withdrawn" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let films = den.path("Films")
+                std.sys.Fs.create_dir(films)?
+                std.sys.write_text(den.path("notes.txt"), "x")?
+                assert [share.name.clone() for share in tailscale.shares()?] == ["recipes"]
+                assert wish(.Add { name: " Films (Old) ", path: films.clone() })? == "it worked"
+                assert tailscale.shares()?[0] == tailscale.Share { name: "films (old)", path: films.clone(), user: "maya" }
+                assert wish(.Add { name: "Recipes", path: films.clone() })? == "taken"
+                assert tailscale.shares()?[1].path == "/home/maya/Documents/Recipes"
+                assert wish(.Add { name: "films/old", path: films.clone() })? == "bad name"
+                assert wish(.Add { name: "missing", path: den.path("missing") })?.contains("no such file")
+                assert wish(.Add { name: "notes", path: den.path("notes.txt") })? == "not a directory"
+                assert wish(.Rename { name: "films (old)", next: "Recipes" })? == "taken"
+                assert wish(.Rename { name: "films (old)", next: "a.b" })? == "bad name"
+                assert wish(.Rename { name: "nothing", next: "something" })? == "not found"
+                assert wish(.Rename { name: "films (old)", next: "FILMS" })? == "it worked"
+                assert wish(.Rename { name: "films", next: "films" })? == "it worked"
+                assert wish(.Drop("films"))? == "it worked"
+                assert wish(.Drop("films"))? == "not found"
+                assert wish(.Drop("recipes"))? == "it worked"
+                assert tailscale.shares()?.is_empty()
+            }
+        }
+    }
+}
+
+test "access rules that don't allow sharing are not a failure of the daemon" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let allowed = tailscale.status()?
+                assert allowed.may_share_folders && allowed.may_open_folders && allowed.admin
+                assert allowed.own_ports == [41_113, 41_113]
+                tailscale.switch_account("c3d4")?
+                let barred = tailscale.status()?
+                assert !barred.may_share_folders && !barred.may_open_folders && !barred.admin
+                assert wish(.Add { name: "films", path: den.folder.clone() })? == "not allowed"
+                assert wish(.Rename { name: "recipes", next: "films" })? == "not allowed"
+                assert wish(.Drop("recipes"))? == "not allowed"
+            }
+        }
+    }
+}
+
+test "every folder gets a name Taildrive accepts" {
+    assert tailscale.share_name_for("/home/maya/Pictures/Holiday Photos", []) == "holiday photos"
+    assert tailscale.share_name_for("/home/maya/Bilder på Öland/", []) == "bilder pa oland"
+    assert tailscale.share_name_for("/srv/my-site.v2", ["my site v2"]) == "my site v2 (1)"
+    assert tailscale.share_name_for("/srv/Straße_7", ["strasse_7", "strasse_7 (1)"]) == "strasse_7 (2)"
+    assert tailscale.share_name_for("/srv/写真", []) == "folder"
+    assert tailscale.share_name_for("/", []) == "folder"
+    assert tailscale.share_name_for("/srv/--", ["folder"]) == "folder (1)"
+}
+
+test "any folder at all gets an accepted name that is free" {
+    verify.property(seed: 71, trials: 400) { mut t =>
+        let letters = ["a", "Z", "9", " ", "_", "(", ")", "-", ".", "é", "Å", "ß", "写", "🌊", "\t", "'"]
+        let folder = "/srv/"
+        for _ in 0..t.pick(12) { folder.push(letters[t.pick(letters.len())]) }
+        let taken: Vec<str> = []
+        for _ in 0..t.pick(4) { taken.push(tailscale.share_name_for(folder, taken)) }
+        let name = tailscale.share_name_for(folder, taken)
+        tailscale.is_share_name(name) && !taken.contains(name)
+    }
+}
+
+test "dav addresses open only when GVfs has the part for it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let mounts = std.path.join(folder.path(), "gvfs/mounts")
+        std.sys.Fs.make_dir_all(mounts)?
+        assert !tailscale.gvfs_opens_dav(["/nonexistent", folder.path()])
+        let helper = std.path.join(folder.path(), "gvfsd-dav")
+        std.sys.write_text(std.path.join(mounts, "dav.mount"), "[Mount]\nType=dav\nExec=$helper\nAutoMount=false\n")?
+        assert !tailscale.gvfs_opens_dav([folder.path()])
+        std.sys.write_text(helper, "")?
+        assert tailscale.gvfs_opens_dav(["/nonexistent", folder.path()])
+    }
+}

@@ -21,6 +21,7 @@ priv struct Device {
     busy: u64 = 0
     offers_exit: bool = false
     expired: bool = false
+    just_joined: bool = false
     ssh: bool = false
     place: Option<Place> = .None
     received: u64 = 0
@@ -39,6 +40,8 @@ priv struct Account {
     serve: std.json.Value
     serve_version: u64 = 1
     approved: bool = true
+    admin: bool = false
+    drive: Option<Drive> = .None
 }
 
 priv struct Warning { code: str, severity: str, title: str, text: str, blocks_traffic: bool = false, url: str = "" }
@@ -66,6 +69,7 @@ priv struct World {
     outgoing: Vec<Transfer> = []
     sign_in_due: Option<u64> = .None
     announcements: Vec<Announcement> = []
+    plot: Plot = Plot {}
 }
 
 priv const ANYONE: u64 = 0xffff_ffff

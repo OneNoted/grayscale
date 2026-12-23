@@ -106,3 +106,52 @@ test "addresses are read the way people and Tailscale write them" {
     assert exposure.host_and_port("unix:/run/app.sock") == .None
     assert exposure.host_and_port("localhost") == .None
 }
+
+priv const IPS: [str; 9] = ["0.0.0.0", "::", "127.0.0.1", "127.0.0.53", "::1", "192.168.1.54", "fe80::1", "100.64.0.11", "fd7a:115c:a1e0::b"]
+
+fn drawn_ports(mut t: std.Tape) -> Vec<exposure.Port> {
+    let ports: Vec<exposure.Port> = []
+    for i in 0..t.pick(6) {
+        let ips: Vec<str> = []
+        for _ in 0..t.pick(4) + 1 { ips.push(IPS[t.pick(IPS.len())].clone()) }
+        ports.push(port(3000 + i, if t.pick(2) == 0 { "" } else { "node" }, ips))
+    }
+    move ports
+}
+
+fn drawn_tailnet(mut t: std.Tape) -> exposure.Tailnet {
+    let entries: Vec<exposure.Entry> = []
+    for _ in 0..t.pick(4) { entries.push(exposure.Entry { listens: 3000 + t.pick(8), ..app("http://localhost:${3000 + t.pick(8)}", t.pick(2) == 0) }) }
+    exposure.Tailnet { open: t.pick(3) > 0, forwards_loopback: t.pick(3) == 0, ssh: if t.pick(2) == 0 { .None } else { .Some(t.pick(2) == 0) }, entries: if t.pick(4) == 0 { .None } else { .Some(entries) }, ..open() }
+}
+
+fn has(port: exposure.Port, ips: Vec<str>) -> bool { port.sockets.any { socket => ips.contains(socket.ip) } }
+
+test "no port is lost, and none is called safer than its addresses" {
+    verify.property(seed: 72, trials: 600) { mut t =>
+        let ports = drawn_ports(mut t)
+        let tailnet = drawn_tailnet(mut t)
+        let report = exposure.report(exposure.Seen { ports: ports.clone() }, tailnet)
+        let fine = true
+        for port in ports {
+            let own = tailnet.open && tailnet.entries is .Some(entries) && entries.any({ entry => entry.listens == port.number })
+            let outward = has(port, ["0.0.0.0", "::", "192.168.1.54", "fe80::1"])
+            let inward = has(port, ["127.0.0.1", "127.0.0.53", "::1"])
+            let listed = report.things.any { thing => thing.what is .Listening { number, .. } && number == port.number }
+            let offered = report.things.any { thing => thing.what is .Offered { entry, behind } && behind is .Some(_) && entry.offer == exposure.Offer.App("http://localhost:${port.number}") }
+            if !listed && !offered && (outward || inward || !own) { fine = false }
+            if listed && offered { fine = false }
+            for thing in report.things {
+                if !(thing.what is .Listening { number, .. } && number == port.number) { continue }
+                if outward != (thing.reach is .Networks) || outward != thing.firewall_may_block { fine = false }
+                if thing.reach is .ThisComputer && tailnet.open && !own && has(port, ["100.64.0.11", "fd7a:115c:a1e0::b"]) { fine = false }
+                if thing.reach is .ThisComputer && tailnet.open && tailnet.forwards_loopback && has(port, ["127.0.0.1"]) { fine = false }
+            }
+        }
+        for thing in report.things { if !tailnet.open && (thing.on_tailnet || thing.reach is .Internet | .Tailnet) { fine = false } }
+        let order = [exposure.Reach.Internet, .Unknown, .Tailnet, .Networks, .ThisComputer]
+        let sorted: Vec<exposure.Thing> = []
+        for reach in order { for thing in report.within(reach) { sorted.push(thing.clone()) } }
+        fine && sorted == report.things
+    }
+}

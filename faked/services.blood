@@ -1,0 +1,13 @@
+namespace faked
+
+priv const SERVICES: str = """
+    {"svc:recipes":{"Name":"svc:recipes","Addrs":["100.64.8.1","fd7a:115c:a1e0::801"],"Ports":["tcp:443"]},
+    "svc:home-assistant":{"Name":"svc:home-assistant","Addrs":["100.64.8.2","fd7a:115c:a1e0::802"],"Ports":["tcp:80","tcp:443"],"Actions":[{"Type":"http","Port":443}]},
+    "svc:postgres":{"Name":"svc:postgres","Addrs":["100.64.8.3","fd7a:115c:a1e0::803"],"Ports":["tcp:5432"]},
+    "svc:print-room":{"Name":"svc:print-room","DisplayName":"Print room","Addrs":["100.64.8.4"],"Ports":["tcp:8631"],"Actions":[{"Type":"http","Port":8631}]}}
+    """
+
+priv fn services(w: World) -> Reply {
+    let .Some(index) = w.current else { return refuse(503, "no netmap") }
+    json_reply(if w.accounts[index].drive is .Some(_) { SERVICES } else { "{}" })
+}

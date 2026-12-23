@@ -1,7 +1,7 @@
 namespace faked
 
 @derive(Copy, Eq, Show)
-pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old }
+pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful }
 
 pub fn Scene.from_name(name: str) -> Option<Scene> {
     match name {
@@ -14,6 +14,7 @@ pub fn Scene.from_name(name: str) -> Option<Scene> {
         "guest" => .Some(.Guest)
         "stalled" => .Some(.Stalled)
         "old" => .Some(.Old)
+        "eventful" => .Some(.Eventful)
         _ => .None
     }
 }
@@ -26,6 +27,7 @@ priv fn new_world(scene: Scene, born: std.time.Timestamp) -> World {
         .Guest => world.operator = false
         .Stalled => world.stalled = true
         .Old => world.version = "1.84.3"
+        .Eventful => stage(mut world)
         .Large => world.accounts[0].peers = crowd(400)
         .SignedOut => {
             world.accounts = []
@@ -98,6 +100,8 @@ priv fn home() -> Account {
         ]
         prefs: default_prefs("aurora")
         serve: std.json.Value.parse("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"aurora.harbour-finch.example.com:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}") ?? std.json.Value.Null
+        admin: true
+        drive: .Some(family_drive())
     }
 }
 

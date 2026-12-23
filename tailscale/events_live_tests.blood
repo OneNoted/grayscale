@@ -1,0 +1,55 @@
+namespace tailscale.tests
+
+fn act(path: str) needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: path.clone() })?
+}
+
+test "a new device joins while someone watches" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Eventful) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let before = tailscale.status()?
+                assert !before.peers.any({ peer => peer.name == "thinkpad" })
+                let done = std.sync.WaitFlag.new()
+                defer done.close()
+                tailscale.watch(done) { move notice => if notice is .NetworkChanged { done.notify_all() } }?
+                let after = tailscale.status()?
+                assert after.peers.len() == before.peers.len() + 1
+                let .Some(newcomer) = after.peers.find({ peer => peer.name == "thinkpad" }) else { assert false; return }
+                assert newcomer.user_id == 1002
+                assert !newcomer.created.is_empty() && !before.peers.any({ peer => peer.created >= newcomer.created })
+                act("pretend/join")?
+                assert tailscale.status()?.peers.len() == before.peers.len() + 2
+            }
+        }
+    }
+}
+
+test "the key, the update and the public entry can be acted out" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Eventful) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                assert tailscale.check_for_update()? == .Available { version: "1.108.2", urgent: true }
+                assert [entry.funnel for entry in tailscale.serve_config()?.entries] == [true, false]
+                assert tailscale.prefs()?.ssh
+                let .Some(soon) = tailscale.status()?.this else { assert false; return }
+                act("pretend/key?days=80")?
+                let .Some(later) = tailscale.status()?.this else { assert false; return }
+                let gained = std.time.parse_rfc3339(later.key_expiry)?.ns - std.time.parse_rfc3339(soon.key_expiry)?.ns
+                assert gained == 75 * 86_400_000_000_000
+            }
+        }
+    }
+}

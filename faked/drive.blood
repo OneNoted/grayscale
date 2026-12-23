@@ -1,0 +1,94 @@
+namespace faked
+
+priv struct Share { name: str, path: str, user: str = "maya" }
+
+priv struct Shelf { device: str, share: str, files: Vec<Item> }
+
+priv struct Item { path: str, size: Option<u64> = .None }
+
+priv struct Drive { shares: Vec<Share> = [], shelves: Vec<Shelf> = [] }
+
+priv const SHARING_MISSING: str = "taildrive sharing not enabled, please add the attribute \"drive:share\" to this node in your ACLs' \"nodeAttrs\" section"
+
+priv fn family_drive() -> Drive {
+    Drive {
+        shares: [Share { name: "recipes", path: "/home/maya/Documents/Recipes" }]
+        shelves: [
+            Shelf { device: "attic-nas", share: "films", files: [Item { path: "ferry crossing.mp4", size: .Some(3_400_000) }] }
+            Shelf { device: "attic-nas", share: "photos", files: [
+                Item { path: "2025 & before" }
+                Item { path: "2025 & before/garden.jpg", size: .Some(48_000) }
+                Item { path: "harbour 100%.jpg", size: .Some(420_000) }
+                Item { path: "läsmig.txt", size: .Some(12) }
+                Item { path: "nothing yet.txt", size: .Some(0) }
+            ] }
+            Shelf { device: "lantern", share: "scans", files: [] }
+        ]
+    }
+}
+
+priv fn answer_shares(mut w: World, method: str, body: [u8]) -> Reply needs { std.sys.Fs } {
+    let .Some(index) = w.current else { return refuse(403, SHARING_MISSING) }
+    let .Some(drive) = w.accounts[index].drive.clone() else { return refuse(403, SHARING_MISSING) }
+    let reply = match method {
+        "GET" => return shares_json(drive.shares)
+        "PUT" => put_share(mut drive, body)
+        "POST" => rename_share(mut drive, body)
+        "DELETE" => drop_share(mut drive, std.text.lower(std.text.from_utf8_slice(body) ?? "").trim())
+        _ => refuse(405, "unsupported method")
+    }
+    drive.shares.sort_by { a, b => a.name.cmp(b.name) }
+    w.accounts[index].drive = .Some(move drive)
+    move reply
+}
+
+priv fn shares_json(shares: Vec<Share>) -> Reply {
+    if shares.is_empty() { return json_reply("null\n") }
+    let j = std.json.Writer.new()
+    j.array { mut a =>
+        for share in shares {
+            a.object { mut s =>
+                pair(mut s, "name", share.name)
+                pair(mut s, "path", share.path)
+                pair(mut s, "who", share.user)
+            }
+        }
+    }
+    json_reply(j.finish())
+}
+
+priv fn put_share(mut drive: Drive, body: [u8]) -> Reply needs { std.sys.Fs } {
+    let asked = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return refuse(400, "invalid JSON") }
+    let name = std.text.lower(word(asked, "name")).trim()
+    let path = word(asked, "path")
+    let stat = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return refuse(400, "stat $path: no such file or directory") }
+    if !(stat.kind is .Dir) { return refuse(400, "not a directory") }
+    if !is_share_name(name) { return refuse(400, "invalid share name") }
+    drive.shares.retain { share => share.name != name }
+    drive.shares.push(Share { name, path })
+    Reply { status: 201 }
+}
+
+priv fn rename_share(mut drive: Drive, body: [u8]) -> Reply {
+    let asked = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return refuse(400, "invalid JSON") }
+    let .List { items } = asked else { return refuse(400, "invalid JSON") }
+    if items.len() != 2 { return refuse(400, "invalid JSON") }
+    let before = items[0].as_str() ?? ""
+    let after = std.text.lower(items[1].as_str() ?? "").trim()
+    if !is_share_name(after) { return refuse(400, "invalid share name") }
+    if drive.shares.any({ share => share.name == after }) { return refuse(400, "share name already used") }
+    let .Some(at) = drive.shares.find_index({ share => share.name == before }) else { return refuse(404, "share not found") }
+    drive.shares[at].name = after
+    Reply { status: 204 }
+}
+
+priv fn drop_share(mut drive: Drive, name: str) -> Reply {
+    let before = drive.shares.len()
+    drive.shares.retain { share => share.name != name }
+    if drive.shares.len() == before { refuse(404, "share not found") } else { Reply { status: 204 } }
+}
+
+priv fn is_share_name(name: str) -> bool {
+    for c in std.bytes.of_str(name) { if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == ' ' || c == '(' || c == ')') { return false } }
+    !name.is_empty()
+}

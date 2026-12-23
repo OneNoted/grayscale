@@ -1,0 +1,50 @@
+namespace faked
+
+@derive(Copy)
+priv struct Plot { urgent: bool = false, key_days: u64 = 90, joins_after: Option<u64> = .None, joined: u64 = 0 }
+
+priv const NEWCOMERS: [(str, str); 3] = [("thinkpad", "linux"), ("field-notes", "iOS"), ("sparrow", "windows")]
+
+priv fn stage(mut world: World) {
+    world.plot = Plot { urgent: true, key_days: 5, joins_after: .Some(6) }
+    set(mut world.accounts[0].prefs, "RunSSH", .Bool(true))
+    let text = """
+        {"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},
+        "Web":{"aurora.harbour-finch.example.com:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}},
+        "aurora.harbour-finch.example.com:8443":{"Handlers":{"/photos":{"Path":"/home/maya/Pictures/holiday photos"}}}},
+        "AllowFunnel":{"aurora.harbour-finch.example.com:443":true}}
+        """
+    world.accounts[0].serve = std.json.Value.parse(text) ?? std.json.Value.Null
+}
+
+priv fn act_out(mut w: World) {
+    let .Some(since) = w.watched_since else { return }
+    if w.plot.joins_after is .Some(wait) && w.tick >= since + wait {
+        w.plot.joins_after = .None
+        join(mut w)
+    }
+}
+
+priv fn join(mut w: World) {
+    let .Some(index) = w.current else { return }
+    let (name, os) = NEWCOMERS[w.plot.joined % NEWCOMERS.len()]
+    let owner = w.accounts[index].people[std.num.min(1, w.accounts[index].people.len() - 1)].id
+    w.accounts[index].peers.push(Device { number: 70 + w.plot.joined, name: name.clone(), os: os.clone(), owner, home: 3, just_joined: true })
+    w.plot.joined += 1
+    announce_network(mut w)
+}
+
+priv fn pretend(mut w: World, path: str, query: str) -> Reply {
+    match path {
+        "pretend/operator" => w.operator = true
+        "pretend/stall" => w.stalled = true
+        "pretend/join" => join(mut w)
+        "pretend/urgent" => w.plot.urgent = true
+        "pretend/key" => {
+            w.plot.key_days = std.num.parse_u64(query_value(query, "days")) ?? 0
+            announce_network(mut w)
+        }
+        _ => return refuse(404, "404 page not found")
+    }
+    Reply { status: 204 }
+}

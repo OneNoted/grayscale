@@ -1,0 +1,46 @@
+namespace faked
+
+priv struct Process { id: u64, command: Vec<str>, exe: str = "", sockets: Vec<u64> = [] }
+
+priv const QUIET_PORTS: [u64; 14] = [631, 1883, 3306, 5173, 6379, 8000, 8025, 9000, 9090, 9229, 11434, 20241, 27017, 45678]
+
+pub fn write_proc(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/net")?
+    std.sys.Fs.make_dir_all("$root/sys/net/ipv4")?
+    std.sys.write_text("$root/sys/net/ipv4/ip_local_port_range", "32768\t60999\n")?
+    let tcp = table_head()
+    row(mut tcp, "0100007F", 3000, "0A", 1000, 501)
+    row(mut tcp, "00000000", 5432, "0A", 1000, 502)
+    row(mut tcp, "00000000", 22_000, "0A", 0, 503)
+    row(mut tcp, "0B004064", 443, "0A", 0, 504)
+    row(mut tcp, "0B004064", 41_113, "0A", 0, 505)
+    for i in 0..QUIET_PORTS.len() { row(mut tcp, "0100007F", QUIET_PORTS[i], "0A", 1000, 600 + i) }
+    std.sys.write_text("$root/net/tcp", tcp)?
+    std.sys.write_text("$root/net/tcp6", table_head())?
+    let udp = table_head()
+    row(mut udp, "00000000", 5353, "07", 0, 701)
+    row(mut udp, "00000000", 41_641, "07", 0, 702)
+    std.sys.write_text("$root/net/udp", udp)?
+    std.sys.write_text("$root/net/udp6", table_head())?
+    for process in [
+        Process { id: 1, command: ["/sbin/init"] }
+        Process { id: 840, command: ["/usr/bin/cloudflared", "--no-autoupdate", "tunnel", "run", "harbour"] }
+        Process { id: 1210, command: ["node", "server.js"], exe: "/usr/bin/node", sockets: [501, 600, 601, 602] }
+        Process { id: 1300, command: ["/usr/bin/postgres", "-D", "/home/maya/.local/share/postgres"], exe: "/usr/bin/postgres", sockets: [502] }
+        Process { id: 1410, command: ["ollama", "serve"], exe: "/usr/bin/ollama", sockets: [610] }
+    ] { write_process(root, process)? }
+}
+
+priv fn table_head() -> str { "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n" }
+
+priv fn row(mut table: str, ip: str, port: u64, state: str, user: u64, inode: u64) {
+    table.push("   0: $ip:${std.enc.hex_str_in([(port / 256).to_u8(), (port % 256).to_u8()], .Upper)} 00000000:0000 $state 00000000:00000000 00:00000000 00000000  $user        0 $inode 1 0000000000000000 100 0 0 10 0\n")
+}
+
+priv fn write_process(root: str, process: Process) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "$root/${process.id}"
+    std.sys.Fs.make_dir_all("$folder/fd")?
+    std.sys.write_text("$folder/cmdline", "${std.text.join(process.command, "\0")}\0")?
+    if !process.exe.is_empty() { std.sys.Fs.symlink(process.exe, "$folder/exe")? }
+    for i in 0..process.sockets.len() { std.sys.Fs.symlink("socket:[${process.sockets[i]}]", "$folder/fd/${i + 3}")? }
+}

@@ -70,6 +70,7 @@ priv fn encode_reply(reply: Reply) -> std.bytes.Bytes {
         405 => "Method Not Allowed"
         412 => "Precondition Failed"
         502 => "Bad Gateway"
+        503 => "Service Unavailable"
         _ => "Internal Server Error"
     }
     out.push_str("HTTP/1.1 ${reply.status} $name\r\nConnection: close\r\nTailscale-Version: $VERSION\r\n")

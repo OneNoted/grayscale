@@ -115,7 +115,7 @@ priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Devic
         pair(mut j, "Relay", REGIONS[d.home % REGIONS.len()].code)
         pair_number(mut j, "RxBytes", d.received)
         pair_number(mut j, "TxBytes", d.sent)
-        pair(mut j, "Created", ago(w, 10_000_000 + d.number * 86_400))
+        pair(mut j, "Created", ago(w, if d.just_joined { 0 } else { 10_000_000 + d.number * 86_400 }))
         pair(mut j, "LastSeen", if d.online { NEVER } else { ago(w, d.away_seconds) })
         pair(mut j, "LastHandshake", if active { ago(w, d.number % 100) } else { NEVER })
         pair_bool(mut j, "Online", if is_self { running } else { d.online })
@@ -126,12 +126,19 @@ priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Devic
         if d.ssh { pair_list(mut j, "sshHostKeys", ["ssh-ed25519 ${digits(d.number, 43)}"]) }
         if d.expired { pair_bool(mut j, "Expired", true) }
         if d.expired { pair(mut j, "KeyExpiry", ago(w, d.away_seconds)) }
-        else if d.tags.is_empty() { pair(mut j, "KeyExpiry", std.time.format_rfc3339(std.time.Timestamp { ns: w.born.ns + 7_776_000_000_000_000 })) }
+        else if d.tags.is_empty() { pair(mut j, "KeyExpiry", std.time.format_rfc3339(std.time.Timestamp { ns: w.born.ns + (if is_self { w.plot.key_days } else { 90 }).to_i64() * 86_400_000_000_000 })) }
         if d.place is .Some(place) { location(mut j, place) }
         if is_self {
+            pair_list(mut j, "PeerAPIURL", ["http://${ip_of(d)}:41113", "http://[${ip6_of(d)}]:41113"])
             j.key("CapMap")
             j.object { mut c =>
                 for name in ["https", "funnel", "https://tailscale.com/cap/file-sharing", "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"] {
+                    c.key(name)
+                    c.null()
+                }
+                let extra: Vec<str> = if account.drive is .Some(_) { ["drive:share", "drive:access"] } else { [] }
+                if account.admin { extra.push("https://tailscale.com/cap/is-admin") }
+                for name in extra {
                     c.key(name)
                     c.null()
                 }

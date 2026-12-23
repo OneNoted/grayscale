@@ -1,0 +1,56 @@
+namespace tailscale.tests
+
+test "services have a name, an address and a page when they are web pages" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let found = tailscale.services(tailscale.status()?.dns_suffix)?
+                assert [service.name.clone() for service in found] == ["home-assistant", "postgres", "Print room", "recipes"]
+                assert [service.page.clone() for service in found] == [
+                    tailscale.Page.At("https://home-assistant.harbour-finch.example.com/"), .NotWeb
+                    .Unsure("print-room.harbour-finch.example.com:8631"), .At("https://recipes.harbour-finch.example.com/")
+                ]
+                assert found[1].id == "svc:postgres"
+                assert found[1].addresses == ["100.64.8.3", "fd7a:115c:a1e0::803"]
+                assert found[1].ports == [tailscale.ServicePort { protocol: "tcp", first: 5432, last: 5432 }]
+                tailscale.switch_account("c3d4")?
+                assert tailscale.services("paper-kite.example.com")?.is_empty()
+                tailscale.sign_out()?
+                let outcome = try tailscale.services("")
+                assert outcome is .Err(.Refused { status: 503, .. })
+            }
+        }
+    }
+}
+
+fn page(service: str, suffix: str) -> tailscale.Page fails { tailscale.ApiError } {
+    tailscale.decode_services(std.bytes.of_str("{\"svc:wiki\":$service}"), suffix)?[0].page.clone()
+}
+
+test "a page is only called web when that is known" {
+    let suffix = "tail1.ts.net"
+    assert page("{\"Ports\":[\"tcp:80\"]}", suffix)? == .At("http://wiki.tail1.ts.net/")
+    assert page("{\"Ports\":[\"443\"]}", suffix)? == .At("https://wiki.tail1.ts.net/")
+    assert page("{\"Ports\":[\"udp:443\"]}", suffix)? is .NotWeb
+    assert page("{\"Ports\":[\"tcp:1-1000\",\"*\"]}", suffix)? is .NotWeb
+    assert page("{\"Ports\":[\"tcp:443\"],\"Actions\":[{\"Type\":\"ssh\",\"Port\":443}]}", suffix)? is .NotWeb
+    assert page("{\"Actions\":[{\"Type\":\"postgresql\",\"Port\":5432,\"Attributes\":{\"tailscale.com/cap/web-client-url\":\"https://sql.example.com/\"}}]}", suffix)? == .At("https://sql.example.com/")
+    assert page("{\"Actions\":[{\"Type\":\"postgresql\",\"Port\":5432,\"Attributes\":{\"tailscale.com/cap/web-client-url\":\"file:///etc/passwd\"}}]}", suffix)? is .NotWeb
+    assert page("{\"Ports\":[\"tcp:443\"],\"Addrs\":[\"fd7a:115c:a1e0::9\"]}", "")? == .Unsure("[fd7a:115c:a1e0::9]:443")
+    assert page("{}", "")? is .NotWeb
+}
+
+test "port ranges keep their ends and nonsense is left out" {
+    let raw = "{\"svc:x\":{\"Ports\":[\"*\",\"tcp:*\",\"udp:5000-5010\",\"tcp:lots\",\"\"]}}"
+    let ports = tailscale.decode_services(std.bytes.of_str(raw), "")?[0].ports.clone()
+    assert [("${port.protocol} ${port.first}-${port.last}") for port in ports] == [" 0-65535", "tcp 0-65535", "udp 5000-5010"]
+    assert tailscale.decode_services(std.bytes.of_str("null"), "")?.is_empty()
+    let outcome = try tailscale.decode_services(std.bytes.of_str("[]"), "")
+    assert outcome is .Err(.Garbled(_))
+}

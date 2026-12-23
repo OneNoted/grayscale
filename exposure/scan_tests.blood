@@ -112,3 +112,18 @@ test "a scan can be stopped" {
         assert exposure.scan(p.root, stop)? is .None
     }
 }
+
+test "the pretend computer that pictures use has something in every group" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        faked.write_proc(folder.path())?
+        let seen = Pretend { root: folder.path().clone() }.scan()?
+        assert !seen.hides_programs && seen.passing_udp == 1
+        let report = exposure.report(seen, exposure.Tailnet {
+            addresses: ["100.64.0.11"], open: true, own_ports: [41_113], ssh: .Some(true)
+            entries: .Some([exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: "https://aurora.example.com/", listens: 443, public: true }])
+        })
+        assert [report.within(reach).len() for reach in [exposure.Reach.Internet, .Unknown, .Tailnet, .Networks, .ThisComputer]] == [1, 1, 1, 2, 14]
+    }
+}

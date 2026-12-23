@@ -1,15 +1,16 @@
 namespace faked
 
-priv fn answer(mut w: World, asked: Asked, body: [u8]) -> Reply {
+priv fn answer(mut w: World, asked: Asked, body: [u8]) -> Reply needs { std.sys.Fs } {
     let path = asked.path.replace("/localapi/v0/", "")
     let get = asked.method == "GET"
     let post = asked.method == "POST"
     if !w.operator && (!(get || path.starts_with("pretend/")) || path.starts_with("profiles/") || path.starts_with("files/")) { return refuse(403, "access denied") }
     if path.starts_with("profiles/") { return answer_profiles(mut w, asked.method, unescaped(path.replace("profiles/", ""))) }
     if path.starts_with("files/") { return answer_files(mut w, asked.method, unescaped(path.replace("files/", ""))) }
+    if path.starts_with("pretend/") && post { return pretend(mut w, path, asked.query) }
     match path {
-        "pretend/operator" if post => { w.operator = true; Reply { status: 204 } }
-        "pretend/stall" if post => { w.stalled = true; Reply { status: 204 } }
+        "services" if get => services(w)
+        "drive/shares" => answer_shares(mut w, asked.method, body)
         "status" => json_reply(status_json(w))
         "prefs" if get => json_reply(prefs_of(w).encode())
         "prefs" if asked.method == "PATCH" => edit_prefs(mut w, body)
@@ -31,10 +32,10 @@ priv fn answer(mut w: World, asked: Asked, body: [u8]) -> Reply {
         "file-targets" if get => file_targets(w)
         "serve-config" if get => serve_config(w)
         "serve-config" if post => set_serve_config(mut w, asked.etag, body)
-        "update/check" if get => json_reply(if w.warnings.is_empty() { "{\"RunningLatest\":true}" } else { "{\"LatestVersion\":\"1.108.0\",\"Notify\":true}" })
+        "update/check" if get => json_reply(if w.plot.urgent { "{\"LatestVersion\":\"1.108.2\",\"UrgentSecurityUpdate\":true,\"Notify\":true}" } else if w.warnings.is_empty() { "{\"RunningLatest\":true}" } else { "{\"LatestVersion\":\"1.108.0\",\"Notify\":true}" })
         "tka/status" if get => json_reply(lock_json(w))
         "login-interactive" | "logout" | "ping" => refuse(400, "want POST")
-        "prefs" | "whois" | "file-targets" | "serve-config" | "update/check" | "tka/status" => refuse(405, "method not allowed")
+        "services" | "prefs" | "whois" | "file-targets" | "serve-config" | "update/check" | "tka/status" => refuse(405, "method not allowed")
         _ => refuse(404, "404 page not found")
     }
 }
