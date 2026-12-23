@@ -25,6 +25,8 @@ pub struct State {
     pub shown: Vec<tailscale.Served> = []
     pub changing: bool = false
     pub home: str = ""
+    pub within: Option<exposure.Reach> = .None
+    from_list: bool = false
     services_at: i64 = 0
 }
 
@@ -50,6 +52,8 @@ pub enum Msg {
     Unpublish { entry: tailscale.Served }
     Republish { entry: tailscale.Served, beside: Vec<str> }
     Close
+    Within { reach: Option<exposure.Reach> }
+    ShareApp { number: u64, program: str }
 }
 
 pub fn State.entries(s: State) -> Vec<tailscale.Served> { if s.shares is .Ready(entries) { entries.clone() } else { [] } }

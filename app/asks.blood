@@ -62,7 +62,6 @@ impl Asks for exits.Msg { fn asking(move ask: Ask) -> exits.Msg { .Ask(move ask)
 impl Asks for files.Msg { fn asking(move ask: Ask) -> files.Msg { .Ask(move ask) } }
 impl Asks for folders.Msg { fn asking(move ask: Ask) -> folders.Msg { .Ask(move ask) } }
 impl Asks for serve.Msg { fn asking(move ask: Ask) -> serve.Msg { .Ask(move ask) } }
-impl Asks for exposed.Msg { fn asking(move ask: Ask) -> exposed.Msg { .Ask(move ask) } }
 impl Asks for network.Msg { fn asking(move ask: Ask) -> network.Msg { .Ask(move ask) } }
 impl Asks for accounts.Msg { fn asking(move ask: Ask) -> accounts.Msg { .Ask(move ask) } }
 impl Asks for settings.Msg { fn asking(move ask: Ask) -> settings.Msg { .Ask(move ask) } }

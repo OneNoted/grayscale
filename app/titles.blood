@@ -34,7 +34,7 @@ fn State.name_pages(mut s: State) {
 }
 
 fn State.read_pages(mut s: State) {
-    let shown = !s.unseen && s.screen is .Overview | .Serve | .Exposure
+    let shown = !s.unseen && s.screen is .Overview | .Serve
     if !shown || s.pages.is_empty() || !(s.world.journey() is .Connected) || s.world.running.any({ ticket => ticket.job is .ReadTitle { .. } }) { return }
     let .Some(report) = s.world.watch.exposed else { return }
     let next: Option<Job> = .None

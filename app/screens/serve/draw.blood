@@ -1,200 +1,116 @@
 namespace grayscale.serve
 
-priv const TALL: f32 = 52.0
-priv const ACTS: f32 = 236.0
-
-priv fn form() -> ui.Id { grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("body").child("share") }
-
-pub fn field() -> ui.Id { form().child("ask").child("slot").child("field") }
-
-pub fn place_field() -> ui.Id { form().child("said").child("where").child("place").child("field") }
+priv const SIDE: f32 = 344.0
+priv const BETWEEN: f32 = 36.0
+priv const LEAST: f32 = 560.0
+priv const FEW: u64 = 12
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.page(mut v, "Services", { _v => () }) { mut v =>
-        v.col("share", ui.Box { gap: 6.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 4.0, bottom: 6.0 } }) { mut v =>
-            draw_field(s, w, t, mut v)
-            draw_said(s, w, t, mut v)
-        }
-        draw_own(s, w, t, mut v)
-        draw_others(s, w, t, mut v)
-        draw_limits(w, t, mut v)
-    }
-}
-
-priv fn draw_field(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(17.0, grayscale.TEXT)
-    let frame = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.c.canvas, t.c.layer, 0.62)), radius: grayscale.RADIUS_FLOAT, corners: .Squircle, pad: ui.Insets { left: 18.0, right: 9.0 } })
-    let input = v.style(ui.Style { font, ..v.lookup_style(t.field_ink(mut v, s.draft.words.is_empty())) })
-    let ending = s.ending()
-    v.row("ask", ui.Box { h: .Fixed(TALL), gap: 12.0, align: .Center, style: frame }) { mut v =>
-        v.stack("slot", ui.Box { h: .Fixed(24.0) }) { mut v =>
-            if !ending.is_empty() {
-                let typed = v.measure_text(s.draft.words, font)
-                v.row("ghost", ui.Box { h: .Fill, pad: ui.Insets { left: typed } }) { mut v => v.text_box("ending", ending, .Fill, .Fixed(24.0), v.style(ui.Style { font, color: .Some(t.c.muted.with_alpha(0.7)) })) }
-                v.decorative()
+    let room = w.room(mut v)
+    let g = s.groups(w)
+    let head = s.head(g, w)
+    let on = w.journey() is .Connected | .Lost
+    let looking = s.is_looking(w)
+    let split = room.width - SIDE - BETWEEN >= LEAST
+    let width = if split { room.width - SIDE - BETWEEN } else { room.width }
+    t.wide_page(mut v, room, head.title, head.lead, 20.0, { _v => () }) { mut v =>
+        v.row("main", ui.Box { gap: BETWEEN - grayscale.EDGE, align: .Start }) { mut v =>
+            v.col("left", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0) }) { mut v =>
+                if on { draw_form(s, w, t, width, g.apps.len(), mut v) }
+                if looking { return }
+                if !split { draw_tabs(s, g, w, t, mut v); v.spacer("under-tabs", .Fixed(1.0), .Fixed(12.0)) }
+                v.col("lists", ui.Box { gap: 24.0 }) { mut v =>
+                    draw_lists(s, g, w, t, width, mut v)
+                    if !split {
+                        if s.within is .None { draw_others(s, w, t, width, mut v) }
+                        if w.watch.exposed is .Some(report) { t.remark(mut v, "unseen", "${watched(w)} ${unseen(report)}") }
+                    }
+                    if on { draw_limits(w, t, mut v) }
+                }
             }
-            v.field("field", "A port, an address, a folder or some text", s.draft.words, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move words => .Type(move words) }
-            v.on_key(.Enter, ui.Mods {}, .Submit)
-            if !ending.is_empty() {
-                v.on_key(.Tab, ui.Mods {}, .Complete)
-                v.on_key(.Down, ui.Mods {}, .Pick(1))
-                v.on_key(.Up, ui.Mods {}, .Pick(-1))
-            }
-        }
-        if !ending.is_empty() { t.word(mut v, "tab", "Tab", .Note, .Muted) }
-        if !s.draft.words.trim().is_empty() { t.button(mut v, "go", "Share", grayscale.Button { tone: .Primary, phase: if s.changing && !(s.dialog is .Share(_)) { .Busy } else { .Ready } }, .Submit) }
-    }
-}
-
-priv fn draw_said(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let trouble = s.trouble(w)
-    v.col("said", ui.Box { min_h: 28.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-        if s.draft.trouble is .None {
-            let looked = typed_path(s.draft.words, s.home) is .Some(path) && s.is_looking_at(path)
-            let astray = looked && s.draft.look.found is .Missing | .File
-            if s.draft.placing || (s.preview(w) is .Some(_) && !astray) { draw_where(s, w, t, mut v) }
-            if !trouble.is_empty() && !(astray && !s.ending().is_empty()) { draw_note("trouble", trouble, if s.draft.tried { .Danger } else { .Muted }, t, mut v) }
-            if looked && !s.draft.look.warning().is_empty() { draw_note("warning", s.draft.look.warning(), .Warning, t, mut v) }
-        }
-        match s.draft.trouble {
-            .None => {}
-            .Moved => draw_note("moved", "$MOVED Look at your entry and share again.", .Danger, t, mut v)
-            .Said(why) => draw_note("said", why, .Danger, t, mut v)
-            .Administrator(command) => {
-                draw_note("administrator", "Tailscale only lets an administrator share folders. Run this command in a terminal instead.", .Warning, t, mut v)
-                v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", command, w.copied) }
+            if split && !looking {
+                v.col("side", ui.Box { w: .Fixed(SIDE), gap: 24.0 }) { mut v =>
+                    draw_steps(s, g, w, t, mut v)
+                    v.col("named", ui.Box { pad: ui.Insets.xy(20.0 - grayscale.EDGE, 0.0) }) { mut v => draw_others(s, w, t, SIDE - 40.0, mut v) }
+                }
             }
         }
     }
 }
 
-priv fn draw_note(key: str, words: str, ink: grayscale.Ink, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.row(key, ui.Box { min_h: 28.0, align: .Center }) { mut v => t.prose(mut v, "words", words, .Fact, ink) }
-}
-
-priv fn draw_where(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let words = read(s.draft.words, s.home).words()
-    let address = match s.preview(w) { .Some(.Ok(entry)) => shown(url(entry, w)), .Some(.Err(_)) | .None => host(w) }
-    let public = s.preview(w) is .Some(.Ok(entry)) && entry.funnel
-    let reach = if public { "Anyone" } else { "Only my tailnet" }
-    let room = w.column() - 36.0
-    let needed = v.measure_text(words, grayscale.Type.Fact.font()) + v.measure_text(address, grayscale.Type.Code.font()) + v.measure_text(reach, grayscale.Type.Fact.font()) + 60.0
-    let split = needed > room && !s.draft.placing
-    if split { v.row("words", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v => t.line(mut v, "text", words, .Fact, .Muted) } }
-    v.row("where", ui.Box { h: .Fixed(28.0), gap: 2.0, align: .Center }) { mut v =>
-        if !split && !s.draft.placing { v.row("words", ui.Box { w: .Hug, pad: ui.Insets { right: 2.0 } }) { mut v => t.word(mut v, "text", words, .Fact, .Muted) } }
-        if s.draft.placing { draw_place(s, w, t, mut v) } else { draw_address(address, split, t, mut v) }
-        v.space()
-        t.value(mut v, "reach", grayscale.Value { words: reach, name: "Who can open it", ink: if public { .Warning } else { .Secondary } }, .Right, 292.0, reach_menu(public, .None, w))
+priv fn draw_lists(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let across = grayscale.columns(width, 300.0, BETWEEN, 2)
+    let cell = grayscale.column_width(width, across, BETWEEN)
+    let within = s.within
+    let tall = [share.clone() for share in g.tall if within is .None || within == .Some(if share.entry.funnel { exposure.Reach.Internet } else { .Tailnet })]
+    let tailnet = within is .None || within == .Some(exposure.Reach.Tailnet)
+    let all = within is .Some(_)
+    if s.shares is .Failed(why) && (all == false || tailnet) {
+        t.trouble(mut v, "failed", .Failed, .Danger, "Can’t see what is shared", why) { _v => () }
     }
-}
-
-priv fn draw_address(address: str, first: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child("address")
-    let over = v.is_hovered(id)
-    v.row("address", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: if first { 0.0 } else { grayscale.REACH }, right: grayscale.REACH }, ..t.bare(id) }) }) { mut v =>
-        v.on_click(.ChangePlace)
-        v.describe(0, "Change the address, $address")
-        t.word(mut v, "text", address, .Code, if over { .Accent } else { .Text })
-    }
-    grayscale.takes_ring(mut v)
-}
-
-priv fn draw_place(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let input = v.style(ui.Style { font: grayscale.Type.Code.font(), ..v.lookup_style(t.field_ink(mut v, (s.draft.place ?? "").is_empty())) })
-    t.word(mut v, "host", host(w), .Code, .Muted)
-    v.row("place", ui.Box { w: .Fixed(170.0), h: .Fixed(26.0), align: .Center, style: v.style(ui.Style { bg: .Some(t.c.layer), radius: 6.0, corners: .Squircle, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) }) { mut v =>
-        v.field("field", ":443/path", s.draft.place ?? "", ui.FieldSpec { h: .Fixed(20.0), style: input }) { move words => .Place(move words) }
-        v.on_key(.Enter, ui.Mods {}, .Placed)
-        v.on_key(.Escape, ui.Mods {}, .ChoosePlace)
-    }
-    t.act(mut v, "done", "Done", .Part, .Placed)
-}
-
-priv fn reach_menu(public: bool, entry: Option<tailscale.Served>, w: grayscale.World) -> Vec<grayscale.Item> {
-    let private: grayscale.Ask = match entry { .Some(known) => .Serve(.Unpublish(known.clone())), .None => .Serve(.Reach(false)) }
-    let open: grayscale.Ask = match entry { .Some(known) => .Serve(.AskPublish(known.clone())), .None => .Serve(.Reach(true)) }
-    let anyone = if w.known.funnel_ports.is_empty() || !w.known.https { grayscale.Item { words: "Allow public sharing…", note: "Admin console", ask: .OpenPage(ACCESS) } }
-        else if entry is .Some(known) && !w.known.allows_funnel(known.listener.port()) { grayscale.Item { words: "Anyone on the internet", note: "Not on this port", ask: .Say { words: public_ports(w), ink: .Accent, offer: .None } } }
-        else { grayscale.Item { words: "Anyone on the internet", chosen: public, ask: if public { .Shut } else { move open } } }
-    [grayscale.Item { words: "Only my tailnet", chosen: !public, ask: if public { move private } else { .Shut } }, move anyone]
-}
-
-priv fn target_icon(target: tailscale.ServeTarget) -> grayscale.Icon {
-    match target { .Proxy(_) => .Terminal, .Folder(_) => .Files, .Text(_) => .Document, .Redirect(_) => .External, .Forward(_) => .Route }
-}
-
-priv fn draw_own(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    match s.shares {
-        .Unread => {}
-        .Failed(why) => t.row(mut v, "failed", grayscale.Row { icon: .Some(.Failed), ink: .Danger, name: "Can’t see what is shared", fact: why.clone(), still: true }, .None) { _v => () }
-        .Ready(entries) => {
-            if entries.is_empty() { return }
-            t.section(mut v, "own", "From this device", { _v => () }) { mut v => for entry in in_order(entries) { draw_entry(entry, w, t, mut v) } }
+    if w.watch.failed { t.trouble(mut v, "unread", .Failed, .Danger, "Can’t see what is open on this computer", "Its list of open ports can’t be read.") { _v => () } }
+    if !tall.is_empty() {
+        let running = !tall.any({ share => !(share.about.life is .Running) })
+        v.col("shares", ui.Box {}) { mut v =>
+            t.heading(mut v, "head", if within == .Some(exposure.Reach.Internet) { "Public" } else if running { "Running" } else { "Shared from here" }, "${tall.len()}") { _v => () }
+            for share in tall { draw_share(share, s, w, t, width, mut v) }
         }
     }
+    if tailnet && !g.also.is_empty() { draw_ports("also", "Also open to your tailnet", "", g.also, if all { g.also.len() } else { some(g.also.len()) }, .Tailnet, s, w, t, across, cell, mut v) }
+    if tailnet && !g.empty.is_empty() {
+        let shown = if all { g.empty.len() } else { some(g.empty.len()) }
+        v.col("empty", ui.Box {}) { mut v =>
+            t.heading(mut v, "head", "Nothing behind them", "${g.empty.len()}") { _v => () }
+            draw_about("These addresses answer with an error. They start working again if something starts on the port.", t, mut v)
+            t.grid(mut v, "grid", shown, across, BETWEEN) { mut v, i => draw_empty(g.empty[i], w, t, cell, mut v) }
+            draw_rest(g.empty.len(), shown, .Tailnet, t, mut v)
+        }
+    }
+    if within is .None && !g.apps.is_empty() { draw_ports("apps", "Running, not shared", "", g.apps, std.num.min(g.apps.len(), if g.apps.len() > 8 { 6 } else { 8 }), .ThisComputer, s, w, t, across, cell, mut v) }
+    if within == .Some(exposure.Reach.ThisComputer) { draw_ports("here", "Only this computer", "", g.here, g.here.len(), .ThisComputer, s, w, t, across, cell, mut v) }
+    if (within is .None || within == .Some(exposure.Reach.Networks)) && !g.near.is_empty() {
+        draw_ports("near", "Open on your local network", "And on any other network this computer joins, unless a firewall stops it.", g.near, if all { g.near.len() } else { some(g.near.len()) }, .Networks, s, w, t, across, cell, mut v)
+    }
+    if within is .None { return }
+    for step in s.steps(g, w) { if within == .Some(step.reach) && step.count == 0 { t.remark(mut v, "none", nothing(step)) } }
 }
 
-priv fn draw_entry(entry: tailscale.Served, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let address = url(entry, w)
-    let copied = w.copied == address
-    let key = "entry $address"
-    let over = t.over(mut v, key)
-    t.row(mut v, key, grayscale.Row {
-        icon: .Some(target_icon(entry.target)), name: named(entry.target), fact: shown(address), fact_type: .Code, fact_ink: .Secondary, acts: .Always, room: ACTS, moves: true
-    }, .Some(.Ask(if opens(entry) { .OpenPage(address.clone()) } else { .Copy(address.clone()) }))) { mut v =>
-        if over {
-            t.sign(mut v, "copy", if copied { .Check } else { .Copy }, if copied { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))
-            if opens(entry) { t.sign(mut v, "open", .External, "Open in your browser", .Ask(.OpenPage(address.clone()))) }
-            if can_change(entry) { t.sign(mut v, "remove", .Trash, "Stop sharing", .Remove(entry.clone())) }
-        }
-        match entry.owner {
-            .Command(_) => draw_owner("From a running command", t, mut v)
-            .Service(name) => draw_owner("Part of ${name.replace("svc:", "")}", t, mut v)
-            .Device => if can_publish(entry) || entry.funnel {
-                t.value(mut v, "reach", grayscale.Value { words: if entry.funnel { "Anyone" } else { "My tailnet" }, name: "Who can open it", ink: if entry.funnel { .Warning } else { .Secondary } }, .Right, 292.0, reach_menu(entry.funnel, .Some(entry.clone()), w))
-            } else { draw_owner("My tailnet", t, mut v) }
-        }
+priv fn nothing(step: Step) -> str {
+    match step.reach {
+        .Internet | .Unknown => if step.sure { "Nothing here is public." } else { "Nothing here is certainly public. ${step.fact}." }
+        .Tailnet => "Nothing here is open to your tailnet."
+        .Networks => "No ports are open on your local network."
+        .ThisComputer => "No other ports are open."
     }
 }
 
-priv fn draw_owner(words: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.row("owner", ui.Box { w: .Hug, pad: ui.Insets { left: 4.0, right: grayscale.REACH } }) { mut v => t.word(mut v, "words", words, .Fact, .Secondary) }
+priv fn some(count: u64) -> u64 { if count > FEW + 2 { FEW } else { count } }
+
+priv fn draw_about(words: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("about", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, bottom: 6.0 } }) { mut v => t.prose(mut v, "words", words, .Fact, .Muted) }
 }
 
-priv fn draw_others(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    if s.services.is_empty() { return }
-    t.section(mut v, "others", "On your tailnet", { _v => () }) { mut v => for service in s.services { draw_service(service, w, t, mut v) } }
+priv fn draw_rest(count: u64, shown: u64, reach: exposure.Reach, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if shown == count { return }
+    v.row("rest", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.act(mut v, "more", "Show ${count - shown} more", .Part, .Within(.Some(reach))) }
 }
 
-pub struct Way { pub fact: str, pub page: str = "", pub address: str }
-
-pub fn way(service: tailscale.Service) -> Way {
-    match service.page {
-        .At(url) => Way { fact: shown(url), page: url.clone(), address: url.clone() }
-        .Unsure(address) => Way { fact: address.clone(), page: "http://$address", address: address.clone() }
-        .NotWeb => {
-            let place = if service.host.is_empty() { if service.addresses.is_empty() { "" } else { service.addresses[0].clone() } } else { service.host.clone() }
-            let ports = [if span.first == 0 && span.last == 65_535 { "any port" } else if span.first == span.last { std.text.show(span.first) } else { "${span.first} to ${span.last}" } for span in service.ports]
-            let one = service.ports.len() == 1 && service.ports[0].first == service.ports[0].last
-            Way {
-                fact: if ports.is_empty() { place.clone() } else if one { "Port ${ports[0]}" } else { "Ports ${grayscale.overview.listed(ports)}" }
-                address: if one { "$place:${service.ports[0].first}" } else { place }
-            }
-        }
+priv fn draw_ports(key: str, title: str, about: str, things: Vec<exposure.Thing>, shown: u64, reach: exposure.Reach, s: State, w: grayscale.World, t: grayscale.Theme, across: u64, cell: f32, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box {}) { mut v =>
+        t.heading(mut v, "head", title, "${things.len()}") { _v => () }
+        if !about.is_empty() { draw_about(about, t, mut v) }
+        t.grid(mut v, "grid", shown, across, BETWEEN) { mut v, i => draw_port(things[i], s, w, t, cell, reach is .ThisComputer && w.journey() is .Connected && can_share(things[i]), mut v) }
+        draw_rest(things.len(), shown, reach, t, mut v)
     }
 }
 
-priv fn draw_service(service: tailscale.Service, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let way = way(service)
-    let web = !way.page.is_empty()
-    let copied = w.copied == way.address
-    t.row(mut v, service.id, grayscale.Row {
-        icon: .Some(if web { .Globe } else { .Server }), name: service.name.clone(), fact: way.fact.clone()
-        fact_type: if web { .Code } else { .Fact }, fact_ink: if web { .Secondary } else { .Muted }, acts: .Pointed, value: if copied { "Copied" } else { "" }
-    }, .Some(.Ask(if web { .OpenPage(way.page.clone()) } else { .Copy(way.address.clone()) }))) { mut v =>
-        if web { t.act(mut v, "open", "Open", .Label, .Ask(.OpenPage(way.page.clone()))) }
-        t.sign(mut v, "copy", if copied { .Check } else { .Copy }, if copied { "Copied" } else { "Copy address" }, .Ask(.Copy(way.address.clone())))
+priv fn draw_others(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    if s.services.is_empty() || !(w.journey() is .Connected | .Lost) { return }
+    let across = grayscale.columns(width, 300.0, BETWEEN, 2)
+    let cell = grayscale.column_width(width, across, BETWEEN)
+    v.col("others", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", "From your other devices", "") { _v => () }
+        t.grid(mut v, "grid", s.services.len(), across, BETWEEN) { mut v, i => draw_service(s.services[i], w, t, cell, mut v) }
     }
 }
 

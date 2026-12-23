@@ -1,0 +1,117 @@
+namespace grayscale.serve
+
+priv const STEP: f32 = 64.0
+
+pub struct Step { pub reach: exposure.Reach, pub title: str, pub short: str, pub fact: str, pub count: u64, pub sure: bool = true, pub ink: grayscale.Ink }
+
+pub fn State.steps(s: State, g: Groups, w: grayscale.World) -> Vec<Step> {
+    let public = g.public()
+    let missed = s.missed(w)
+    let on = w.journey() is .Connected | .Lost
+    let shares = g.open() - public.len()
+    let tailnet: Vec<str> = []
+    if shares > 0 { tailnet.push(grayscale.amount(shares, "share", "shares")) }
+    if g.folders() > 0 { tailnet.push(grayscale.amount(g.folders(), "folder", "folders")) }
+    for thing in g.also { if thing.what is .Offered { .. } { continue }; tailnet.push(if thing.what is .TailscaleSsh { "SSH" } else if thing.what is .TailscaleWebClient { "web page" } else { called(thing) }) }
+    let maybe = if g.maybe.is_empty() { "" } else { "maybe through ${grayscale.overview.listed(g.maybe)}" }
+    let names = grayscale.overview.listed([shared_name(share) for share in public])
+    let anyone = if !names.is_empty() { if maybe.is_empty() { names } else { "$names, $maybe" } } else if !maybe.is_empty() { "M${maybe[1..maybe.len()]}" } else if !missed.is_empty() { "Couldn’t check everything" } else { "Nothing" }
+    [
+        Step { reach: .Internet, title: "Anyone on the internet", short: "Internet", fact: anyone, count: public.len(), sure: !public.is_empty() || (maybe.is_empty() && missed.is_empty()), ink: PUBLIC }
+        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if !on { "Tailscale is off" } else if tailnet.is_empty() { "Nothing" } else { std.text.join(tailnet, ", ") }, count: shares + g.also.len(), ink: .Accent }
+        Step { reach: .Networks, title: "Your local network", short: "Local network", fact: if g.near.is_empty() { "Nothing" } else { grayscale.overview.listed(once([called(thing) for thing in g.near])) }, count: g.near.len(), ink: .Warning }
+        Step { reach: .ThisComputer, title: "Only this computer", short: "Only here", fact: if g.here.is_empty() { "Nothing" } else { grayscale.amount(g.here.len(), "port", "ports") }, count: g.here.len(), ink: .Secondary }
+    ]
+}
+
+priv fn once(names: Vec<str>) -> Vec<str> {
+    let list: Vec<str> = []
+    for name in names { if !list.contains(name) { list.push(name.clone()) } }
+    move list
+}
+
+priv fn draw_steps(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.panel(mut v, "reach") { mut v =>
+        t.heading(mut v, "head", "Who can reach this computer", "") { mut v =>
+            if !(s.within is .None) { t.act(mut v, "all", "Show all", .Part, .Within(.None)) }
+        }
+        v.col("steps", ui.Box { gap: 6.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v =>
+            for step in s.steps(g, w) { draw_step(step, s.within == .Some(step.reach), t, mut v) }
+        }
+        let words = watched(w)
+        v.col("notes", ui.Box { gap: 6.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 12.0, bottom: 4.0 } }) { mut v =>
+            t.prose(mut v, "watched", words, .Fact, .Muted)
+            if w.watch.exposed is .Some(report) { t.prose(mut v, "unseen", unseen(report), .Fact, .Muted) }
+        }
+    }
+}
+
+priv fn watched(w: grayscale.World) -> str { if w.wishes.wants(.Public) { "Funnel, tunnels and containers are watched too. You’re told when something goes public." } else { "Funnel, tunnels and containers are watched too." } }
+
+priv fn draw_step(step: Step, chosen: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let key = std.text.show(step.reach)
+    let id = v.scope_id().child(key)
+    let none = step.count == 0 && step.sure
+    let ink = t.ink(step.ink)
+    let ground = if none { t.c.panel } else { ui.Color.mix_srgb(t.c.panel, ink, 0.11) }
+    let over = ui.Color.mix_srgb(ground, t.c.text, 0.05)
+    let style = v.style(ui.Style {
+        radius: 12.0, corners: .Squircle, focus_for: id, bg: .Some(ground), hover_bg: .Some(over), pressed_bg: .Some(over)
+        border_w: if none || chosen { 1.5 } else { 0.0 }, border: .Some(if chosen { ink } else { t.c.line }), pad: ui.Insets.xy(14.0, 0.0)
+    })
+    v.row(key, ui.Box { h: .Fixed(STEP), gap: 12.0, align: .Center, style }) { mut v =>
+        v.on_click(.Within(if chosen { .None } else { .Some(step.reach) }))
+        v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), "${step.title}, ${step.fact}")
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            t.line(mut v, "title", step.title, .Label, if none { .Secondary } else { .Text })
+            t.line(mut v, "fact", step.fact, .Fact, .Muted)
+        }
+        if step.sure { t.word(mut v, "count", "${step.count}", .Title, if none { .Muted } else { step.ink }) }
+        else { t.icon(mut v, "unsure", .Warning, 20.0, t.c.warning) }
+    }
+    grayscale.takes_ring(mut v)
+}
+
+priv fn draw_tabs(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let steps = s.steps(g, w)
+    let total: u64 = 0
+    for step in steps { total += step.count }
+    let labels = ["All", steps[0].short.clone(), steps[1].short.clone(), steps[2].short.clone(), steps[3].short.clone()]
+    let chosen = match s.within { .Some(reach) => (steps.find_index({ step => step.reach == reach }) ?? 0) + 1, .None => 0 }
+    v.row("within", ui.Box { pad: ui.Insets { left: grayscale.EDGE - grayscale.REACH } }) { mut v =>
+        t.counted_tabs(mut v, "tabs", labels, [total, steps[0].count, steps[1].count, steps[2].count, steps[3].count], chosen) { i => .Within(if i == 0 { .None } else { .Some(steps[i - 1].reach) }) }
+    }
+}
+
+pub struct Way { pub fact: str, pub page: str = "", pub address: str }
+
+pub fn way(service: tailscale.Service) -> Way {
+    match service.page {
+        .At(url) => Way { fact: shown(url), page: url.clone(), address: url.clone() }
+        .Unsure(address) => Way { fact: address.clone(), page: "http://$address", address: address.clone() }
+        .NotWeb => {
+            let place = if service.host.is_empty() { if service.addresses.is_empty() { "" } else { service.addresses[0].clone() } } else { service.host.clone() }
+            let ports = [if span.first == 0 && span.last == 65_535 { "any port" } else if span.first == span.last { std.text.show(span.first) } else { "${span.first} to ${span.last}" } for span in service.ports]
+            let one = service.ports.len() == 1 && service.ports[0].first == service.ports[0].last
+            Way {
+                fact: if ports.is_empty() { place.clone() } else if one { "Port ${ports[0]}" } else { "Ports ${grayscale.overview.listed(ports)}" }
+                address: if one { "$place:${service.ports[0].first}" } else { place }
+            }
+        }
+    }
+}
+
+pub fn doors(service: tailscale.Service) -> str {
+    std.text.join([if span.first == 0 && span.last == 65_535 { ":any" } else if span.first == span.last { ":${span.first}" } else { ":${span.first}-${span.last}" } for span in service.ports], " ")
+}
+
+priv fn draw_service(service: tailscale.Service, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let way = way(service)
+    let web = !way.page.is_empty()
+    let done = w.copied == way.address
+    let one = Small { key: service.id.clone(), icon: .Some(if web { .Globe } else { .Server }), name: service.name.clone(), port: doors(service), spoken: "${service.name}, ${way.fact}" }
+    draw_small(one, t, width, .Some(.Ask(if web { .OpenPage(way.page.clone()) } else { .Copy(way.address.clone()) })), [], mut v) { mut v =>
+        if web { t.act(mut v, "open", "Open", .Part, .Ask(.OpenPage(way.page.clone()))) }
+        t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(way.address.clone())))
+    }
+}

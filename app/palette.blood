@@ -67,7 +67,7 @@ priv fn State.rank(mut s: State) {
 priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     let out: Vec<Entry> = []
     let screens = grayscale.screens()
-    for i in 0..screens.len() { out.push(Entry { icon: screens[i].icon(), title: screens[i].title(), hint: "Ctrl ${i + 1}", also: "go to screen", ask: .Go(screens[i]) }) }
+    for i in 0..screens.len() { out.push(Entry { icon: screens[i].icon(), title: screens[i].title(), hint: "Ctrl ${i + 1}", also: if screens[i] is .Serve { "go to screen exposure who can reach public internet open ports" } else { "go to screen" }, ask: .Go(screens[i]) }) }
     if w.can_turn() {
         let on = w.is_on()
         out.push(Entry { icon: .Power, title: if on { "Disconnect" } else { "Connect" }, hint: "Tailscale", ask: .Connect(!on) })

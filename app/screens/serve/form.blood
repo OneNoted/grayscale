@@ -1,0 +1,119 @@
+namespace grayscale.serve
+
+priv const TALL: f32 = 52.0
+
+priv fn form() -> ui.Id { grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("share") }
+
+pub fn field() -> ui.Id { form().child("ask").child("slot").child("field") }
+
+pub fn place_field() -> ui.Id { form().child("said").child("where").child("place").child("field") }
+
+priv fn draw_form(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, apps: u64, mut v: ui.View<Msg>) {
+    v.col("share", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        draw_field(s, t, if width >= 540.0 { apps } else { 0 }, mut v)
+        draw_said(s, w, t, width - 36.0, mut v)
+    }
+}
+
+priv fn draw_field(s: State, t: grayscale.Theme, apps: u64, mut v: ui.View<Msg>) {
+    let font = grayscale.Type.Body.font()
+    let empty = s.draft.words.is_empty()
+    let frame = v.style(ui.Style { bg: .Some(t.c.panel), radius: grayscale.RADIUS_FLOAT, corners: .Squircle, pad: ui.Insets { left: 18.0, right: if s.draft.words.trim().is_empty() { 18.0 } else { 9.0 } } })
+    let input = t.field_ink(mut v, empty)
+    let ending = s.ending()
+    v.row("ask", ui.Box { h: .Fixed(TALL), gap: 13.0, align: .Center, style: frame }) { mut v =>
+        t.icon(mut v, "icon", .Add, 18.0, if empty { t.c.muted } else { t.c.accent })
+        v.stack("slot", ui.Box { h: .Fixed(24.0) }) { mut v =>
+            if !ending.is_empty() {
+                let typed = v.measure_text(s.draft.words, font)
+                v.row("ghost", ui.Box { h: .Fill, pad: ui.Insets { left: typed } }) { mut v => v.text_box("ending", ending, .Fill, .Fixed(24.0), v.style(ui.Style { font, color: .Some(t.c.muted.with_alpha(0.7)) })) }
+                v.decorative()
+            }
+            v.field("field", "Share a port, a folder or a note", s.draft.words, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move words => .Type(move words) }
+            v.on_key(.Enter, ui.Mods {}, .Submit)
+            if !ending.is_empty() {
+                v.on_key(.Tab, ui.Mods {}, .Complete)
+                v.on_key(.Down, ui.Mods {}, .Pick(1))
+                v.on_key(.Up, ui.Mods {}, .Pick(-1))
+            }
+        }
+        if !ending.is_empty() { t.word(mut v, "tab", "Tab", .Note, .Muted) }
+        if empty && apps > 0 { t.word(mut v, "apps", "${grayscale.amount(apps, "app is", "apps are")} running and not shared", .Fact, .Muted) }
+        if !s.draft.words.trim().is_empty() { t.button(mut v, "go", "Share", grayscale.Button { tone: .Primary, phase: if s.changing && !(s.dialog is .Share(_)) { .Busy } else { .Ready } }, .Submit) }
+    }
+}
+
+priv fn draw_said(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let trouble = s.trouble(w)
+    v.col("said", ui.Box { min_h: 24.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        if s.draft.trouble is .None {
+            let looked = typed_path(s.draft.words, s.home) is .Some(path) && s.is_looking_at(path)
+            let astray = looked && s.draft.look.found is .Missing | .File
+            if s.draft.placing || (s.preview(w) is .Some(_) && !astray) { draw_where(s, w, t, width, mut v) }
+            if !trouble.is_empty() && !(astray && !s.ending().is_empty()) { draw_note("trouble", trouble, if s.draft.tried { .Danger } else { .Muted }, t, mut v) }
+            if looked && !s.draft.look.warning().is_empty() { draw_note("warning", s.draft.look.warning(), .Warning, t, mut v) }
+        }
+        match s.draft.trouble {
+            .None => {}
+            .Moved => draw_note("moved", "$MOVED Look at your entry and share again.", .Danger, t, mut v)
+            .Said(why) => draw_note("said", why, .Danger, t, mut v)
+            .Administrator(command) => {
+                draw_note("administrator", "Tailscale only lets an administrator share folders. Run this command in a terminal instead.", .Warning, t, mut v)
+                v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", command, w.copied) }
+            }
+        }
+    }
+}
+
+priv fn draw_note(key: str, words: str, ink: grayscale.Ink, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { min_h: 28.0, align: .Center }) { mut v => t.prose(mut v, "words", words, .Fact, ink) }
+}
+
+priv fn draw_where(s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
+    let words = read(s.draft.words, s.home).words()
+    let address = match s.preview(w) { .Some(.Ok(entry)) => shown(url(entry, w)), .Some(.Err(_)) | .None => host(w) }
+    let public = s.preview(w) is .Some(.Ok(entry)) && entry.funnel
+    let reach = if public { "Anyone" } else { "Only my tailnet" }
+    let needed = v.measure_text(words, grayscale.Type.Fact.font()) + v.measure_text(address, grayscale.Type.Code.font()) + v.measure_text(reach, grayscale.Type.Fact.font()) + 60.0
+    let split = needed > room && !s.draft.placing
+    if split { v.row("words", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v => t.line(mut v, "text", words, .Fact, .Muted) } }
+    v.row("where", ui.Box { h: .Fixed(28.0), gap: 2.0, align: .Center }) { mut v =>
+        if !split && !s.draft.placing { v.row("words", ui.Box { w: .Hug, pad: ui.Insets { right: 2.0 } }) { mut v => t.word(mut v, "text", words, .Fact, .Muted) } }
+        if s.draft.placing { draw_place(s, w, t, mut v) } else { draw_address(address, split, t, mut v) }
+        v.space()
+        t.value(mut v, "reach", grayscale.Value { words: reach, name: "Who can open it", ink: if public { PUBLIC } else { .Secondary } }, .Right, 292.0, reach_menu(public, .None, w))
+    }
+}
+
+priv fn draw_address(address: str, first: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("address")
+    let over = v.is_hovered(id)
+    v.row("address", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: if first { 0.0 } else { grayscale.REACH }, right: grayscale.REACH }, ..t.bare(id) }) }) { mut v =>
+        v.on_click(.ChangePlace)
+        v.describe(0, "Change the address, $address")
+        t.word(mut v, "text", address, .Code, if over { .Accent } else { .Text })
+    }
+    grayscale.takes_ring(mut v)
+}
+
+priv fn draw_place(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let input = v.style(ui.Style { font: grayscale.Type.Code.font(), ..v.lookup_style(t.field_ink(mut v, (s.draft.place ?? "").is_empty())) })
+    t.word(mut v, "host", host(w), .Code, .Muted)
+    v.row("place", ui.Box { w: .Fixed(170.0), h: .Fixed(26.0), align: .Center, style: v.style(ui.Style { bg: .Some(t.c.layer), radius: 6.0, corners: .Squircle, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) }) { mut v =>
+        v.field("field", ":443/path", s.draft.place ?? "", ui.FieldSpec { h: .Fixed(20.0), style: input }) { move words => .Place(move words) }
+        v.on_key(.Enter, ui.Mods {}, .Placed)
+        v.on_key(.Escape, ui.Mods {}, .ChoosePlace)
+    }
+    t.act(mut v, "done", "Done", .Part, .Placed)
+}
+
+priv fn reach_menu(public: bool, entry: Option<tailscale.Served>, w: grayscale.World) -> Vec<grayscale.Item> {
+    let private: grayscale.Ask = match entry { .Some(known) => .Serve(.Unpublish(known.clone())), .None => .Serve(.Reach(false)) }
+    let open: grayscale.Ask = match entry { .Some(known) => .Serve(.AskPublish(known.clone())), .None => .Serve(.Reach(true)) }
+    let anyone = if !can_ever_publish(w) { grayscale.Item { words: "Allow public sharing…", note: "Admin console", ask: .OpenPage(ACCESS) } }
+        else if entry is .Some(known) && !w.known.allows_funnel(known.listener.port()) { grayscale.Item { words: "Anyone on the internet", note: "Not on this port", ask: .Say { words: public_ports(w), ink: .Accent, offer: .None } } }
+        else { grayscale.Item { words: "Anyone on the internet", chosen: public, ask: if public { .Shut } else { move open } } }
+    [grayscale.Item { words: "Only my tailnet", chosen: !public, ask: if public { move private } else { .Shut } }, move anyone]
+}
+
+priv fn can_ever_publish(w: grayscale.World) -> bool { !w.known.funnel_ports.is_empty() && w.known.https }

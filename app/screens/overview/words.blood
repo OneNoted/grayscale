@@ -35,7 +35,7 @@ pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
 
 pub fn place(w: grayscale.World, ask: grayscale.Ask) -> grayscale.Ask {
     match ask {
-        .Serve(_) | .Run(_) => .Go(.Exposure)
+        .Serve(_) | .Run(_) => .Go(.Serve)
         .SignIn => match w.known.this { .Some(this) => .Reveal(this.id.clone()), .None => .Go(.Devices) }
         _ => ask.clone()
     }
@@ -74,7 +74,7 @@ priv fn remedy(finding: grayscale.Finding) -> grayscale.Ask {
         .ShowLock => .Go(.Network)
         .ShowUpdate => .Go(.Settings)
         .ShowDevices(ids) => if ids.len() == 1 { .Reveal(ids[0].clone()) } else { .Go(.Devices) }
-        .ShowExposure => .Go(.Exposure)
+        .ShowExposure => .Go(.Serve)
         .ChooseExit => .BrowseExits
     }
 }

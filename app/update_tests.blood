@@ -148,7 +148,7 @@ test "Grayscale asks often only while something live is on screen" {
         s.screen = screen
         assert s.pace(2_000) == 10_000
     }
-    for screen in [grayscale.Screen.Devices, .Network, .Serve, .Exposure] {
+    for screen in [grayscale.Screen.Devices, .Network, .Serve] {
         s.screen = screen
         assert s.pace(2_000) == 2_000
     }

@@ -4,7 +4,7 @@ fn told_unseen(mut c: Clockwork, mut s: State, move event: Event) { c.tell(mut s
 
 test "without a window nothing is drawn for, the pace is slow and time still passes" {
     let s = grayscale.tests.connected()
-    s.screen = .Exposure
+    s.screen = .Serve
     s.bell.on = true
     let c = Clockwork { now: 1_000 }
     c.tell(mut s, .Seen(false))

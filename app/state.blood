@@ -28,7 +28,6 @@ pub struct State {
     pub files: files.State = files.State {}
     pub folders: folders.State = folders.State {}
     pub serve: serve.State = serve.State {}
-    pub exposed: exposed.State = exposed.State {}
     pub network: network.State = network.State {}
     pub accounts: accounts.State = accounts.State {}
     pub settings: settings.State = settings.State {}
@@ -67,7 +66,6 @@ pub enum Msg {
     Folders { msg: folders.Msg }
     Peeked { news: folders.News }
     Serve { msg: serve.Msg }
-    Exposed { msg: exposed.Msg }
     Network { msg: network.Msg }
     Accounts { msg: accounts.Msg }
     Settings { msg: settings.Msg }
@@ -103,7 +101,7 @@ priv const UNSEEN: u64 = 15
 pub fn State.pace(s: State, every_ms: u64) -> u64 {
     if s.unseen { return every_ms * (if s.bell.is_unsure() { CALM } else { UNSEEN }) }
     let live = match s.screen {
-        .Overview | .Devices | .Network | .Serve | .Exposure => true
+        .Overview | .Devices | .Network | .Serve => true
         .Exits | .Files | .Accounts | .Settings => false
     }
     if live || s.signing_in || !(s.world.link is .Live) || !(s.world.known.backend is .Running | .Stopped) { every_ms } else { every_ms * CALM }
@@ -125,7 +123,6 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Folders(inner) => s.grant_all(folders.update(mut s.folders, move inner, s.world), mut cmds)
         .Peeked(news) => s.grant_all(s.folders.hear(move news, s.world), mut cmds)
         .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
-        .Exposed(inner) => if exposed.update(mut s.exposed, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Network(inner) => s.grant_all(network.update(mut s.network, move inner), mut cmds)
         .Accounts(inner) => if accounts.update(mut s.accounts, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -417,7 +414,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             .Exits => cmds.send(.Exits(.Scroll(dy)))
             .Devices => cmds.send(.Devices(.Scroll(dy)))
             .Files => cmds.send(.Folders(.Scroll(dy)))
-            .Overview | .Serve | .Exposure | .Network | .Accounts | .Settings => {}
+            .Overview | .Serve | .Network | .Accounts | .Settings => {}
         }
         .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
@@ -509,7 +506,7 @@ priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
     s.grant_all(s.network.look(s.world, if s.shows(.Network) { .Open } else if s.shows(.Overview) { .Glance } else { .Away }), mut cmds)
     s.read_pages()
-    s.survey(s.world.is_survey_due(if s.shows(.Exposure) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
+    s.survey(s.world.is_survey_due(if s.shows(.Serve) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
 }
 
 priv fn State.grant_all(mut s: State, move asks: Vec<Ask>, mut cmds: ui.Cmds<Msg>) {

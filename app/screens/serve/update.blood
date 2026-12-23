@@ -44,6 +44,12 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
         .Republish { entry, beside } => if s.beside(entry) == beside { return s.change(.Publish { entry: move entry, public: true }) } else { return s.ask_first(.Publish(move entry), "publish") }
         .Close => s.dialog = .None
+        .Within(reach) => s.within = reach
+        .ShareApp { number, program } => {
+            if s.changing { return [] }
+            s.from_list = true
+            return s.change(.Add(app_entry(number, program, w, s.entries())))
+        }
     }
     []
 }
@@ -94,6 +100,7 @@ priv fn State.submit(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     if s.shares is .Failed(why) { s.draft.trouble = .Said(why.clone()); return [] }
     if !(s.shares is .Ready(_)) { return [] }
     s.draft.tried = true
+    s.from_list = false
     if !s.trouble(w).is_empty() { s.dialog = .None; return [] }
     let .Some(.Ok(entry)) = s.preview(w) else { return [] }
     if entry.funnel { return s.ask_first(.Share(entry.clone()), "share") }
@@ -110,6 +117,7 @@ priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
 priv const APART_NS: i64 = 20_000_000_000
 
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
+    if !shown { s.within = .None }
     if !(w.journey() is .Connected) || !shown { return [] }
     let asks: Vec<grayscale.Ask> = []
     if !s.changing { asks.push(.Run(.Serve(.Read))) }
@@ -130,7 +138,7 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Ve
             s.changing = false
             s.shares = .Ready(move entries)
             s.dialog = .None
-            if change is .Add(_) { s.draft = Draft {} }
+            if change is .Add(_) && !std.mem.replace(mut s.from_list, false) { s.draft = Draft {} }
             return s.report(change, removed, w)
         }
         .Refused { change, refusal } => {
@@ -179,7 +187,7 @@ priv fn State.refuse(mut s: State, change: Change, move refusal: Refusal) -> Vec
         .Said(why) => .Said(move why)
     }
     s.dialog = .None
-    if change is .Add(_) { s.draft.trouble = trouble; return [] }
+    if change is .Add(_) && !std.mem.replace(mut s.from_list, false) { s.draft.trouble = trouble; return [] }
     let words = match trouble { .Moved => MOVED.clone(), .Said(why) => why.clone(), .Administrator(_) | .None => return [] }
     [.Say { words, ink: .Danger, offer: .None }]
 }

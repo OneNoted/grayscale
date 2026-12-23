@@ -190,8 +190,8 @@ test "a direct path on a home or office network is told apart from one over the 
 
 test "clicking a finding goes to it, and only its word changes anything" {
     let w = connected().world
-    assert grayscale.overview.place(w, .Serve(.Unpublish(page("http://127.0.0.1:3000", true)))) == .Go(.Exposure)
-    assert grayscale.overview.place(w, .Run(.DropShare(tailscale.Share { name: "app", path: "/srv/app" }))) == .Go(.Exposure)
+    assert grayscale.overview.place(w, .Serve(.Unpublish(page("http://127.0.0.1:3000", true)))) == .Go(.Serve)
+    assert grayscale.overview.place(w, .Run(.DropShare(tailscale.Share { name: "app", path: "/srv/app" }))) == .Go(.Serve)
     assert grayscale.overview.place(w, .SignIn) == .Reveal("n1")
     assert grayscale.overview.place(w, .Go(.Network)) == .Go(.Network)
 }

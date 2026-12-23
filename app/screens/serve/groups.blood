@@ -1,0 +1,226 @@
+namespace grayscale.serve
+
+@derive(Eq, Show)
+pub struct Share { pub entry: tailscale.Served, pub about: exposure.About = exposure.About {}, pub everywhere: bool = false }
+
+pub struct Groups {
+    pub tall: Vec<Share> = []
+    pub empty: Vec<Share> = []
+    pub also: Vec<exposure.Thing> = []
+    pub near: Vec<exposure.Thing> = []
+    pub here: Vec<exposure.Thing> = []
+    pub apps: Vec<exposure.Thing> = []
+    pub maybe: Vec<str> = []
+}
+
+priv const PASSING: u64 = 32_768
+
+pub fn State.groups(s: State, w: grayscale.World) -> Groups {
+    let g = Groups {}
+    if w.journey() is .Connected | .Lost {
+        let entries = if s.shares is .Ready(entries) { entries.clone() } else { w.watch.entries.clone() }
+        for entry in in_order(entries) {
+            let share = joined(entry, w)
+            if share.about.life is .Nothing && !entry.funnel { g.empty.push(move share) } else { g.tall.push(move share) }
+        }
+        g.tall.sort_by { (a: Share, b: Share) -> Ordering => rank(a).cmp(rank(b)) }
+    }
+    let .Some(report) = w.watch.exposed else { return move g }
+    for thing in report.things {
+        match thing.what {
+            .Offered { entry, .. } => if entry.offer is .Share { .. } { g.also.push(thing.clone()) }
+            .Tunnelled(tunnel) => g.maybe.push(grayscale.overview.tunnel_name(tunnel))
+            .TailscaleSsh | .TailscaleWebClient => g.also.push(thing.clone())
+            .Listening { .. } => match thing.reach {
+                .Networks => { if faces_out(thing) { g.maybe.push(called(thing)) }; g.near.push(thing.clone()) }
+                .ThisComputer => { if is_app(thing) { g.apps.push(thing.clone()) }; g.here.push(thing.clone()) }
+                .Tailnet | .Internet | .Unknown => g.also.push(thing.clone())
+            }
+        }
+    }
+    g.apps.sort_by { a, b => std.num.min(a.about.folder.len(), 1).cmp(std.num.min(b.about.folder.len(), 1)).reverse() }
+    move g
+}
+
+priv fn rank(share: Share) -> u64 { if share.entry.funnel { 0 } else if share.about.life is .Running { 1 } else { 2 } }
+
+priv fn joined(entry: tailscale.Served, w: grayscale.World) -> Share {
+    let share = Share { entry: entry.clone() }
+    let .Some(report) = w.watch.exposed else { return move share }
+    let at = grayscale.reached_at(entry, host(w))
+    let aim: Option<(str, u64)> = match entry.target { .Proxy(url) => exposure.host_and_port(url), .Forward(address) => exposure.host_and_port(address), _ => .None }
+    for thing in report.things {
+        let found = match thing.what {
+            .Offered { entry: other, .. } => other.url == at && other.listens == entry.listener.port() && offers(other.offer, entry.target)
+            .Listening { number, .. } => aim is .Some(to) && to.1 == number && exposure.Spot.of("http://${to.0}:$number") is .Some(_)
+            _ => false
+        }
+        if !found { continue }
+        share.about = thing.about.clone()
+        share.everywhere = thing.firewall_may_block
+        if thing.what is .Offered { .. } { break }
+    }
+    move share
+}
+
+priv fn offers(offer: exposure.Offer, target: tailscale.ServeTarget) -> bool {
+    match target {
+        .Proxy(url) => offer == exposure.Offer.App(url.clone())
+        .Forward(address) => offer == exposure.Offer.App(address.clone())
+        .Folder(path) => offer == exposure.Offer.Folder(path.clone())
+        .Text(body) => offer == exposure.Offer.Text(body.clone())
+        .Redirect(url) => offer == exposure.Offer.Redirect(url.clone())
+    }
+}
+
+priv fn faces_out(thing: exposure.Thing) -> bool {
+    thing.places.any { place => place is .Address(ip) && !is_ours(ip) && !grayscale.is_nearby(if ip.contains(":") { "[$ip]:1" } else { "$ip:1" }) }
+}
+
+priv fn is_ours(ip: str) -> bool {
+    if ip.contains(":") { return false }
+    let first = std.num.parse_u64(ip.split(".")[0]) ?? 0
+    let second = std.num.parse_u64(ip.split(".")[1]) ?? 0
+    first == 127 || first >= 224 || (first == 100 && second >= 64 && second < 128)
+}
+
+priv fn is_app(thing: exposure.Thing) -> bool {
+    thing.tcp && thing.what is .Listening { number, program } && number < PASSING && program is .Named(_)
+}
+
+pub fn Groups.public(g: Groups) -> Vec<Share> { [share.clone() for share in g.tall if share.entry.funnel] }
+
+pub fn Groups.folders(g: Groups) -> u64 { [1u64 for thing in g.also if thing.what is .Offered { .. }].len() }
+
+pub fn Groups.open(g: Groups) -> u64 { g.tall.len() + g.empty.len() }
+
+@derive(Eq, Show)
+pub struct Head { pub title: str, pub lead: str }
+
+pub fn State.is_looking(s: State, w: grayscale.World) -> bool {
+    (w.watch.exposed is .None && !w.watch.failed) || (w.journey() is .Connected && s.shares is .Unread && w.watch.entries.is_empty())
+}
+
+pub fn State.missed(s: State, w: grayscale.World) -> Vec<str> {
+    let missed: Vec<str> = []
+    let on = w.journey() is .Connected | .Lost
+    let unseen = match w.watch.exposed { .Some(report) => report.unseen.clone(), .None => [] }
+    if w.watch.exposed is .None { missed.push("this computer’s open ports and tunnels") }
+    if on && (!(s.shares is .Ready(_)) || unseen.contains(.ServeEntries)) { missed.push("what Tailscale shares") }
+    if unseen.contains(.OtherProgramsTunnels) { missed.push("tunnels run by other people on this computer") }
+    move missed
+}
+
+pub fn State.head(s: State, g: Groups, w: grayscale.World) -> Head {
+    if s.is_looking(w) { return Head { title: "Services", lead: "Looking at what this computer shares…" } }
+    let was = w.link is .Lost
+    let public = g.public()
+    if public.len() == 1 {
+        return Head { title: "${shared_name(public[0])} ${if was { "was" } else { "is" }} public", lead: "Anyone who has the address can open it without signing in.${maybe_words(g, " too")}" }
+    }
+    if !public.is_empty() {
+        return Head { title: "${public.len()} things ${if was { "were" } else { "are" }} public", lead: "Anyone who has an address can open it without signing in.${maybe_words(g, " too")}" }
+    }
+    if !g.maybe.is_empty() { return Head { title: "${if g.maybe.len() == 1 { g.maybe[0].clone() } else { "${g.maybe.len()} things" }} may be public", lead: maybe_words(g, "").trim() } }
+    let missed = s.missed(w)
+    if !missed.is_empty() { return Head { title: "Grayscale can’t see everything", lead: "It couldn’t read ${grayscale.overview.listed(missed)}, so something could be public." } }
+    Head { title: if was { "Nothing here was public" } else { "Nothing here is public" }, lead: lead(g, w) }
+}
+
+priv fn maybe_words(g: Groups, too: str) -> str {
+    if g.maybe.is_empty() { return "" }
+    " ${grayscale.overview.listed(g.maybe)} ${if g.maybe.len() == 1 { "is" } else { "are" }} running$too, and what ${if g.maybe.len() == 1 { "it shares" } else { "they share" }} may be public."
+}
+
+priv fn lead(g: Groups, w: grayscale.World) -> str {
+    match w.journey() {
+        .Connected | .Lost => {}
+        .SignedOut | .Browser(_) => return "Your devices can’t open anything here until you sign in to Tailscale."
+        .Approval => return "Your devices can’t open anything here until an admin approves this one."
+        _ => return "Tailscale is off, so your devices can’t open anything here."
+    }
+    let count = g.open()
+    if w.prefs() is .Some(prefs) && prefs.shields_up { return "This computer blocks incoming connections, so your devices can’t open anything here." }
+    if count == 0 { return if g.folders() == 0 { "Nothing is shared with your tailnet either." } else { "${grayscale.amount(g.folders(), "folder is", "folders are")} shared with your tailnet." } }
+    let words = "${grayscale.amount(count, "address is", "addresses are")} open to your tailnet"
+    let empty = g.empty.len()
+    if empty == 0 { return "$words." }
+    if count == 1 { return "$words, and it leads nowhere." }
+    "$words, and ${if empty == count { "all of them lead" } else { grayscale.amount(empty, "of them leads", "of them lead") }} nowhere."
+}
+
+priv const KNOWN: [(str, str); 9] = [
+    ("sshd", "SSH"), ("cupsd", "Printing"), ("avahi-daemon", "Discovery"), ("mysqld", "MySQL"), ("mariadbd", "MariaDB")
+    ("mongod", "MongoDB"), ("redis-server", "Redis"), ("valkey-server", "Valkey"), ("kdeconnectd", "KDE Connect")
+]
+
+pub fn program_name(program: str) -> str {
+    for known in KNOWN { if known.0 == program { return known.1.clone() } }
+    grayscale.folders.shown_name(program)
+}
+
+pub fn called(thing: exposure.Thing) -> str {
+    match thing.what {
+        .Listening { number, program } => if program is .Named(name) { program_name(name) } else { "Port $number" }
+        .Offered { entry, .. } => if entry.offer is .Share { name, .. } { name.clone() } else { entry.url.clone() }
+        .Tunnelled(tunnel) => grayscale.overview.tunnel_name(tunnel)
+        .TailscaleSsh => "Tailscale SSH"
+        .TailscaleWebClient => "Tailscale’s web page for this device"
+    }
+}
+
+pub fn shared_name(share: Share) -> str {
+    let about = share.about.clone()
+    if !about.title.is_empty() { return about.title.clone() }
+    if about.folder.starts_with("~/") { return grayscale.files.file_name(about.folder) }
+    if !about.program.is_empty() { program_name(about.program) } else { named(share.entry.target) }
+}
+
+pub fn ran_by(about: exposure.About, now: std.time.Timestamp) -> str {
+    let place = match about.keeper {
+        .Docker => " in Docker"
+        .Podman => " in Podman"
+        .Container => " in a container"
+        .Systemd => if about.folder.is_empty() { " started by systemd" } else { " in ${about.folder}" }
+        .Nobody => if about.folder.is_empty() { "" } else { " in ${about.folder}" }
+    }
+    let since = match about.since { .Some(at) => "up ${grayscale.span((now.ns - at.ns) / 1_000_000_000)}", .None => "" }
+    if place.is_empty() || since.is_empty() { "$place${if since.is_empty() { "" } else { ", $since" }}" } else { "$place, $since" }
+}
+
+pub fn fact_of(share: Share, home: str) -> str {
+    if share.about.life is .Nothing { return if share.entry.target is .Folder(_) { "This folder is gone" } else { "Nothing is running behind it" } }
+    match share.entry.target {
+        .Folder(path) => "Files in ${short(tailscale.bare(path), home)}"
+        .Text(_) => "A note"
+        .Redirect(_) => "Sends visitors on"
+        .Proxy(_) | .Forward(_) => ""
+    }
+}
+
+pub fn short(path: str, home: str) -> str { if home.len() > 1 && path.starts_with("$home/") { "~${path[home.len()..path.len()]}" } else { path.clone() } }
+
+pub fn who_can(share: Share) -> str {
+    let entry = share.entry
+    let words = if entry.funnel { "Anyone on the internet" } else { "Your tailnet" }
+    match entry.owner {
+        .Command(_) => return "$words, from a running command"
+        .Service(name) => return "$words, part of ${name.replace("svc:", "")}"
+        .Device => {}
+    }
+    if share.everywhere { return "$words, and any network it joins" }
+    if entry.target is .Proxy(_) | .Forward(_) { "$words, from ${named(entry.target)}" } else { words }
+}
+
+pub fn unseen(report: exposure.Report) -> str {
+    let words = "Other devices can’t be checked from here"
+    let firewall = report.things.any({ thing => thing.firewall_may_block }) && report.unseen.contains(.FirewallRules)
+    words.push(if firewall { ", and a firewall may block some of these." } else { "." })
+    let hidden: Vec<str> = []
+    if report.unseen.contains(.OtherProgramsTunnels) { hidden.push("tunnels run by other people on this computer") }
+    if report.unseen.contains(.ServeEntries) { hidden.push("what Tailscale shares") }
+    if report.unseen.contains(.TailscaleSettings) { hidden.push("whether Tailscale SSH is on") }
+    if report.unseen.any({ part => part is .PassingUdp(_) }) { words.push(" Short-lived UDP ports are left out.") }
+    if !hidden.is_empty() { words.push(" Grayscale also can’t see ${grayscale.overview.listed(hidden)}.") }
+    words
+}
