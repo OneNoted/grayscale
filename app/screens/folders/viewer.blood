@@ -198,7 +198,7 @@ pub fn State.look_closer(mut s: State, w: grayscale.World) {
                 .None => wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size })
                 .Some(sheet) => if viewer.zoom > 1.05 && !sheet.full && sheet.from_w > sheet.w + 2 { wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size: .Whole }) }
             }
-            .Words => if viewer.words is .None { wants.push(.Read { source: subject.source.clone(), name: subject.name.clone(), bytes: subject.size }) }
+            .Words => if viewer.words is .None { wants.push(.Read { source: subject.source.clone(), name: subject.name.clone() }) }
             .Folder | .Playable | .Other => {}
         }
     }

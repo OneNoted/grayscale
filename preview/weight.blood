@@ -1,0 +1,89 @@
+namespace preview
+
+pub const ROOM: u64 = 200_000_000
+priv const TABLES: u64 = 64_000_000
+
+@derive(Copy, Eq)
+struct Part { across: u64 = 0, down: u64 = 0 }
+
+@derive(Copy, Eq)
+struct Shape { w: u64, h: u64, whole: Part, parts: [Part; 4], count: u64, progressive: bool }
+
+priv fn pair(bytes: [u8], at: u64) -> u64 { bytes[at].to_u64() * 256 + bytes[at + 1].to_u64() }
+
+priv fn covering(length: u64, step: u64) -> u64 { (length + step - 1) / step }
+
+fn jpeg_shape(bytes: [u8]) -> Option<Shape> {
+    let at: u64 = 2
+    while at + 4 <= bytes.len() {
+        if bytes[at] != 255 { return .None }
+        let kind = bytes[at + 1]
+        if kind == 255 { at += 1; continue }
+        if kind < 192 || kind > 194 {
+            at += if kind == 1 { 2 } else { 2 + pair(bytes, at + 2) }
+            continue
+        }
+        if at + 10 > bytes.len() { return .None }
+        let shape = Shape { w: pair(bytes, at + 7), h: pair(bytes, at + 5), whole: Part {}, parts: [Part {}; 4], count: bytes[at + 9].to_u64(), progressive: kind == 194 }
+        if shape.count == 0 || shape.count > 4 || at + 10 + shape.count * 3 > bytes.len() { return .None }
+        for i in 0..shape.count {
+            let sampling = bytes[at + 11 + i * 3].to_u64()
+            let part = Part { across: sampling / 16, down: sampling % 16 }
+            if part.across == 0 || part.down == 0 { return .None }
+            shape.parts[i] = part
+            shape.whole = Part { across: std.num.max(shape.whole.across, part.across), down: std.num.max(shape.whole.down, part.down) }
+        }
+        return .Some(shape)
+    }
+    .None
+}
+
+priv fn Shape.finer(s: Shape, part: Part, scale: u64) -> u64 {
+    let size = scale
+    while size < 8 && s.whole.across * scale % (part.across * size * 2) == 0 && s.whole.down * scale % (part.down * size * 2) == 0 { size *= 2 }
+    size
+}
+
+fn Shape.weight(s: Shape, scale: u64) -> u64 {
+    let units = covering(s.w, s.whole.across * 8) * covering(s.h, s.whole.down * 8)
+    let waves: u64 = 0
+    let last: u64 = 0
+    let planes: u64 = 0
+    for i in 0..s.count {
+        let blocks = units * s.parts[i].across * s.parts[i].down
+        let size = s.finer(s.parts[i], scale)
+        last = if s.progressive { blocks * 128 } else { 0 }
+        waves += last
+        planes += blocks * size * size
+    }
+    planes + std.num.max(waves, last + scaled(s.w, scale) * scaled(s.h, scale) * 4)
+}
+
+fn scaled(length: u64, scale: u64) -> u64 { covering(length * scale, 8) }
+
+fn plain_weight(bytes: [u8], about: image.Header) -> u64 {
+    let pixels = about.w.to_u64() * about.h.to_u64()
+    match about.format {
+        .Png => {
+            let depth = bytes[24].to_u64()
+            let packed = (covering(about.w.to_u64() * about.channels.to_u64() * depth, 8) + 1) * (about.h.to_u64() + 8)
+            let grows_in_place = depth == 8 && about.channels >= 3 && bytes[28] == 0
+            pixels * 4 + about.h.to_u64() + (if grows_in_place { 0 } else { packed }) + bytes.len()
+        }
+        .Webp => if is_plain_webp(bytes) { pixels * 6 } else { pixels * 10 + TABLES }
+        .Gif => pixels * 9 + bytes.len()
+        .Jpeg | .Bmp | .Qoi | .Ppm => pixels * 4
+    }
+}
+
+priv fn is_plain_webp(bytes: [u8]) -> bool {
+    let at: u64 = 12
+    while at + 8 <= bytes.len() {
+        let name = bytes[at..at + 4]
+        if name.eq(b"VP8 ") { return true }
+        if name.eq(b"VP8L") || name.eq(b"ALPH") { return false }
+        let length = std.bytes.load_u32_le(bytes, at + 4).to_u64()
+        at += 8 + length + length % 2
+    }
+    false
+}

@@ -67,11 +67,9 @@ pub fn State.plan(mut s: State, w: grayscale.World) {
     let shown = [choice for choice in room.pictures_shown()]
     let side = (room.tile * w.window.scale).to_u64()
     let sources: Vec<Source> = []
-    let sizes: Vec<u64> = []
     for choice in shown {
         let .Some(item) = room.item(choice) else { continue }
         sources.push(.Shared(room.path_to(item.name)))
-        sizes.push(item.size)
     }
     let keys = [key_of(source) for source in sources]
     s.call_off { errand => errand is .Tile { source, .. } && !keys.contains(key_of(source)) }
@@ -83,7 +81,7 @@ pub fn State.plan(mut s: State, w: grayscale.World) {
             if s.album.fates.contains(keys[i]) { continue }
             let wanted = match s.album.find(keys[i]) { .Some(shot) => sharp && shot.soft, .None => !sharp }
             if !wanted || s.running.any({ glance => glance.errand is .Tile { source, .. } && key_of(source) == keys[i] }) { continue }
-            s.begin(.Tile { source: sources[i].clone(), bytes: sizes[i], side, sharp })
+            s.begin(.Tile { source: sources[i].clone(), side, sharp })
         }
     }
 }

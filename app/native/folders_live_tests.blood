@@ -10,7 +10,7 @@ fn look_on(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Net, std.sy
             let .Start(glance) = command else { continue }
             if !s.folders.running.any({ other => other.id == glance.id }) { continue }
             let go = std.sync.WaitFlag.new()
-            let sight = glance.perform(go)
+            let sight = glance.perform(grayscale.folders.Purse.new(), go)
             go.close()
             let slot = if ui.ExternalSlot.new((glance.id % 64 + 1).to_u32()) is .Some(slot) { ui.ImageId.external(slot) } else { ui.ImageId.none() }
             told(mut s, .Peeked(match move sight {
@@ -124,6 +124,45 @@ test "a waiting file can be read, stays in the inbox, and stays closed to anothe
                 let .Some(closed) = s.folders.viewer else { assert false; return }
                 assert closed.words is .None
                 assert closed.fates.len() == 1
+            }
+        }
+    }
+}
+
+fn seen_at(at: str, errand: grayscale.folders.Errand) -> grayscale.folders.Sight needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let go = std.sync.WaitFlag.new()
+    let sight = grayscale.folders.Glance { id: 1, at: at.clone(), errand: errand.clone() }.perform(grayscale.folders.Purse.new(), go)
+    go.close()
+    move sight
+}
+
+fn on_nas(name: str) -> grayscale.folders.Source {
+    let path = ["Harbour Finch", "attic-nas"].to_vec()
+    for part in name.split("/") { path.push(part.clone()) }
+    .Shared(path)
+}
+
+test "the size that comes with a file counts, not the one in an old listing" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let port = std.sync.Atomic.new<u64>(0)
+        scope {
+            let server = fork { den.host_folders(port) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let at = "127.0.0.1:${port.load(.Acquire)}"
+                for listed in [0u64, 10, 200_000, 24_000_000] {
+                    let sight = seen_at(at, .Sheet { source: on_nas("photos/2025 & before/garden.jpg"), bytes: listed, size: .Within { w: 300, h: 200 } })
+                    assert sight is .Drawn { picture, .. } && picture.from_w == 900
+                }
+                assert seen_at(at, .Tile { source: on_nas("photos/harbour 100%.jpg"), side: 340, sharp: true }) is .Drawn { picture, .. } && picture.from_w == 1_800
+                assert seen_at(at, .Read { source: on_nas("films/ferry crossing.mp4"), name: "long.txt" }) is .Read(words) && words.is_cut()
+                assert seen_at(at, .Read { source: on_nas("scripts/backup.sh"), name: "backup.sh" }) is .Read(words) && !words.is_cut()
+                assert seen_at(at, .Tile { source: on_nas("photos/Odd ones/Traps/trap 01.jpg"), side: 340, sharp: false }) is .Unclear
+                assert seen_at(at, .Sheet { source: on_nas("photos/Odd ones/Traps/trap 01.jpg"), bytes: 375_000, size: .Whole }) is .Heavy
             }
         }
     }

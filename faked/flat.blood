@@ -1,0 +1,45 @@
+namespace faked
+
+pub fn flat_jpeg(w: u64, h: u64, parts: u64, progressive: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b"\xff\xd8\xff\xdb\x00\x43\x00")
+    for _ in 0..64 { out.push_byte(1) }
+    out.push_bytes(if progressive { b"\xff\xc2" } else { b"\xff\xc0" })
+    out.push_u16_be((8 + parts * 3).to_u16())
+    out.push_byte(8)
+    out.push_u16_be(h.to_u16())
+    out.push_u16_be(w.to_u16())
+    out.push_byte(parts.to_u8())
+    for i in 0..parts { out.push_byte((i + 1).to_u8()); out.push_byte(17); out.push_byte(0) }
+    for table in [0u8, 16] {
+        out.push_bytes(b"\xff\xc4\x00\x14")
+        out.push_byte(table)
+        out.push_byte(1)
+        for _ in 0..16 { out.push_byte(0) }
+    }
+    out.push_bytes(b"\xff\xda")
+    out.push_u16_be((6 + parts * 2).to_u16())
+    out.push_byte(parts.to_u8())
+    for i in 0..parts { out.push_byte((i + 1).to_u8()); out.push_byte(0) }
+    out.push_bytes(if progressive { b"\x00\x00\x00" } else { b"\x00\x3f\x00" })
+    let blocks = ((w + 7) / 8) * ((h + 7) / 8) * parts
+    out.resize(out.len() + (blocks * (if progressive { 1 } else { 2 }) + 7) / 8, 0)
+    out.push_bytes(b"\xff\xd9")
+    out.into_vec()
+}
+
+pub fn flat_qoi(w: u64, h: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b"qoif")
+    out.push_u32_be(w.to_u32())
+    out.push_u32_be(h.to_u32())
+    out.push_bytes(b"\x04\x00")
+    let left = w * h
+    while left > 0 {
+        let run = std.num.min(left, 62)
+        out.push_byte((191 + run).to_u8())
+        left -= run
+    }
+    out.push_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x01")
+    out.into_vec()
+}

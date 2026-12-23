@@ -19,6 +19,7 @@ pub struct Lines {
     idle: std.sync.WaitFlag
     busy: std.sync.Atomic<u64>
     pace: std.sync.Atomic<u64>
+    purse: folders.Purse
 }
 
 pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
@@ -35,6 +36,7 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
         idle: std.sync.WaitFlag.new()
         busy: std.sync.Atomic.new<u64>(CREW.len() + greeters)
         pace: std.sync.Atomic.new<u64>(every_ms)
+        purse: folders.Purse.new()
     }
 }
 
@@ -72,7 +74,7 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
             match duty {
                 .Work => work(mailbox, l.jobs, l.nudges, l.quit, settings)
                 .Assist => work(mailbox, l.aside, l.nudges, l.quit, settings)
-                .Peek => peek(mailbox, l.peeks)
+                .Peek => peek(mailbox, l.peeks, l.purse)
                 .Carry | .Poll | .Listen | .Heed => carry(mailbox, l.orders)
             }
         }

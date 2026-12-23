@@ -1,0 +1,20 @@
+namespace grayscale.folders
+
+priv const TURN_NS: u64 = 20_000_000
+
+pub struct Purse { left: std.sync.Atomic<u64> }
+
+pub fn Purse.new() -> Purse { Purse { left: std.sync.Atomic.new<u64>(preview.ROOM) } }
+
+pub fn Purse.left(p: Purse) -> u64 { p.left.load(.Acquire) }
+
+pub fn Purse.take(p: Purse, bytes: u64, stop: std.sync.WaitFlag) -> bool {
+    loop {
+        if stop.is_set() { return false }
+        let left = p.left()
+        if left < bytes { let _ = stop.wait_timeout(TURN_NS); continue }
+        if p.left.compare_exchange(left, left - bytes, .AcqRel, .Acquire).1 { return true }
+    }
+}
+
+pub fn Purse.give(p: Purse, bytes: u64) { let _ = p.left.fetch_add(bytes, .AcqRel) }

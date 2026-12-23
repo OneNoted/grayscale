@@ -8,11 +8,13 @@ pub enum Trouble { NotAPicture, TooBig { w: u64, h: u64 } }
 @derive(Copy, Eq, Show)
 pub enum Size { Cover { side: u64 }, Within { w: u64, h: u64 }, Whole }
 
-pub const SMALL_LIMIT: u64 = 24_000_000
-pub const LIMIT: u64 = 48_000_000
 pub const SOURCE_LIMIT: u64 = 64_000_000
 pub const LONGEST: u64 = 8_192
 priv const STRETCH: u64 = 4
+priv const SMOOTH_LIMIT: u64 = 32_000_000
+
+@derive(Copy, Eq, Show)
+pub struct Plan { pub w: u64, pub h: u64, pub wide: u64, pub tall: u64, pub turn: u64, pub weight: u64, scale: Option<u64> }
 
 pub fn Size.of(size: Size, w: u64, h: u64) -> (u64, u64) {
     let (over, under) = match size {
@@ -30,28 +32,51 @@ pub fn Size.of(size: Size, w: u64, h: u64) -> (u64, u64) {
 
 pub fn is_sideways(turn: u64) -> bool { turn >= 5 }
 
-pub fn open(bytes: [u8], size: Size) -> Picture fails { Trouble } { open_turned(bytes, size, read_notes(bytes).turn)? }
-
-pub fn open_turned(bytes: [u8], size: Size, turn: u64) -> Picture fails { Trouble } {
-    let caps = image.Caps { max_pixels: if size is .Cover(_) { SMALL_LIMIT } else { LIMIT } }
+pub fn plan(bytes: [u8], size: Size, turn: u64) -> Plan fails { Trouble } {
     let about = image.inspect(bytes, image.Caps { max_pixels: SOURCE_LIMIT }) catch { e => fail trouble(e) }
     let w = about.w.to_u64()
     let h = about.h.to_u64()
-    let side = is_sideways(turn)
-    let (room_w, room_h) = if side { let (tall, wide) = size.of(h, w); (wide, tall) } else { size.of(w, h) }
-    let whole = if about.format is .Jpeg {
-        let scale = eighths(w, h, room_w, room_h)
-        if w * scale / 8 * (h * scale / 8) > caps.max_pixels { fail .TooBig { w, h } }
-        image.jpeg_decode_with(bytes, image.Caps { max_pixels: w * h }, image.JpegOptions { scale: scale.to_u32() }) catch { e => fail trouble(e) }
+    let (wide, tall) = if is_sideways(turn) { let (across, down) = size.of(h, w); (down, across) } else { size.of(w, h) }
+    let plan = Plan { w, h, wide, tall, turn, weight: 0, scale: .None }
+    if about.format != .Jpeg {
+        plan.weight = plan.weigh(bytes, plain_weight(bytes, about), w, h)
+        if plan.weight > ROOM { fail .TooBig { w, h } }
+        return plan
+    }
+    let .Some(shape) = jpeg_shape(bytes) else { fail .NotAPicture }
+    let scale = eighths(w, h, wide, tall)
+    loop {
+        plan.scale = .Some(scale)
+        plan.weight = plan.weigh(bytes, shape.weight(scale), scaled(w, scale), scaled(h, scale))
+        if plan.weight <= ROOM { return plan }
+        if scale == 1 { fail .TooBig { w, h } }
+        scale /= 2
+    }
+}
+
+priv fn Plan.weigh(p: Plan, bytes: [u8], decoding: u64, w: u64, h: u64) -> u64 {
+    let shrinks = w > p.wide || h > p.tall
+    let fitted = if shrinks { p.wide * p.tall * 4 } else { w * h * 4 }
+    let after = w * h * 4 + (if shrinks { fitted } else { 0 }) + (if p.turn > 1 { fitted } else { 0 })
+    bytes.len() + std.num.max(decoding, after)
+}
+
+pub fn open(bytes: [u8], size: Size) -> Picture fails { Trouble } { open_planned(bytes, plan(bytes, size, read_notes(bytes).turn)?)? }
+
+pub fn open_planned(bytes: [u8], plan: Plan) -> Picture fails { Trouble } {
+    let caps = image.Caps { max_pixels: plan.w * plan.h }
+    let whole = if plan.scale is .Some(scale) {
+        image.jpeg_decode_with(bytes, caps, image.JpegOptions { scale: scale.to_u32() }) catch { e => fail trouble(e) }
     } else {
-        if w * h > caps.max_pixels { fail .TooBig { w, h } }
         image.decode(bytes, caps) catch { e => fail trouble(e) }
     }
-    let fitted = if whole.w.to_u64() <= room_w && whole.h.to_u64() <= room_h { move whole } else {
-        image.resample(whole, room_w.to_u32(), room_h.to_u32(), .Bilinear) catch { e => fail trouble(e) }
-    }
-    let upright = turned(move fitted, turn)
-    Picture { w: upright.w.to_u64(), h: upright.h.to_u64(), pixels: upright.pixels, from_w: if side { h } else { w }, from_h: if side { w } else { h } }
+    let pixels = whole.w.to_u64() * whole.h.to_u64()
+    let fitted = if whole.w.to_u64() <= plan.wide && whole.h.to_u64() <= plan.tall { move whole }
+        else if pixels > SMOOTH_LIMIT { image.resize_with_cap(whole, plan.wide.to_u32(), plan.tall.to_u32(), SOURCE_LIMIT) catch { e => fail trouble(e) } }
+        else { image.resample(whole, plan.wide.to_u32(), plan.tall.to_u32(), .Bilinear) catch { e => fail trouble(e) } }
+    let upright = turned(move fitted, plan.turn)
+    let side = is_sideways(plan.turn)
+    Picture { w: upright.w.to_u64(), h: upright.h.to_u64(), pixels: upright.pixels, from_w: if side { plan.h } else { plan.w }, from_h: if side { plan.w } else { plan.h } }
 }
 
 priv fn trouble(e: image.Error) -> Trouble {

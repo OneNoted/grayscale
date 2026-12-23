@@ -133,3 +133,44 @@ test "broken, cut short and enormous pictures are refused" {
     for at in [4u64, 5, 8, 9] { qoi[at] = 1 }
     assert trouble(qoi, .Cover(170)) is .Some(.TooBig { .. })
 }
+
+const PROGRESSIVE: str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wgARCAAgADADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAMF/8QAFwEBAQEBAAAAAAAAAAAAAAAAAAYBBf/aAAwDAQACEAMQAAAByEmUlUhVISSUfBqkKpD/xAAVEAEBAAAAAAAAAAAAAAAAAAAAEf/aAAgBAQABBQKqqqqqqqqqqqqqqqr/xAAVEQEBAAAAAAAAAAAAAAAAAAAAFP/aAAgBAwEBPwGhQoUKFD//xAAVEQEBAAAAAAAAAAAAAAAAAAAAFP/aAAgBAgEBPwGZMmTJkz//xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAY/Akf/xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAE/IUAAAAf/2gAMAwEAAgADAAAAEDzz/vvv/8QAFREBAQAAAAAAAAAAAAAAAAAAAHH/2gAIAQMBAT8QpSlKU//EABURAQEAAAAAAAAAAAAAAAAAAABx/9oACAECAQE/EIQhCEP/xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAE/EEAAAAf/2Q=="
+
+test "a progressive photo opens like any other" {
+    let photo: Vec<u8> = []
+    let _ = std.enc.base64_decode(std.bytes.of_str(PROGRESSIVE), .Standard, mut photo.items)?
+    let p = preview.open(photo, .Whole)?
+    assert p.w == 48 && p.h == 32
+    let (top, bottom) = ((2u64 * 48 + 4) * 4, (29u64 * 48 + 4) * 4)
+    assert p.pixels[top] > 200 && p.pixels[top + 2] < 60 && p.pixels[bottom] < 60 && p.pixels[bottom + 2] > 200
+}
+
+test "photos of 48 and 50 megapixels open as a tile, on a screen and enlarged" {
+    for (w, h) in [(8_000u64, 6_000u64), (8_160, 6_120)] {
+        for progressive in [false, true] {
+            let photo = faked.flat_jpeg(w, h, 1, progressive)
+            for size in [preview.Size.Cover(340), .Within { w: 1_900, h: 1_200 }, .Whole] {
+                let plan = preview.plan(photo, size, 1)?
+                assert plan.weight <= preview.ROOM
+            }
+            let tile = preview.open(photo, .Cover(340))?
+            assert tile.h == 340 && tile.from_w == w && tile.from_h == h
+        }
+    }
+    let colour = preview.plan(faked.flat_jpeg(8_000, 6_000, 3, false), .Whole, 1)?
+    assert colour.weight <= preview.ROOM
+}
+
+test "a picture whose header promises more than there is room for is refused before it is read" {
+    let trap = faked.flat_jpeg(8_000, 8_000, 3, true)
+    for size in [preview.Size.Cover(340), .Within { w: 1_900, h: 1_200 }, .Whole] {
+        assert trouble(trap.clone(), size) == .Some(.TooBig { w: 8_000, h: 8_000 })
+        assert trouble(faked.flat_jpeg(60_000, 1_000, 4, true), size) is .Some(.TooBig { .. })
+    }
+    assert preview.plan(faked.flat_jpeg(8_000, 8_000, 3, false), .Cover(340), 1)?.weight < 20_000_000
+}
+
+test "a picture larger than the smoother takes is still made smaller" {
+    let p = preview.open(faked.flat_qoi(6_000, 5_600), .Cover(170))?
+    assert p.h == 170 && p.from_w == 6_000
+}
