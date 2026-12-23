@@ -367,7 +367,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Fine(finding) => {
             s.world.watch.findings.retain { other => other.id != finding.id }
             s.world.forget_surveys()
-            s.start_job(.Accept { account: s.world.account(), finding: move finding })
+            s.start_job(.Accept { account: s.world.account(), finding: move finding, now: s.world.now })
         }
         .Devices(msg) => {
             if !(s.screen is .Devices) { s.visit(.Devices, mut cmds) }

@@ -55,6 +55,24 @@ test "a terminal is tried until one starts, and a missing one says so" {
         let stand_in: Vec<str> = ["sh", "-c", "printf '%s\\n' \"$$@\" > \"$$0\"", note.clone(), "ssh", "--", "a b; c"]
         assert grayscale.open_terminal([absent.clone(), stand_in]) is .Done
         assert words_in(note).lines() == ["ssh", "--", "a b; c"]
-        assert grayscale.open_terminal([absent]) is .Failed(_)
+        assert grayscale.open_terminal([absent.clone()]) == .Failed("Grayscale found no terminal to open. Copy the SSH command from the menu beside it and run it yourself.")
+        let strict: Vec<str> = ["sh", "-c", "exit 2"]
+        assert grayscale.open_terminal([absent.clone(), strict.clone()]) == .Failed("The terminal didn’t open. Copy the SSH command from the menu beside it and run it yourself.")
+        assert grayscale.open_terminal([strict, ["true"].to_vec()]) is .Done
+        let brief: Vec<str> = ["sh", "-c", "exit 255"]
+        assert grayscale.open_terminal([brief, ["touch", note.clone()].to_vec()]) == .Failed("The terminal closed right away. Copy the SSH command from the menu beside it and run it yourself to see why.")
+    }
+}
+
+test "a launcher that finds nothing is not a terminal that failed" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        for (code, words) in [(1u64, "Grayscale found no terminal"), (2, "The terminal didn’t open")] {
+            let launcher = folder.join("xdg-terminal-exec")?
+            std.sys.write_text(launcher, "#!/bin/sh\nexit $code\n")?
+            assert grayscale.set_going("chmod", ["755", launcher.clone()], 2_000_000_000) is .Done
+            assert grayscale.open_terminal([[launcher.clone(), "ssh"].to_vec()]) is .Failed(why) && why.starts_with(words)
+        }
     }
 }

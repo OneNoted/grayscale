@@ -21,7 +21,7 @@ pub enum Job {
     Serve { job: serve.Job }
     Network { job: network.Job }
     Survey { survey: Survey }
-    Accept { account: str, finding: Finding }
+    Accept { account: str, finding: Finding, now: std.time.Timestamp }
     DropShare { share: tailscale.Share }
     AddShare { share: tailscale.Share }
 }
@@ -107,7 +107,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .Serve(inner) => inner.perform()
         .Network(inner) => inner.perform()
         .Survey(survey) => survey.perform(settings)
-        .Accept { account, finding } => accept(settings, account, finding)
+        .Accept { account, finding, now } => accept(settings, account, finding, now)
         .DropShare(folder) => share(folder, false)
         .AddShare(folder) => share(folder, true)
     }

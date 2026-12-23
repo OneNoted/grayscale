@@ -69,7 +69,7 @@ test "something called fine goes at once, and an older look can't bring it back"
     returned(mut s, early, surveyed([tunnel.clone()]))
     assert s.world.watch.findings.len() == 1
     s.jobs.clear()
-    finished(mut s, .Accept { account: "", finding: tunnel }, .Done)
+    finished(mut s, .Accept { account: "", finding: tunnel, now: s.world.now }, .Done)
     assert surveys(s).len() == 1
 }
 

@@ -117,6 +117,8 @@ pub fn open_page(url: str) -> Answer needs { std.sys.Process } {
 
 priv const LAUNCHER: str = "xdg-terminal-exec"
 priv const LAUNCHING_NS: u64 = 1_500_000_000
+priv const SSH_FAILED: i64 = 255
+priv const BY_HAND: str = "Copy the SSH command from the menu beside it and run it yourself"
 
 pub fn terminal_commands(own: str, host: str) -> Vec<Vec<str>> {
     let remote: Vec<str> = ["ssh", "--", host.clone()]
@@ -132,12 +134,18 @@ pub fn terminal_commands(own: str, host: str) -> Vec<Vec<str>> {
 }
 
 pub fn open_terminal(commands: Vec<Vec<str>>) -> Answer needs { std.sys.Process } {
+    let refused = false
     for command in commands {
-        let going = set_going(command[0], command[1..command.len()].to_vec(), LAUNCHING_NS)
-        let missing = going is .Absent || (command[0] == LAUNCHER && going is .Failed(code) && code == 1)
-        if !missing { return .Done }
+        match set_going(command[0], command[1..command.len()].to_vec(), LAUNCHING_NS) {
+            .Done | .Still => return .Done
+            .Failed(code) => {
+                if code == SSH_FAILED { return .Failed("The terminal closed right away. $BY_HAND to see why.") }
+                if code != 1 || (std.path.file_name(command[0]) ?? "") != LAUNCHER { refused = true }
+            }
+            .Absent => {}
+        }
     }
-    .Failed("Grayscale found no terminal to open. Copy the SSH command from the menu beside it and run it yourself.")
+    .Failed(if refused { "The terminal didn’t open. $BY_HAND." } else { "Grayscale found no terminal to open. $BY_HAND." })
 }
 
 pub fn start_service() -> Answer needs { std.sys.Process } {

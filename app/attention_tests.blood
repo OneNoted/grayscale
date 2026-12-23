@@ -25,6 +25,8 @@ fn served_page(port: u64, mount: str, target: str, funnel: bool) -> tailscale.Se
 
 fn served_album(port: u64, funnel: bool) -> tailscale.Served { tailscale.Served { target: .Folder("/home/mira"), ..served_page(port, "/album", "", funnel) } }
 
+fn somewhere() -> tailscale.Location { tailscale.Location { country: "Sweden", country_code: "SE", city: "Stockholm", city_code: "STO", latitude: 59.3, longitude: 18.0, priority: 1 } }
+
 fn finding_kinds(findings: Vec<Finding>) -> Vec<str> {
     [match finding.fact {
         .RiskyFolder { public, .. } => if public { "risky public" } else { "risky" }
@@ -52,9 +54,9 @@ test "the first look learns quietly, and later newcomers are named with their ow
     assert devices[0].joined == day_at(-1)
     assert !devices[0].mine
     assert found[0].remedy == .ShowDevices(["thinkpad"])
-    call_fine(mut memory, found[0])
+    call_fine(mut memory, found[0], day_at(0))
     assert look_around(mut memory, sight_of(grown)).is_empty()
-    grown.push(peer_joined("tablet", 1, 0))
+    grown.push(tailscale.Peer { location: .Some(somewhere()), ..peer_joined("tablet", 1, 0) })
     assert finding_kinds(look_around(mut memory, sight_of(grown))) == ["new tablet"]
 }
 
@@ -82,7 +84,7 @@ test "servers, VPN servers, shared-in devices and long-hidden devices are not ne
     let _ = look_around(mut memory, sight_of(known))
     let peers = known.clone()
     for i in 2..42 { peers.push(server_joined("web-$i", "tag:server", -1)) }
-    peers.push(tailscale.Peer { dns_name: "se-sto-wg-001.mullvad.ts.net.", tags: ["tag:mullvad-exit-node"], location: .Some(tailscale.Location { country: "Sweden", country_code: "SE", city: "Stockholm", city_code: "STO", latitude: 59.3, longitude: 18.0, priority: 1 }), ..peer_joined("vpn", 9, -1) })
+    peers.push(tailscale.Peer { dns_name: "se-sto-wg-001.mullvad.ts.net.", tags: ["tag:mullvad-exit-node"], location: .Some(somewhere()), ..peer_joined("vpn", 9, -1) })
     peers.push(tailscale.Peer { dns_name: "cabin.other-tailnet.ts.net.", ..peer_joined("cabin", 7, -1) })
     peers.push(peer_joined("just-allowed", 2, -250))
     peers.push(tailscale.Peer { created: "", ..peer_joined("no-date", 2, 0) })
@@ -91,7 +93,7 @@ test "servers, VPN servers, shared-in devices and long-hidden devices are not ne
     let found = look_around(mut memory, sight_of(peers))
     assert finding_kinds(found) == ["new backdoor"]
     assert found[0].fact is .NewDevices(devices) && devices[0].owner is .None && devices[0].tags == ["tag:admin"]
-    call_fine(mut memory, found[0])
+    call_fine(mut memory, found[0], day_at(0))
     peers.push(server_joined("backdoor-2", "tag:admin", 0))
     assert look_around(mut memory, sight_of(peers)).is_empty()
 }
@@ -131,11 +133,69 @@ test "That's fine lasts until the facts change" {
     let look = sight_of([])
     look.entries = .Some([served_page(443, "/", "http://127.0.0.1:3000", true)])
     look.tunnels = [exposure.Tunnel { kind: .Cloudflare }]
-    for finding in look_around(mut memory, look) { call_fine(mut memory, finding) }
+    for finding in look_around(mut memory, look) { call_fine(mut memory, finding, day_at(0)) }
     assert look_around(mut memory, look).is_empty()
     look.tunnels.push(exposure.Tunnel { kind: .Ssh, through: "shell.example.com" })
     look.entries = .Some([served_page(443, "/", "http://127.0.0.1:8080", true)])
     assert finding_kinds(look_around(mut memory, look)) == ["public 1", "SSH"]
+}
+
+test "something accepted is mentioned again when it comes back after a week away" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.entries = .Some([])
+    look.lock = .Some(.On { key: "tlpub:mine", signed: false, trusted: [], locked_out: [] })
+    look.tunnels = [exposure.Tunnel { kind: .Ngrok }]
+    for finding in look_around(mut memory, look) { call_fine(mut memory, finding, look.now) }
+    look.now = day_at(30)
+    assert look_around(mut memory, look).is_empty()
+    let gone = Sight { lock: .Some(.On { key: "tlpub:mine", signed: true, trusted: [], locked_out: [] }), tunnels: [], ..look.clone() }
+    gone.now = day_at(36)
+    assert look_around(mut memory, gone).is_empty()
+    look.now = day_at(36)
+    assert look_around(mut memory, look).is_empty()
+    gone.now = day_at(43)
+    assert look_around(mut memory, gone).is_empty()
+    assert memory.fine.is_empty()
+    look.now = day_at(44)
+    assert finding_kinds(look_around(mut memory, look)) == ["locked out", "ngrok"]
+}
+
+test "something accepted is not forgotten by a look that could not see everything" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.entries = .Some([served_page(443, "/", "http://127.0.0.1:3000", true)])
+    look.lock = .Some(.Off)
+    for finding in look_around(mut memory, look) { call_fine(mut memory, finding, look.now) }
+    let blind = Sight { now: day_at(20), entries: .None, ..look.clone() }
+    assert look_around(mut memory, blind).is_empty()
+    look.now = day_at(20)
+    assert look_around(mut memory, look).is_empty()
+}
+
+test "a minute of looking does not rewrite the memory" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.tunnels = [exposure.Tunnel { kind: .Ngrok }]
+    for finding in look_around(mut memory, look) { call_fine(mut memory, finding, look.now) }
+    let before = memory.clone()
+    look.now.ns += 60_000_000_000
+    let _ = look_around(mut memory, look)
+    assert memory == before
+}
+
+test "a page of this device, a service and a command on one port are three findings, each with its own way out" {
+    let memory = Memory {}
+    let look = sight_of([])
+    let own = served_page(443, "/", "http://127.0.0.1:3000", true)
+    let service = tailscale.Served { owner: .Service("svc:wiki"), listener: .Web { host: "wiki.tail1.ts.net", port: 443, mount: "/", https: true }, ..own.clone() }
+    let command = tailscale.Served { owner: .Command("session-1"), ..own.clone() }
+    look.entries = .Some([command, own.clone(), service.clone()])
+    let found = look_around(mut memory, look)
+    assert finding_kinds(found) == ["public 1", "public 1", "public 1"]
+    assert [finding.remedy.clone() for finding in found] == [Remedy.ShowExposure, .MakePrivate(own), .MakePrivate(service)]
+    call_fine(mut memory, found[0], day_at(0))
+    assert look_around(mut memory, look).len() == 2
 }
 
 test "one public port is one finding, and a command that runs elsewhere is only shown" {
@@ -146,7 +206,7 @@ test "one public port is one finding, and a command that runs elsewhere is only 
     let found = look_around(mut memory, look)
     assert finding_kinds(found) == ["public 2", "public 1"]
     assert found[1].remedy is .ShowExposure
-    call_fine(mut memory, found[1])
+    call_fine(mut memory, found[1], day_at(0))
     look.entries = .Some([tailscale.Served { owner: .Command("session-2"), ..borrowed }])
     assert look_around(mut memory, look).is_empty()
 }
@@ -162,7 +222,7 @@ test "a risky folder that is public is said once, and first" {
     let found = look_around(mut memory, look)
     assert finding_kinds(found) == ["risky public", "risky", "public 1"]
     assert found[1].remedy == .StopSharing(.Share("site"))
-    call_fine(mut memory, found[1])
+    call_fine(mut memory, found[1], day_at(0))
     assert finding_kinds(look_around(mut memory, look)) == ["risky public", "public 1"]
     look.risky[0].danger = .Secrets([".env", "id_ed25519"])
     assert finding_kinds(look_around(mut memory, look)) == ["risky public", "risky", "public 1"]
@@ -180,7 +240,7 @@ test "the key is mentioned two weeks ahead and again when it has expired" {
     assert look_around(mut memory, sight_with_key(std.time.format_rfc3339(day_at(15)))).is_empty()
     let soon = look_around(mut memory, sight_with_key(std.time.format_rfc3339(day_at(14))))
     assert soon[0].fact == .KeyExpires(day_at(14)) && soon[0].remedy is .SignInAgain
-    call_fine(mut memory, soon[0])
+    call_fine(mut memory, soon[0], day_at(0))
     assert look_around(mut memory, sight_with_key(std.time.format_rfc3339(day_at(14)))).is_empty()
     let past = sight_with_key(std.time.format_rfc3339(day_at(-1)))
     past.status.backend = .NeedsLogin
@@ -221,6 +281,7 @@ fn exit_kinds(move exit: tailscale.Peer) -> Vec<str> {
 test "an exit through a person's device is mentioned, one through your own or a server is not" {
     assert exit_kinds(peer_joined("jonas-desktop", 2, -200)) == ["exit jonas-desktop of Jonas Lindqvist"]
     assert exit_kinds(tailscale.Peer { dns_name: "cabin.other-tailnet.ts.net.", ..peer_joined("cabin", 7, -1) }) == ["exit cabin of someone"]
+    assert exit_kinds(tailscale.Peer { location: .Some(somewhere()), ..peer_joined("jonas-cabin", 2, -200) }) == ["exit jonas-cabin of Jonas Lindqvist"]
     assert exit_kinds(peer_joined("nas", 1, -200)).is_empty()
     assert exit_kinds(server_joined("exit-1", "tag:exit", -200)).is_empty()
 }

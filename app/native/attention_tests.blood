@@ -80,7 +80,7 @@ test "each account has its own memory, which survives a restart" {
         assert notice("/config", "b", after).is_empty()
         let found = notice("/config", "a", after)
         assert finding_kinds(found) == ["new thinkpad"]
-        assert accept("/config", "a", found[0]) is .Done
+        assert accept("/config", "a", found[0], day_at(0)) is .Done
         assert notice("/config", "a", after).is_empty()
         after.status.peers.push(peer_joined("tablet", 1, 0))
         assert finding_kinds(notice("/config", "a", after)) == ["new tablet"]
@@ -98,7 +98,7 @@ test "without a place to remember, urgent things are still said and nothing is c
         look.update = .Some(.Available { version: "1.108.2", urgent: true })
         let found = notice("/config", "a", look)
         assert finding_kinds(found) == ["update 1.108.2"]
-        assert accept("/config", "a", found[0]) is .Failed(_)
+        assert accept("/config", "a", found[0], day_at(0)) is .Failed(_)
     }
 }
 
@@ -137,7 +137,7 @@ test "a pretend tailnet and computer fill the exposure list and the findings" {
                 let found = notice(settings, "a1b2", later)
                 assert finding_kinds(found) == ["update 1.108.2", "new thinkpad", "public 1", "Cloudflare Tunnel", "key expires"]
                 assert found[1].fact is .NewDevices(devices) && devices[0].owner == .Some("Theo Okafor")
-                for finding in found { assert accept(settings, "a1b2", finding) is .Done }
+                for finding in found { assert accept(settings, "a1b2", finding, day_at(0)) is .Done }
                 assert notice(settings, "a1b2", later).is_empty()
             }
         }

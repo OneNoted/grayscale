@@ -66,13 +66,16 @@ pub struct Sight {
 pub struct Known { pub id: str, pub since: i64 }
 
 @derive(Eq, Show, std.Json)
+pub struct Accepted { pub id: str, pub seen: i64 }
+
+@derive(Eq, Show, std.Json)
 pub struct Memory {
     pub learned: bool = false
     pub newest: i64 = 0
     pub devices: Vec<str> = []
     pub tags: Vec<str> = []
     pub public: Vec<Known> = []
-    pub fine: Vec<str> = []
+    pub fine: Vec<Accepted> = []
 }
 
 @derive(std.Json)
@@ -80,6 +83,8 @@ priv struct Remembered { account: str, memory: Memory }
 
 priv const DAY_NS: i64 = 86_400_000_000_000
 priv const KEY_WARNING_NS: i64 = 14 * DAY_NS
+priv const GONE_NS: i64 = 7 * DAY_NS
+priv const SEEN_AGAIN_NS: i64 = 3_600_000_000_000
 
 priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
     let found: Vec<Finding> = []
@@ -101,12 +106,27 @@ priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
         found.push(Finding { id: "update $version", fact: .UrgentUpdate(version.clone()), remedy: .ShowUpdate })
     }
     for tunnel in sight.tunnels { found.push(Finding { id: "tunnel ${tunnel.kind.name()} ${tunnel.through}", fact: .Tunnel(tunnel.clone()), remedy: .ShowExposure }) }
-    found.retain { finding => !m.fine.contains(finding.id) }
+    m.keep_accepted(found, sight)
+    found.retain { finding => !m.fine.any({ accepted => accepted.id == finding.id }) }
     found.sort_by { a, b => a.fact.rank().cmp(b.fact.rank()) }
     move found
 }
 
-priv fn call_fine(mut m: Memory, finding: Finding) {
+priv fn Memory.keep_accepted(mut m: Memory, found: Vec<Finding>, sight: Sight) {
+    for i in 0..m.fine.len() {
+        let passed = sight.now.ns - m.fine[i].seen
+        if passed < 0 || (passed >= SEEN_AGAIN_NS && found.any({ finding => finding.id == m.fine[i].id })) { m.fine[i].seen = sight.now.ns }
+    }
+    m.fine.retain { accepted => sight.now.ns - accepted.seen < GONE_NS || !sight.can_tell(accepted.id) }
+}
+
+priv fn Sight.can_tell(sight: Sight, id: str) -> bool {
+    if !(sight.status.backend is .Running) { return false }
+    if id.starts_with("locked") || id.starts_with("others") { return sight.lock is .Some(_) }
+    sight.entries is .Some(_)
+}
+
+priv fn call_fine(mut m: Memory, finding: Finding, now: std.time.Timestamp) {
     if finding.fact is .NewDevices(devices) {
         for device in devices {
             if !m.devices.contains(device.id) { m.devices.push(device.id.clone()) }
@@ -114,7 +134,8 @@ priv fn call_fine(mut m: Memory, finding: Finding) {
         }
         return
     }
-    if !m.fine.contains(finding.id) { m.fine.push(finding.id.clone()) }
+    m.fine.retain { accepted => accepted.id != finding.id }
+    m.fine.push(Accepted { id: finding.id.clone(), seen: now.ns })
 }
 
 priv fn Fact.rank(fact: Fact) -> u64 {
@@ -161,7 +182,7 @@ priv fn Memory.newcomers(m: Memory, status: tailscale.Status) -> Vec<Newcomer> {
     let found: Vec<Newcomer> = []
     let .Some(this) = status.this else { return move found }
     for peer in status.peers {
-        if peer.location is .Some(_) || !belongs_here(status, peer.dns_name) || m.devices.contains(peer.id) { continue }
+        if !belongs_here(status, peer.dns_name) || m.devices.contains(peer.id) { continue }
         let .Some(joined) = instant(peer.created) else { continue }
         if joined.ns <= m.newest { continue }
         let mine = peer.tags.is_empty() && this.tags.is_empty() && peer.user_id == this.user_id
@@ -188,17 +209,19 @@ priv fn danger_words(danger: Danger) -> str { match danger { .Secrets(names) => 
 
 priv fn can_change(by: SharedBy) -> bool { !(by is .Serve(entry) && entry.owner is .Command(_)) }
 
-priv fn public_id(entry: tailscale.Served) -> str { "${entry.url()} ${std.text.show(entry.target)}" }
+priv fn public_id(entry: tailscale.Served) -> str { "${if entry.owner is .Command(_) { "command " } else { "" }}${entry.url()} ${std.text.show(entry.target)}" }
+
+priv fn shares_a_port(a: tailscale.Served, b: tailscale.Served) -> bool { a.owner == b.owner && a.listener.port() == b.listener.port() }
 
 priv fn Memory.notice_public(mut m: Memory, entries: Vec<tailscale.Served>, sight: Sight, mut found: Vec<Finding>) {
     let open = [entry.clone() for entry in entries if entry.funnel]
     let ids = [public_id(entry) for entry in open]
     m.public.retain { known => ids.contains(known.id) }
     for id in ids { if !m.public.any({ known => known.id == id }) { m.public.push(Known { id: id.clone(), since: sight.now.ns }) } }
-    let ports: Vec<u64> = []
-    for entry in open { if !ports.contains(entry.listener.port()) { ports.push(entry.listener.port()) } }
-    for port in ports {
-        let here = [entry.clone() for entry in open if entry.listener.port() == port && !sight.risky.any({ folder => folder.by is .Serve(other) && other == entry })]
+    let firsts: Vec<tailscale.Served> = []
+    for entry in open { if !firsts.any({ first => shares_a_port(first, entry) }) { firsts.push(entry.clone()) } }
+    for first in firsts {
+        let here = [entry.clone() for entry in open if shares_a_port(first, entry) && !sight.risky.any({ folder => folder.by is .Serve(other) && other == entry })]
         if here.is_empty() { continue }
         let since = sight.now.ns
         for known in m.public { if here.any({ entry => public_id(entry) == known.id }) { since = std.num.min(since, known.since) } }
@@ -216,7 +239,7 @@ priv fn notice_exit(status: tailscale.Status, mut found: Vec<Finding>) {
     let .Some(this) = status.this else { return }
     if !this.tags.is_empty() { return }
     for peer in status.peers {
-        if !peer.exit_node || !peer.tags.is_empty() || peer.location is .Some(_) || peer.user_id == this.user_id { continue }
+        if !peer.exit_node || !peer.tags.is_empty() || peer.user_id == this.user_id { continue }
         found.push(Finding {
             id: "exit ${peer.id}"
             fact: .ExitThroughSomeone { device: peer.id.clone(), name: peer.name.clone(), owner: owner_of(status, peer.user_id) }
@@ -337,8 +360,8 @@ priv fn notice(settings: str, account: str, sight: Sight) -> Vec<Finding> needs 
     move found
 }
 
-priv fn accept(settings: str, account: str, finding: Finding) -> Answer needs { std.sys.Fs } {
-    let kept = remembering(settings, account) { mut memory => call_fine(mut memory, finding) }
+priv fn accept(settings: str, account: str, finding: Finding, now: std.time.Timestamp) -> Answer needs { std.sys.Fs } {
+    let kept = remembering(settings, account) { mut memory => call_fine(mut memory, finding, now) }
     if kept { .Done } else { .Failed("Grayscale couldn’t remember this in ${settings}, so it will come back.") }
 }
 
