@@ -51,6 +51,9 @@ pub struct World {
     asked: Map<str, Asked> = Map.new()
     pub pulses: Map<str, Vec<f32>> = Map.new()
     pub up_since: Option<std.time.Timestamp> = .None
+    pub exit_since: Option<std.time.Timestamp> = .None
+    exit_was: Option<str> = .None
+    exit_seen: i64 = 0
     pub window: Viewport = Viewport { w: 1100.0, h: 720.0 }
     pub watch: Watch = Watch {}
     pub wishes: Wishes = Wishes {}

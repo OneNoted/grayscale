@@ -1,0 +1,48 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Turned { pub account: str, pub node: str, pub at: std.time.Timestamp }
+
+priv const SECOND_NS: i64 = 1_000_000_000
+priv const BLINK_NS: i64 = 120 * SECOND_NS
+
+pub fn read_turned(words: str) -> Vec<Turned> {
+    let turned: Vec<Turned> = []
+    for line in words.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 4 || parts[1] != "since" || parts[2].is_empty() { continue }
+        let at = std.num.parse_u64(parts[3]) catch { std.Malformed { .. } | std.Overflow { .. } => { continue } }
+        if at == 0 || at > 9_000_000_000 || turned.any({ one => one.account == parts[0] }) { continue }
+        turned.push(Turned { account: parts[0].clone(), node: parts[2].clone(), at: std.time.Timestamp { ns: at.to_i64() * SECOND_NS } })
+    }
+    move turned
+}
+
+pub fn write_turned(turned: Vec<Turned>) -> str {
+    let words = ""
+    for one in turned { words.push("${one.account}\tsince\t${one.node}\t${one.at.ns / SECOND_NS}\n") }
+    words
+}
+
+priv fn World.node_in_use(w: World) -> str {
+    if w.exit_choice() is .Direct { return "" }
+    match w.exit_node() { .Some(node) => node.id.clone(), .None => "" }
+}
+
+fn State.follow_exit(mut s: State) {
+    if !(s.world.link is .Live) || s.world.who is .None || s.world.saved is .None || !(s.world.known.backend is .Running) { return }
+    let account = s.world.account()
+    let now = s.world.now
+    let node = s.world.node_in_use()
+    let away = now.ns - s.world.exit_seen
+    s.world.exit_seen = now.ns
+    let before = std.mem.replace(mut s.world.exit_was, .Some(node.clone()))
+    if before is .None {
+        for one in s.turned { if one.account == account && one.node == node && one.at.ns <= now.ns { s.world.exit_since = .Some(one.at) } }
+        if s.world.exit_since is .Some(_) || !s.turned.any({ one => one.account == account }) { return }
+    } else if before == .Some(node.clone()) { return }
+    else { s.world.exit_since = if node.is_empty() || away < 0 || away > BLINK_NS { .None } else { .Some(now) } }
+    s.turned.retain { one => one.account != account }
+    if s.world.exit_since is .Some(at) { s.turned.push(Turned { account, node, at }) }
+    s.issue(.RememberExits("${write_habits(s.habits)}${write_turned(s.turned)}"))
+}

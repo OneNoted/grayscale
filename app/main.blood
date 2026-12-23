@@ -127,7 +127,9 @@ pub fn main() -> u8 {
         defer { if move door is .Some(own) { own.close() } }
         options.wardrobe = find_wardrobe()
         let settings = settings_folder()
-        let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings), remembered_fold(settings), remembered_exits(settings))
+        let (habits, turned) = remembered_exits(settings)
+        let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings), remembered_fold(settings), habits)
+        state.turned = move turned
         state.dress(options.wardrobe.tones())
         state.files.places = files.find_places(settings)
         state.folders.at = options.folders.clone()
