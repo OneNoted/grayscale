@@ -18,7 +18,9 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     if words.is_empty() { s.list_all(w, mut rows) } else { find(s, w, words, mut rows) }
     rows.push(.End)
     if rows.len() != s.rows.len() { s.fold = .None }
+    let held: Option<str> = if s.at is .Some(at) && at < s.rows.len() { .Some(s.rows[at].key(at)) } else { .None }
     s.rows = move rows
+    if held is .Some(key) { s.at = s.rows.find_index { row => row.is_choice() && row.key(0) == key } }
     if s.at is .Some(at) && (at >= s.rows.len() || !s.rows[at].is_choice()) { s.at = .None }
     if !words.is_empty() && s.at is .None { s.at = s.rows.find_index { row => row.is_choice() } }
     let offset = s.list.offset()

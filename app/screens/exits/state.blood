@@ -2,6 +2,7 @@ namespace grayscale.exits
 
 pub const BUILT: bool = true
 
+@derive(Eq)
 pub struct Place {
     pub key: str
     pub country: str
@@ -17,6 +18,7 @@ pub struct Place {
     pub inner: bool = false
 }
 
+@derive(Eq)
 pub enum Row {
     Trouble
     Straight
@@ -60,7 +62,7 @@ pub enum Msg {
     Toggle { place: str }
     Step { by: i64 }
     Spread { open: bool }
-    Press { row: u64 }
+    Press { row: Row }
     PressCurrent
     Scroll { dy: f32 }
     Measure

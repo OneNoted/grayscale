@@ -148,8 +148,10 @@ test "Grayscale asks often only while something live is on screen" {
     }
     s.devices.chosen = .Some("n2")
     assert s.pace(2_000) == 2_000
-    s.screen = .Serve
-    assert s.pace(2_000) == 2_000
+    for screen in [grayscale.Screen.Serve, .Exposure] {
+        s.screen = screen
+        assert s.pace(2_000) == 2_000
+    }
     s.screen = .Settings
     s.signing_in = true
     assert s.pace(2_000) == 2_000

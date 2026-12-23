@@ -382,3 +382,26 @@ test "a country opens and closes in place, and scrolling ends the motion" {
     told(mut s, .Exits(.Scroll(10.0)))
     assert s.exits.fold is .None
 }
+
+test "a choice stays on its row when the list moves under it" {
+    let s = travelled(0)
+    prefer(mut s, tailscale.Prefs {})
+    let at = s.exits.rows.find_index({ row => row is .Offer }) ?? 0
+    s.exits.at = .Some(at)
+    let offer = s.exits.rows[at].clone()
+    told(mut s, .Arrived(.Suggested("n4")))
+    assert !(s.exits.rows[at] is .Offer)
+    assert s.exits.rows[s.exits.at ?? 0] is .Offer
+    s.jobs.clear()
+    told(mut s, .Exits(.Press(move offer)))
+    assert asked(s) == [grayscale.Job.Change { edit: .RunExitNode(true), undo: .Some(.RunExitNode(false)) }]
+}
+
+test "a city can be used while its country is still opening" {
+    let s = vpn()
+    told(mut s, .Exits(.Toggle("true/SE")))
+    assert s.exits.fold is .Some(_)
+    let city = s.exits.rows[s.exits.rows.find_index({ row => row is .Place(place) && place.title == "Malmö" }) ?? 0].clone()
+    told(mut s, .Exits(.Press(move city)))
+    assert !asked(s).is_empty()
+}

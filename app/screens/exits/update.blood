@@ -32,7 +32,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             s.toggle(key, w)
         }
         .Press(row) => return s.press(row, w)
-        .PressCurrent => if s.at is .Some(at) { return s.press(at, w) }
+        .PressCurrent => if s.at is .Some(at) && at < s.rows.len() { return s.press(s.rows[at].clone(), w) }
         .Scroll(dy) => { s.fold = .None; let _ = s.list.scroll_by(dy) }
         .Measure => {
             if is_measuring(s, w) { s.waiting = []; return [] }
@@ -53,9 +53,8 @@ priv fn State.toggle(mut s: State, place: str, w: grayscale.World) {
     if s.fold is .Some(fold) { s.folds += if fold.open { 1.0 } else { -1.0 } }
 }
 
-priv fn State.press(mut s: State, at: u64, w: grayscale.World) -> Vec<grayscale.Ask> {
-    if at >= s.rows.len() { return [] }
-    let ask: grayscale.Ask = match s.rows[at] {
+priv fn State.press(mut s: State, row: Row, w: grayscale.World) -> Vec<grayscale.Ask> {
+    let ask: grayscale.Ask = match row {
         .Straight => .Leave(.Straight)
         .Automatic => .Leave(.Automatic)
         .Suggested(device) => .UseExit(.Device(device.clone()))

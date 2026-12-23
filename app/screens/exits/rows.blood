@@ -20,7 +20,7 @@ priv fn draw_row(s: State, row: Row, at: u64, w: grayscale.World, t: grayscale.T
             t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Automatic", fact, chosen, here }, .Some(.Use(.Automatic))) { _v => () }
         }
         .Suggested(device) => if w.node(device) is .Some(peer) {
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Suggested", fact: w.long_name_of(peer), here }, .Some(.Press(at))) { _v => () }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: "Suggested", fact: w.long_name_of(peer), here }, .Some(.Press(row.clone()))) { _v => () }
         }
         .Heading { words, measures, .. } => v.col("heading", ui.Box { h: .Fill, justify: .End }) { mut v =>
             t.section(mut v, "part", words, { mut v =>
@@ -28,23 +28,23 @@ priv fn draw_row(s: State, row: Row, at: u64, w: grayscale.World, t: grayscale.T
             }) { _v => () }
         }
         .Device { id, inner } => if w.device(id) is .Some(peer) { draw_device(peer, inner, here, w, t, mut v) }
-        .Place(place) => draw_place(place, node, here, at, w, t, mut v)
+        .Place(place) => draw_place(place, row, node, here, w, t, mut v)
         .Server(id) => if w.server(id) is .Some(peer) {
             let chosen = node is .Some(used) && used.id == peer.id
-            t.row(mut v, "row", grayscale.Row { icon: .Some(.Globe), name: peer.name.clone(), fact: grayscale.place_words(peer), chosen, here, phase: if peer.online { .Ready } else { .Off }, value: if peer.online { "" } else { "Offline" } }, .Some(.Press(at))) { _v => () }
+            t.row(mut v, "row", grayscale.Row { icon: .Some(.Globe), name: peer.name.clone(), fact: grayscale.place_words(peer), chosen, here, phase: if peer.online { .Ready } else { .Off }, value: if peer.online { "" } else { "Offline" } }, .Some(.Press(row.clone()))) { _v => () }
         }
-        .NoVpn => draw_link("Mullvad VPN", if w.known.has_mullvad { "No servers to choose from right now" } else { "Not set up for this device" }, "Set up", .Globe, at, here, t, mut v)
-        .NoNodes => draw_link("No exit nodes yet", "Any of your devices can become one", "How to set one up", .Exit, at, here, t, mut v)
+        .NoVpn => draw_link("Mullvad VPN", if w.known.has_mullvad { "No servers to choose from right now" } else { "Not set up for this device" }, "Set up", .Globe, row, here, t, mut v)
+        .NoNodes => draw_link("No exit nodes yet", "Any of your devices can become one", "How to set one up", .Exit, row, here, t, mut v)
         .Nothing => t.blank(mut v, "nothing", "No results for “${s.query}”", "Try a country, a city or the name of a device.") { _v => () }
         .More(count) => t.remark(mut v, "more", "And $count more. Search to find them.")
-        .NearYou => draw_near(at, here, w, t, mut v)
-        .Offer => draw_offer(at, here, w, t, mut v)
+        .NearYou => draw_near(row, here, w, t, mut v)
+        .Offer => draw_offer(row, here, w, t, mut v)
         .Gap | .End => {}
     }
 }
 
-priv fn draw_link(name: str, fact: str, verb: str, icon: grayscale.Icon, at: u64, here: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.row(mut v, "row", grayscale.Row { icon: .Some(icon), name: name.clone(), tint: .Secondary, fact: fact.clone(), acts: .Pointed, here }, .Some(.Press(at))) { mut v => t.act(mut v, "open", verb, .Label, .Press(at)) }
+priv fn draw_link(name: str, fact: str, verb: str, icon: grayscale.Icon, row: Row, here: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.row(mut v, "row", grayscale.Row { icon: .Some(icon), name: name.clone(), tint: .Secondary, fact: fact.clone(), acts: .Pointed, here }, .Some(.Press(row.clone()))) { mut v => t.act(mut v, "open", verb, .Label, .Press(row.clone())) }
 }
 
 priv fn draw_trouble(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
@@ -72,7 +72,7 @@ priv fn draw_device(peer: tailscale.Peer, inner: bool, here: bool, w: grayscale.
     }, .Some(.Use(.Device(peer.id.clone())))) { _v => () }
 }
 
-priv fn draw_place(place: Place, node: Option<view tailscale.Peer>, here: bool, at: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_place(place: Place, row: Row, node: Option<view tailscale.Peer>, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let used = w.picked() is .Device(_) && node is .Some(peer) && grayscale.is_in(peer, place.country, place.city) && w.server(peer.id) is .Some(_) == place.vpn
     let fact = if used && place.city.is_empty() && node is .Some(peer) { grayscale.city_of(peer) } else { place.fact.clone() }
     let more = !place.more.is_empty()
@@ -83,30 +83,30 @@ priv fn draw_place(place: Place, node: Option<view tailscale.Peer>, here: bool, 
         name: place.title.clone(), tint: if used { .Accent } else { .Text }, fact, value, here
         chosen: used && !place.open, phase: if place.online { .Ready } else { .Off }
         acts: if !more { .Never } else if place.open { .Always } else { .Pointed }
-    }, .Some(.Press(at))) { mut v => t.opener(mut v, "more", if place.open { "Close" } else { place.more.clone() }, place.open, .Toggle(place.key.clone())) }
+    }, .Some(.Press(row.clone()))) { mut v => t.opener(mut v, "more", if place.open { "Close" } else { place.more.clone() }, place.open, .Toggle(place.key.clone())) }
 }
 
-priv fn draw_switch(name: str, fact: str, ink: grayscale.Ink, on: bool, phase: grayscale.Phase, at: u64, here: bool, t: grayscale.Theme, mut v: ui.View<Msg>, more: |mut ui.View<Msg>| -> ()) {
+priv fn draw_switch(name: str, fact: str, ink: grayscale.Ink, on: bool, phase: grayscale.Phase, row: Row, here: bool, t: grayscale.Theme, mut v: ui.View<Msg>, more: |mut ui.View<Msg>| -> ()) {
     let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
-    t.row(mut v, "row", grayscale.Row { name: name.clone(), fact: fact.clone(), fact_ink: ink, acts: .Always, phase, here }, .Some(.Press(at))) { mut v =>
+    t.row(mut v, "row", grayscale.Row { name: name.clone(), fact: fact.clone(), fact_ink: ink, acts: .Always, phase, here }, .Some(.Press(row.clone()))) { mut v =>
         more(mut v)
         v.row("air", ui.Box { w: .Hug, pad: ui.Insets { left: grayscale.REACH, right: grayscale.REACH } }) { mut v => t.switch_track(mut v, "switch", slide, phase, ui.Id.none()) }
     }
     v.describe((if on { ui.CHECKED } else { 0 }) | (if phase is .Off { ui.DISABLED } else { 0 }), "${name}, ${if on { "on" } else { "off" }}")
 }
 
-priv fn draw_near(at: u64, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_near(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
     let leaks = w.uses_vpn()
-    draw_switch("Reach printers and devices near you", if leaks { "DNS requests may leak past Mullvad" } else { "" }, if prefs.allow_lan { .Warning } else { .Muted }, prefs.allow_lan, .Ready, at, here, t, mut v) { _v => () }
+    draw_switch("Reach printers and devices near you", if leaks { "DNS requests may leak past Mullvad" } else { "" }, if prefs.allow_lan { .Warning } else { .Muted }, prefs.allow_lan, .Ready, row, here, t, mut v) { _v => () }
 }
 
-priv fn draw_offer(at: u64, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_offer(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
     let waits = prefs.runs_exit_node && !is_approved(w)
     let can = can_offer(prefs)
     let fact = if waits { "Waiting for an admin" } else if can { "" } else { "Not while you use one yourself" }
-    draw_switch("Let others use this device as an exit node", fact, if waits { .Warning } else { .Muted }, prefs.runs_exit_node, if can { .Ready } else { .Off }, at, here, t, mut v) { mut v =>
+    draw_switch("Let others use this device as an exit node", fact, if waits { .Warning } else { .Muted }, prefs.runs_exit_node, if can { .Ready } else { .Off }, row, here, t, mut v) { mut v =>
         if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(admin_page(w)))) }
     }
 }
