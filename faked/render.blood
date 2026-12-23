@@ -97,7 +97,7 @@ priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Devic
         pair_number(mut j, "NodeID", d.number)
         pair(mut j, "PublicKey", key_of(d))
         pair(mut j, "HostName", d.name)
-        pair(mut j, "DNSName", "${d.name}.${account.suffix}.")
+        pair(mut j, "DNSName", full_name(account, d))
         pair(mut j, "OS", d.os)
         pair_number(mut j, "UserID", d.owner)
         pair_list(mut j, "TailscaleIPs", [ip_of(d), ip6_of(d)])
@@ -138,6 +138,7 @@ priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Devic
                 }
                 let extra: Vec<str> = if account.drive is .Some(_) { ["drive:share", "drive:access"] } else { [] }
                 if account.admin { extra.push("https://tailscale.com/cap/is-admin") }
+                if account.has_mullvad { extra.push("mullvad") }
                 for name in extra {
                     c.key(name)
                     c.null()
@@ -160,7 +161,7 @@ priv fn location(mut j: std.json.Writer, place: Place) {
         l.f64(place.latitude)
         l.key("Longitude")
         l.f64(place.longitude)
-        pair_number(mut l, "Priority", 100)
+        pair_number(mut l, "Priority", place.priority)
     }
 }
 
@@ -177,7 +178,7 @@ priv fn node(account: Account, mut j: std.json.Writer, d: Device) {
     j.object { mut n =>
         pair_number(mut n, "ID", d.number)
         pair(mut n, "StableID", id_of(d))
-        pair(mut n, "Name", "${d.name}.${account.suffix}.")
+        pair(mut n, "Name", full_name(account, d))
         pair_number(mut n, "User", d.owner)
         pair(mut n, "Key", key_of(d))
         pair_list(mut n, "Addresses", ["${ip_of(d)}/32", "${ip6_of(d)}/128"])

@@ -40,6 +40,12 @@ priv fn answer(mut w: World, asked: Asked, body: [u8]) -> Reply needs { std.sys.
     }
 }
 
+priv fn fall_asleep(mut w: World, name: str) {
+    let .Some(index) = w.current else { return }
+    for device in mut w.accounts[index].peers { if device.name.starts_with(name) { device.online = false } }
+    announce_network(mut w)
+}
+
 priv fn prefs_of(w: World) -> std.json.Value {
     if w.current is .Some(index) { return w.accounts[index].prefs.clone() }
     let prefs = default_prefs("aurora")
@@ -123,6 +129,7 @@ priv fn suggested(w: World) -> Option<Device> {
     let .Some(index) = w.current else { return .None }
     let account = w.accounts[index]
     for device in account.peers {
+        if !account.suggests.is_empty() && device.name != account.suggests { continue }
         if device.offers_exit && device.online && device.place is .Some(_) { return .Some(device.clone()) }
     }
     .None
@@ -135,7 +142,7 @@ priv fn suggest(w: World) -> Reply {
     j.object { mut j =>
         if suggested(w) is .Some(device) {
             pair(mut j, "ID", id_of(device))
-            pair(mut j, "Name", "${device.name}.${w.accounts[index].suffix}.")
+            pair(mut j, "Name", full_name(w.accounts[index], device))
             if device.place is .Some(place) { location(mut j, place) }
         } else {
             pair(mut j, "ID", "")
@@ -166,7 +173,7 @@ priv fn pong(w: World, ip: str, kind: str) -> Reply {
         else if found is .Some(device) {
             pair(mut j, "NodeIP", ip)
             pair(mut j, "NodeName", device.name)
-            silent = !device.online
+            silent = !device.online || device.vpn
             let is_self = w.current is .Some(index) && w.accounts[index].this.number == device.number
             pair(mut j, "Err", if is_self { "$ip is local Tailscale IP" } else { "" })
             j.key("LatencySeconds")

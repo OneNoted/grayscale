@@ -2,7 +2,7 @@ namespace faked
 
 priv struct Person { id: u64, login: str, name: str }
 
-priv struct Place { country: str, code: str, city: str, city_code: str, latitude: f64, longitude: f64 }
+priv struct Place { country: str, code: str, city: str, city_code: str, latitude: f64, longitude: f64, priority: u64 = 100 }
 
 @derive(Copy)
 priv enum Path { Direct, PeerRelay, Derp }
@@ -24,6 +24,7 @@ priv struct Device {
     just_joined: bool = false
     ssh: bool = false
     place: Option<Place> = .None
+    vpn: bool = false
     received: u64 = 0
     sent: u64 = 0
 }
@@ -42,6 +43,8 @@ priv struct Account {
     approved: bool = true
     admin: bool = false
     drive: Option<Drive> = .None
+    has_mullvad: bool = false
+    suggests: str = ""
 }
 
 priv struct Warning { code: str, severity: str, title: str, text: str, blocks_traffic: bool = false, url: str = "" }
@@ -90,6 +93,8 @@ priv fn backend_number(b: Backend) -> u64 {
 }
 
 priv fn id_of(d: Device) -> str { "n${digits(d.number, 6)}CNTRL" }
+
+priv fn full_name(account: Account, d: Device) -> str { if d.vpn { "${d.name}.mullvad.ts.net." } else { "${d.name}.${account.suffix}." } }
 
 priv fn key_of(d: Device) -> str { "nodekey:${digits(d.number, 64)}" }
 

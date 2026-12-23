@@ -1,0 +1,77 @@
+namespace faked
+
+priv const PLACES: str = """
+    Australia|AU|Adelaide adl,Brisbane bne,Melbourne mel,Perth per,Sydney syd
+    Austria|AT|Vienna vie
+    Belgium|BE|Brussels bru
+    Brazil|BR|Fortaleza for,São Paulo sao
+    Bulgaria|BG|Sofia sof
+    Canada|CA|Calgary yyc,Montreal mtr,Toronto tor,Vancouver van
+    Chile|CL|Santiago scl
+    Colombia|CO|Bogotá bog
+    Croatia|HR|Zagreb zag
+    Cyprus|CY|Nicosia nic
+    Czech Republic|CZ|Prague prg
+    Denmark|DK|Copenhagen cph
+    Estonia|EE|Tallinn tll
+    Finland|FI|Helsinki hel
+    France|FR|Bordeaux bod,Marseille mrs,Paris par
+    Germany|DE|Berlin ber,Dusseldorf dus,Frankfurt fra,Hamburg ham
+    Greece|GR|Athens ath
+    Hong Kong|HK|Hong Kong hkg
+    Hungary|HU|Budapest bud
+    India|IN|Chennai maa,Mumbai bom
+    Ireland|IE|Dublin dub
+    Italy|IT|Milan mil,Palermo pmo,Rome rom
+    Japan|JP|Osaka osa,Tokyo tyo
+    Latvia|LV|Riga rix
+    Lithuania|LT|Vilnius vno
+    Mexico|MX|Querétaro qro
+    Netherlands|NL|Amsterdam ams
+    New Zealand|NZ|Auckland akl
+    Norway|NO|Oslo osl,Stavanger svg
+    Poland|PL|Warsaw waw
+    Portugal|PT|Lisbon lis
+    Romania|RO|Bucharest buh
+    Serbia|RS|Belgrade beg
+    Singapore|SG|Singapore sin
+    Slovakia|SK|Bratislava bts
+    Slovenia|SI|Ljubljana lju
+    South Africa|ZA|Johannesburg jnb
+    Spain|ES|Barcelona bcn,Madrid mad,Valencia vlc
+    Sweden|SE|Gothenburg got,Malmö mma,Stockholm sto
+    Switzerland|CH|Zurich zrh
+    Turkey|TR|Istanbul ist
+    UK|GB|Glasgow glw,London lon,Manchester mnc
+    USA|US|Ashburn qas,Atlanta atl,Boston bos,Chicago chi,Dallas dal,Denver den,Detroit det,Houston hou,Los Angeles lax,McAllen txc,Miami mia,New York nyc,Phoenix phx,Raleigh rag,Salt Lake City slc,San Jose sjc,Seattle sea,Secaucus uyk
+    """
+
+priv fn mullvad_servers(owner: u64) -> Vec<Device> {
+    let servers: Vec<Device> = []
+    for line in PLACES.lines() {
+        let parts = line.trim().split("|")
+        if parts.len() != 3 { continue }
+        for city in parts[2].split(",") {
+            let words = city.split(" ")
+            let city_code = words[words.len() - 1].clone()
+            let name = city[0..city.len() - city_code.len() - 1].clone()
+            for i in 1..4 + (servers.len() * 7 + 3) % 6 {
+                let number = 1_000 + servers.len()
+                servers.push(Device {
+                    number, name: "${std.text.lower(parts[1])}-${city_code}-wg-${digits(i, 3)}", os: "linux", owner, online: number % 17 != 3
+                    tags: ["tag:mullvad-exit-node"], offers_exit: true, vpn: true
+                    place: .Some(Place { country: parts[0].clone(), code: parts[1].clone(), city: name.clone(), city_code: std.text.upper(city_code), latitude: 0.0, longitude: 0.0, priority: 100 - (i * 13 + number) % 40 })
+                })
+            }
+        }
+    }
+    move servers
+}
+
+priv fn with_mullvad(move account: Account) -> Account {
+    account.peers.retain { device => device.place is .None }
+    for server in mullvad_servers(1999) { account.peers.push(server.clone()) }
+    account.has_mullvad = true
+    account.suggests = "fi-hel-wg-001"
+    move account
+}

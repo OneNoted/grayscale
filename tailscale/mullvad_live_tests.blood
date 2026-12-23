@@ -1,0 +1,31 @@
+namespace tailscale.tests
+
+test "a tailnet with Mullvad has hundreds of servers and still only its own devices" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Mullvad) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let status = tailscale.status()?
+                assert status.has_mullvad
+                assert status.peers.len() == 10
+                assert status.servers.len() > 450 && status.servers.len() < 600
+                let countries: Vec<str> = []
+                for server in status.servers {
+                    assert server.offers_exit
+                    let .Some(place) = server.location else { assert false; return }
+                    if !countries.contains(place.country_code) { countries.push(place.country_code.clone()) }
+                }
+                assert countries.len() == 43
+                assert status.servers.any({ server => !server.online })
+                assert tailscale.suggested_exit_node()? is .Some(best) && best.name == "fi-hel-wg-001"
+                let quiet: Option<tailscale.Pong> = try tailscale.ping(status.servers[0].ips[0], .Disco, 60)
+                assert quiet is .None
+            }
+        }
+    }
+}

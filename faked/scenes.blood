@@ -1,7 +1,7 @@
 namespace faked
 
 @derive(Copy, Eq, Show)
-pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful }
+pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy, Guest, Stalled, Old, Eventful, Mullvad }
 
 pub fn Scene.from_name(name: str) -> Option<Scene> {
     match name {
@@ -15,6 +15,7 @@ pub fn Scene.from_name(name: str) -> Option<Scene> {
         "stalled" => .Some(.Stalled)
         "old" => .Some(.Old)
         "eventful" => .Some(.Eventful)
+        "mullvad" => .Some(.Mullvad)
         _ => .None
     }
 }
@@ -29,6 +30,7 @@ priv fn new_world(scene: Scene, born: std.time.Timestamp) -> World {
         .Old => world.version = "1.84.3"
         .Eventful => stage(mut world)
         .Large => world.accounts[0].peers = crowd(400)
+        .Mullvad => world.accounts[0] = with_mullvad(home())
         .SignedOut => {
             world.accounts = []
             world.current = .None

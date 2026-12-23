@@ -39,6 +39,7 @@ priv fn pretend(mut w: World, path: str, query: str) -> Reply {
         "pretend/stall" => w.stalled = true
         "pretend/join" => join(mut w)
         "pretend/urgent" => w.plot.urgent = true
+        "pretend/sleep" => fall_asleep(mut w, query_value(query, "name"))
         "pretend/doze" => w.plot.dozing = query_value(query, "device")
         "pretend/key" => {
             w.plot.key_days = std.num.parse_u64(query_value(query, "days")) ?? 0
