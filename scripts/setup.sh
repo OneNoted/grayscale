@@ -2,7 +2,7 @@
 set -eu
 
 blood_rev=d41fc1980a2e01a83e39ac9279c12173cf622c86
-blood_packages="abi fuzzy toml ui verify xml"
+blood_packages="abi fuzzy image syntax toml ui verify xml"
 wgpu_tag=v29.0.1.1
 wgpu_release=graphics-v29.0.1.1
 case "$(uname -m)" in
@@ -45,7 +45,7 @@ fi
 
 rm -rf "$root/pkg" "$root/app/vendor"
 mkdir -p "$root/pkg" "$root/app/vendor/lib"
-tar -C "$source/pkg" --exclude='*_tests.blood' -cf - $blood_packages | tar -C "$root/pkg" -xf -
+tar -C "$source/pkg" --exclude='*_tests.blood' --exclude=image/fixtures --exclude=image/cabi -cf - $blood_packages | tar -C "$root/pkg" -xf -
 find "$root/pkg" -name package.blood -exec sed -i '/Batch { name: "tests"/d' {} +
 cp "$source/LICENSE" "$root/pkg/LICENSE"
 cp -R "$wgpu/include/webgpu" "$root/pkg/ui/linux/third_party/"
