@@ -283,9 +283,11 @@ priv fn notice_lock(lock: tailscale.Lock, status: tailscale.Status, mut found: V
     found.push(Finding { id: "others locked out ${std.text.join(names, " ")}", fact: .OthersLockedOut(names), remedy: .ShowLock })
 }
 
+fn is_key_over(this: tailscale.Peer, now: std.time.Timestamp) -> bool { this.expired || (instant(this.key_expiry) is .Some(end) && end.ns <= now.ns) }
+
 priv fn notice_key(this: tailscale.Peer, now: std.time.Timestamp, mut found: Vec<Finding>) {
     let at = instant(this.key_expiry)
-    if this.expired || (at is .Some(end) && end.ns <= now.ns) {
+    if is_key_over(this, now) {
         found.push(Finding { id: "key expired ${this.key_expiry}", fact: .KeyExpired(at), remedy: .SignInAgain })
         return
     }

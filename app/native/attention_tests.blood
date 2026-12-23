@@ -173,3 +173,37 @@ test "making a public page private moves it to the tailnet on Exposure" {
         }
     }
 }
+
+fn learned(mut s: State, settings: str) -> Vec<Notice> needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { tailscale.ApiError } {
+    grayscale.tests.told(mut s, .Arrived(.Synced { look: look()?, now: std.sys.Clock.wall(), asked: std.sys.Clock.now(), tick: std.sys.Clock.now() }))
+    let rung: Vec<Notice> = []
+    for ticket in std.mem.replace(mut s.jobs, []) { if ticket.job is .Survey(_) { grayscale.tests.returned(mut s, ticket.id, ticket.perform(settings)) } }
+    for ticket in std.mem.replace(mut s.jobs, []) { if ticket.job is .Ring(notice) { rung.push(notice.clone()) } }
+    move rung
+}
+
+test "a key that runs out is told once, straight from the daemon’s answers" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        let settings = den.path("settings")
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { unseen: true }
+                s.bell.on = true
+                assert learned(mut s, settings)?.is_empty()
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "pretend/key?days=0" })?
+                let rung = learned(mut s, settings)?
+                assert s.world.journey() is .SignedOut && s.world.account() == "a1b2"
+                assert [notice.title.clone() for notice in rung] == ["This device has been signed out"]
+                assert s.world.watch.findings.any { finding => finding.fact is .KeyExpired(_) }
+                s.world.watch.at = 0
+                assert learned(mut s, settings)?.is_empty()
+            }
+        }
+    }
+}

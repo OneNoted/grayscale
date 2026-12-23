@@ -237,3 +237,29 @@ test "turning a switch is remembered, and following a device twice counts once" 
     told(mut s, .Ask(.Wish(.Device { id: "n5", on: false })))
     assert s.world.wishes.devices.is_empty()
 }
+
+test "a key that runs out while nobody looks is told, although Tailscale is signed out by then" {
+    let w = watcher(grayscale.Wishes {})
+    w.state.unseen = true
+    w.surveys([])
+    let this = device("n1", "workbench", true)
+    this.key_expiry = std.time.format_rfc3339(std.time.Timestamp { ns: w.wall + 60_000_000_000 })
+    w.network.this = .Some(this)
+    w.passes(20)
+    w.state.jobs.clear()
+    w.state.world.forget_surveys()
+    w.passes(40)
+    w.network.backend = .NeedsLogin
+    w.passes(5)
+    assert surveys(w.state).len() == 1
+    w.surveys([found("key expired", .KeyExpired(.Some(std.time.Timestamp { ns: w.wall })), .SignInAgain)])
+    assert w.rung() == ["This device has been signed out: Its key expired."]
+}
+
+test "someone who signed out on purpose isn't looked into" {
+    let w = watcher(grayscale.Wishes {})
+    w.network.backend = .NeedsLogin
+    w.network.this = .None
+    w.passes(300)
+    assert surveys(w.state).is_empty()
+}

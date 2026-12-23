@@ -80,6 +80,7 @@ priv const PEER_CHANGES: u64 = 4096 + 32_768
 
 priv fn backend_of(w: World) -> Backend {
     let .Some(index) = w.current else { return .NeedsLogin }
+    if w.plot.key_days == 0 { return .NeedsLogin }
     if !w.accounts[index].approved { return .NeedsApproval }
     if is_on(w.accounts[index].prefs, "WantRunning") { .Running } else { .Stopped }
 }
