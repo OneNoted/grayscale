@@ -36,7 +36,7 @@ pub fn Theme.choice<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: st
     t.setting(mut v, key, Setting { name: name.clone(), words: words.clone(), here: open, tail: EDGE - REACH }, .Some(Msg.asking(move press))) { mut v =>
         v.stack("value", ui.Box.hug()) { mut v =>
             v.row("shown", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 3.0, align: .Center, pad: ui.Insets.xy(REACH, 0.0) }) { mut v =>
-                t.word(mut v, "words", value, .Fact, if open { .Text } else { .Secondary })
+                t.word(mut v, "words", value, .Small, if open { .Text } else { .Secondary })
                 t.icon(mut v, "arrow", .ChevronDown, 14.0, if open { t.c.text } else { t.c.secondary })
             }
             t.menu_from(mut v, menu, .Right, width, 32.0, items)

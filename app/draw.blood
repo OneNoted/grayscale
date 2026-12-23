@@ -113,7 +113,7 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
 }
 
 priv const ANYWHERE: [(str, str); 8] = [
-    ("Search or run a command", "Ctrl K"), ("Find a device, place or file", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
+    ("Search or run a command", "Ctrl K"), ("Find a device, place or setting", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
     ("Fold or open the sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Shift W")
 ]
 

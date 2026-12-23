@@ -1,0 +1,202 @@
+namespace grayscale.settings
+
+@derive(Copy, Eq, Show)
+pub enum Part { This, Network, Share, Remote, Look, Notices, Running, Tailscale }
+
+@derive(Eq, Show)
+pub enum Item {
+    Waiting
+    Name
+    Shields
+    SignsOut
+    Dns
+    Routes
+    Network { route: str }
+    NewNetwork
+    NoNetworks
+    Ssh
+    Web
+    WebAddress
+    Operator
+    Look
+    Motion
+    Topic { topic: grayscale.Topic }
+    Deaf
+    Stay
+    Login
+    Updates
+}
+
+pub struct Group { pub part: Part, pub items: Vec<Item> }
+
+pub fn Part.title(part: Part, w: grayscale.World) -> str {
+    match part {
+        .This => "This computer"
+        .Network => "Network"
+        .Share => "Networks you share"
+        .Remote => "Remote access"
+        .Look => "Look"
+        .Notices => "Tell me when"
+        .Running => "Grayscale ${grayscale.VERSION}"
+        .Tailscale => if w.known.version.is_empty() { "Tailscale" } else { "Tailscale ${w.known.version}" }
+    }
+}
+
+pub fn Part.is_left(part: Part) -> bool { part is .This | .Network | .Share | .Remote }
+
+priv fn everything(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    if w.prefs() is .Some(prefs) {
+        let this: Vec<Item> = [.Name, .Shields]
+        if w.known.this is .Some(peer) && !(grayscale.expiry(w.now, peer) is .Never) { this.push(.SignsOut) }
+        groups.push(Group { part: .This, items: move this })
+        groups.push(Group { part: .Network, items: [.Dns, .Routes] })
+        let shared: Vec<Item> = [Item.Network(route.clone()) for route in prefs.subnets]
+        if s.typing is .Route { shared.push(.NewNetwork) } else if shared.is_empty() { shared.push(.NoNetworks) }
+        groups.push(Group { part: .Share, items: move shared })
+        let remote: Vec<Item> = [.Ssh, .Web]
+        if prefs.web_client && w.known.this is .Some(peer) && !peer.ips.is_empty() { remote.push(.WebAddress) }
+        remote.push(.Operator)
+        groups.push(Group { part: .Remote, items: move remote })
+    } else { groups.push(Group { part: .This, items: [.Waiting] }) }
+    groups.push(Group { part: .Look, items: [.Look, .Motion] })
+    let notices: Vec<Item> = [Item.Topic(topic) for topic in grayscale.TOPICS]
+    if deaf { notices.push(.Deaf) }
+    groups.push(Group { part: .Notices, items: move notices })
+    groups.push(Group { part: .Running, items: [.Stay, .Login] })
+    if w.prefs() is .Some(_) { groups.push(Group { part: .Tailscale, items: [.Updates] }) }
+    move groups
+}
+
+pub fn groups(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {
+    let words = grayscale.exits.words_of(s.query)
+    let all = everything(s, w, deaf)
+    if words.is_empty() { return move all }
+    let found: Vec<Group> = []
+    for group in all {
+        let title = group.part.title(w)
+        let items = [item.clone() for item in group.items if item.fits(title, words, s, w)]
+        if !items.is_empty() { found.push(Group { part: group.part, items: move items }) }
+    }
+    move found
+}
+
+priv fn Item.fits(item: Item, title: str, words: Vec<str>, s: State, w: grayscale.World) -> bool {
+    let text = grayscale.exits.plain("$title ${item.title(w)} ${item.words(s, w)} ${item.also()}")
+    words.all { word => text.contains(word) }
+}
+
+pub fn Item.title(item: Item, w: grayscale.World) -> str {
+    match item {
+        .Name => "Name"
+        .Shields => "Block incoming connections"
+        .SignsOut => "Signs out"
+        .Dns => "Use Tailscale DNS"
+        .Routes => "Use shared networks"
+        .Network(route) => route.clone()
+        .Ssh => "Tailscale SSH"
+        .Web => "Web interface"
+        .WebAddress => match w.known.this { .Some(this) => if this.ips.is_empty() { "" } else { "http://${this.ips[0]}:5252" }, .None => "" }
+        .Operator => "Who can change Tailscale here"
+        .Look => "Desktop Dark Light"
+        .Motion => "Less motion"
+        .Topic(topic) => topic.words()
+        .Stay => "Keep running without a window"
+        .Login => "Start when you log in"
+        .Updates => "Updates"
+        .Waiting | .NewNetwork | .NoNetworks | .Deaf => ""
+    }
+}
+
+pub fn Item.words(item: Item, s: State, w: grayscale.World) -> str {
+    match item {
+        .Shields => "Others can’t reach this computer. It can still reach them."
+        .SignsOut => signs_out(w)
+        .Dns => "Reach devices by name${example(w)}."
+        .Routes => shared_words(w)
+        .NoNetworks => "Let your tailnet reach a network behind this computer, such as your home."
+        .Ssh => "Sign in from your tailnet without managing keys."
+        .Web => "Manage this computer from a browser in your tailnet."
+        .Operator => "Tailscale calls them the operator. Everyone else needs root."
+        .Topic(topic) => if topic is .Presence { presence_words(w) } else { "" }
+        .Deaf => "Your desktop didn’t take the last notification."
+        .Stay => if w.wishes.stay { "Open Grayscale again to bring the window back. Ctrl Shift W quits it." } else { "So it can still tell you things." }
+        .Login => if w.wishes.stay { "The window stays closed until you open it." } else { "" }
+        .Updates => "${check_words(s.update)} ${mode_words(w)}".trim().clone()
+        .Waiting | .Name | .Network(_) | .NewNetwork | .WebAddress | .Look | .Motion => ""
+    }
+}
+
+priv fn Item.also(item: Item) -> str {
+    match item {
+        .Name => "hostname rename device"
+        .Shields => "shields up firewall private"
+        .SignsOut => "key expiry expires sign in again login"
+        .Dns => "magicdns names"
+        .Routes => "subnet routes accept"
+        .Network(_) | .NewNetwork | .NoNetworks => "subnet routes advertise add"
+        .Web | .WebAddress => "address browser client"
+        .Operator => "operator root sudo password permission user"
+        .Look => "theme colours colors appearance same as the desktop accent mode"
+        .Motion => "reduced animations movement"
+        .Topic(_) | .Deaf => "notifications notify alerts"
+        .Stay => "background close hidden notifications"
+        .Login => "autostart startup boot"
+        .Updates => "version check install automatic new"
+        .Ssh => "remote terminal"
+        .Waiting => ""
+    }
+}
+
+priv fn signs_out(w: grayscale.World) -> str {
+    let .Some(this) = w.known.this else { return "" }
+    if grayscale.expiry(w.now, this) is .Past(words) { return "$words." }
+    let .Some(at) = grayscale.moment_of(this.key_expiry) else { return "" }
+    let left = (at.ns - w.now.ns) / 1_000_000_000
+    if left < 86_400 { "Today at ${w.clock(at)}." } else { "On ${w.day(at)}, in ${grayscale.span(left + 43_200)}." }
+}
+
+priv fn mode_words(w: grayscale.World) -> str {
+    let .Some(prefs) = w.prefs() else { return "" }
+    for mode in MODES { if mode.0 == prefs.auto_update { return mode.2.clone() } }
+    ""
+}
+
+priv fn example(w: grayscale.World) -> str {
+    for peer in w.devices() { if peer.online && !w.is_this(peer) { return ", such as ${peer.name}" } }
+    ""
+}
+
+pub fn shared_words(w: grayscale.World) -> str {
+    let routes: Vec<str> = []
+    for peer in w.devices() { if !w.is_this(peer) { for route in peer.subnets { if !routes.contains(route) { routes.push(route.clone()) } } } }
+    match routes.len() {
+        0 => "Reach networks other devices share. Nobody shares one now."
+        1 => "Reach ${routes[0]} through another device."
+        2 => "Reach ${routes[0]} and ${routes[1]} through other devices."
+        _ => "Reach ${routes[0]}, ${routes[1]} and ${routes.len() - 2} more through other devices."
+    }
+}
+
+pub fn presence_words(w: grayscale.World) -> str {
+    let names = [peer.name.clone() for peer in w.devices() if w.wishes.follows(peer.id)]
+    if w.wishes.presence || names.is_empty() { "You can also choose this for one device in its details." } else { "On for ${grayscale.overview.listed(names)}." }
+}
+
+pub fn check_words(update: Check) -> str {
+    match update {
+        .Unasked => "Not checked yet."
+        .Asking => "Checking for a newer version…"
+        .Answered(answer) => match answer {
+            .Unchecked(why) => "Couldn’t check for updates. ${why}"
+            .Checked(news) => match news {
+                .NoneKnown => "Tailscale doesn’t know of a newer version."
+                .Available { version, urgent } => if urgent { "Version ${version} is available and fixes a security problem. Install it soon, the same way you installed Tailscale." } else { "Version ${version} is available. Install it the same way you installed Tailscale." }
+            }
+        }
+    }
+}
+
+priv const MODES: [(tailscale.AutoUpdate, str, str); 3] = [
+    (.Off, "Off", "It doesn’t look for them by itself."), (.Notify, "Tell me", "It tells you, and you install them."), (.Install, "Install them", "It installs them by itself.")
+]

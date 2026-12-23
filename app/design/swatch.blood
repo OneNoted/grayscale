@@ -1,0 +1,32 @@
+namespace grayscale
+
+priv const PICTURE: f32 = 72.0
+
+pub fn Theme.swatch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, width: f32, look: Palette, chosen: bool, move press: Msg) {
+    let id = v.scope_id().child(key)
+    let over = v.hover_within(id) || t.held == id
+    let lit = v.spring("${key}-lit", if chosen { 1.0 } else if over { 0.45 } else { 0.0 }, POINT)
+    v.col(key, ui.Box { w: .Fixed(width), gap: 5.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.zero(), radius: 16.0, corners: .Squircle, focus_for: id }) }) { mut v =>
+        v.on_click(move press)
+        v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), "$name look")
+        let ring = v.style(ui.Style { border_w: 2.0, border: .Some((if chosen { t.c.accent } else { t.c.edge }).with_alpha(lit)), radius: 16.0, corners: .Squircle })
+        v.col("ring", ui.Box { w: .Fixed(width), h: .Fixed(PICTURE + 8.0), pad: ui.Insets.all(4.0), style: ring }) { mut v =>
+            let ground = v.style(ui.Style { bg: .Some(look.panel), radius: 12.0, corners: .Squircle })
+            v.row("picture", ui.Box { h: .Fixed(PICTURE), gap: 10.0, pad: ui.Insets.all(10.0), style: ground }) { mut v =>
+                slab(mut v, "side", 26.0, 52.0, 6.0, look.pressed)
+                v.col("lines", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { top: 2.0 } }) { mut v =>
+                    let room = std.f32.max(width - 8.0 - 20.0 - 36.0, 10.0)
+                    slab(mut v, "title", room * 0.6, 7.0, 3.5, look.accent)
+                    slab(mut v, "line", room * 0.92, 5.0, 2.5, look.edge)
+                    slab(mut v, "last", room * 0.7, 5.0, 2.5, look.track)
+                }
+            }
+        }
+        t.word(mut v, "name", name, .Part, if chosen || over { .Text } else { .Muted })
+    }
+    holds(mut v, id)
+}
+
+priv fn slab<Msg>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, radius: f32, ink: ui.Color) {
+    v.rect(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ink), radius }) })
+}

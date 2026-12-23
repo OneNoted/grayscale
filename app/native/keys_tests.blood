@@ -284,7 +284,7 @@ test "a choice in settings opens and is made from the keyboard" {
     let s = configuring()
     s.world.window.h = 2000.0
     let w = opened(mut s)
-    let row = grayscale.settings.section_of("app").child("theme")
+    let row = grayscale.settings.section_of(.Tailscale, "right").child("updates")
     focused(mut w, mut s, row)
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.theme.open == row.child("value")
@@ -292,13 +292,13 @@ test "a choice in settings opens and is made from the keyboard" {
     assert w.focused() == grayscale.menu_item_id(row.child("value"), 0)
     press(mut w, mut s, .Down, ui.Mods {})
     press(mut w, mut s, .Enter, ui.Mods {})
-    assert s.choice is .Dark && s.theme.open.is_none()
+    assert asked(s).any { job => job is .Change { edit, .. } && edit == tailscale.Edit.AutoUpdate(.Notify) } && s.theme.open.is_none()
 }
 
 test "Space turns a switch with the keyboard on its row" {
     let s = configuring()
     let w = opened(mut s)
-    focused(mut w, mut s, grayscale.settings.section_of("this").child("shields"))
+    focused(mut w, mut s, grayscale.settings.section_of(.This).child("shields"))
     press(mut w, mut s, .Space, ui.Mods {})
     assert asked(s).any { job => job is .Change { edit, .. } && edit == tailscale.Edit.ShieldsUp(true) }
 }
@@ -653,7 +653,7 @@ test "the actions of a device are reached with the keyboard, and Escape goes bac
 }
 
 test "the first frame after the window changes size is already laid out for it" {
-    for screen in [grayscale.Screen.Overview, .Devices, .Exits, .Network] {
+    for screen in [grayscale.Screen.Overview, .Devices, .Exits, .Network, .Settings] {
         let s = crowd()
         told(mut s, .Ask(.Go(screen)))
         let w = opened(mut s)
@@ -757,6 +757,24 @@ test "the exit node page draws nothing while nothing happens" {
     focused(mut w, mut s, ui.Id.none())
     for _ in 0..6 { wait(mut w, mut s) }
     for _ in 0..4 { assert ticked(mut w, mut s) is .Idle }
+}
+
+test "typing finds a setting, and Escape brings them all back" {
+    let s = configuring()
+    let w = opened(mut s)
+    told(mut s, .Ask(.FindDevice))
+    assert s.screen is .Settings
+    focused(mut w, mut s, grayscale.settings.find_field())
+    typed_text(mut w, mut s, "shields")
+    assert s.settings.query == "shields"
+    assert w.rect_of(grayscale.settings.section_of(.This).child("shields")) is .Some(_)
+    assert w.rect_of(grayscale.settings.section_of(.Network).child("dns")) is .None
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.settings.query.is_empty()
+    assert w.rect_of(grayscale.settings.section_of(.Network).child("dns")) is .Some(_)
+    let (x, y) = middle(w, grayscale.settings.section_of(.Look, "right").child("looks").child("light"))
+    click(mut w, mut s, x, y)
+    assert s.choice is .Light
 }
 
 test "the wheel scrolls exit nodes over the map, the switches and the order as well" {

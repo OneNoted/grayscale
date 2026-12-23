@@ -13,6 +13,8 @@ pub struct State {
     pub route: str = ""
     pub route_error: str = ""
     pub update: Check = .Unasked
+    pub query: str = ""
+    pub desktop: grayscale.Palette = grayscale.Palette.of(.Dark)
 }
 
 pub enum Msg {
@@ -25,12 +27,19 @@ pub enum Msg {
     Route { text: str }
     AddRoute
     DropRoute { route: str }
+    Search { query: str }
+    Seek
+    EndSearch
 }
 
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<grayscale.Ask> {
+    if msg is .Search(query) { s.query = query.clone(); return .None }
+    if msg is .Seek { return .Some(.Focus(find_field())) }
+    if msg is .EndSearch { s.query = ""; return .Some(.Focus(find_field())) }
     let .Some(prefs) = w.prefs() else { return if msg is .Ask(ask) { .Some(ask.clone()) } else { .None } }
     match move msg {
         .Ask(ask) => return .Some(move ask)
+        .Search(_) | .Seek | .EndSearch => {}
         .Type(what) => {
             s.typing = what
             s.name = .None
@@ -38,6 +47,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
             s.operator = .None
             s.route = ""
             s.route_error = ""
+            if what is .Route { s.query = "" }
             if !(what is .Nothing) { return .Some(.FocusSoon(field_of(what))) }
         }
         .Name(text) => { s.name = .Some(move text); s.name_error = "" }
@@ -86,20 +96,24 @@ pub fn name_problem(name: str) -> str {
     ""
 }
 
-pub fn section_of(name: str) -> ui.Id { grayscale.page_id().child("settings").child("scroll").child("page").child("content").child("body").child(name) }
+priv fn content() -> ui.Id { grayscale.page_id().child("settings").child("scroll").child("page").child("content") }
+
+pub fn section_of(part: Part, column: str = "left") -> ui.Id { content().child("columns").child(column).child(std.text.show(part)) }
+
+pub fn find_field() -> ui.Id { content().child("header").child("title").child("place").child("find").child("search").child("field") }
 
 pub fn field_of(what: Typed) -> ui.Id {
     let row = match what {
-        .Name | .Nothing => section_of("this").child("name")
-        .Operator => section_of("this").child("operator")
-        .Route => section_of("routes").child("new")
+        .Name | .Nothing => section_of(.This).child("name")
+        .Operator => section_of(.Remote).child("operator")
+        .Route => section_of(.Share).child("new")
     }
     row.child("edit").child("field")
 }
 
 priv fn operator_question(user: str) -> grayscale.Question {
-    let words = if user.is_empty() { "Grayscale can no longer change anything on this device unless it runs as root. You can still look at your devices." }
-        else { "Only ${user} and root can then change Tailscale on this device. If you use another account on this computer, Grayscale can no longer change anything for you." }
+    let words = if user.is_empty() { "Grayscale can no longer change anything on this computer unless it runs as root. You can still look at your devices." }
+        else { "Only ${user} and root can then change Tailscale on this computer. If you use another account on this computer, Grayscale can no longer change anything for you." }
     grayscale.Question {
         title: if user.is_empty() { "Remove the operator?" } else { "Make ${user} the operator?" }, words
         verb: if user.is_empty() { "Remove operator" } else { "Change operator" }

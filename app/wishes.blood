@@ -26,7 +26,7 @@ pub fn Topic.words(topic: Topic) -> str {
         .Joined => "A new device joins"
         .Exit => "Your exit node stops working"
         .Public => "Something becomes public"
-        .Key => "This device is about to be signed out"
+        .Key => "This computer is about to be signed out"
         .Presence => "Any device comes online or goes offline"
     }
 }

@@ -284,7 +284,7 @@ priv fn State.forget(mut s: State) {
     s.network.spots = []
     s.network.pointed = ""
     s.titles = Map.new()
-    s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked) }
+    s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked), desktop: s.settings.desktop.clone() }
     s.toast = .None
     if s.overlay is .Palette(_) | .Confirm(_) { s.overlay = .None }
 }
@@ -429,6 +429,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .BrowseExits => s.visit(.Exits, mut cmds)
         .FindDevice => if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) }
             else if s.screen is .Exits && !s.world.journey().has_page() { cmds.send(.Exits(.Seek)) }
+            else if s.screen is .Settings && (!s.world.journey().has_page() || s.screen.works_during(s.world.journey())) { cmds.send(.Settings(.Seek)) }
             else { s.grant(.Devices(.Seek), mut cmds) }
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
@@ -549,10 +550,9 @@ priv fn State.wear(mut s: State) {
     s.calm = s.still || s.still_desktop || s.motion is .Reduced
     s.theme.calm = s.calm
     let scheme: Scheme = match s.choice { .Dark => .Dark, .Light => .Light, .Desktop => if s.tones is .Some(tones) { tones.scheme() } else { s.desktop } }
-    if !(s.choice is .Desktop) { s.theme.wear(scheme, Palette.of(scheme)) }
-    else if s.tones is .Some(tones) { s.theme.wear(scheme, Palette.dressed(tones)) }
-    else if s.accent is .Some(rgb) { s.theme.wear(scheme, Palette.of(scheme).accented(scheme, rgb)) }
-    else { s.theme.wear(scheme, Palette.of(scheme)) }
+    let desktop = if s.tones is .Some(tones) { Palette.dressed(tones) } else if s.accent is .Some(rgb) { Palette.of(s.desktop).accented(s.desktop, rgb) } else { Palette.of(s.desktop) }
+    s.theme.wear(scheme, if s.choice is .Desktop { desktop.clone() } else { Palette.of(scheme) })
+    s.settings.desktop = move desktop
 }
 
 pub fn State.dress(mut s: State, move tones: Option<Tones>) {
@@ -567,7 +567,7 @@ priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
     if screen is .Exits { s.exits.visit(s.world, s.habits) }
-    if !(screen is .Settings) { s.settings.typing = .Nothing }
+    if !(screen is .Settings) { s.settings.typing = .Nothing; s.settings.query = "" }
     s.look(mut cmds)
     if screen is .Exits && !(s.world.journey().has_page()) {
         s.start_job(.Exits(.Suggest))

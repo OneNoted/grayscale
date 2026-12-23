@@ -164,3 +164,43 @@ test "one thing is typed at a time, and saving or leaving closes the field" {
     told(mut s, .Ask(.Go(.Files)))
     assert s.settings.typing is .Nothing
 }
+
+fn settings_for(s: grayscale.State, query: str) -> Vec<str> {
+    let t = s.clone()
+    t.settings.query = query.clone()
+    let names: Vec<str> = []
+    for group in grayscale.settings.groups(t.settings, t.world, true) { for item in group.items { names.push(std.text.show(item).split(" ")[0].replace("Item.", "")) } }
+    move names
+}
+
+test "search finds a setting by its name, its section, what it says and what others call it" {
+    let s = configured()
+    assert settings_for(s, "").len() > 18
+    for (query, name) in [("dns", "Dns"), ("DNS names", "Dns"), ("rename", "Name"), ("sudo", "Operator"), ("firewall", "Shields"), ("theme", "Look"), ("reduced", "Motion"), ("autostart", "Login"), ("subnet 10.1", "Network"), ("new version", "Updates"), ("ssh", "Ssh")] {
+        assert settings_for(s, query).any { one => one.starts_with(name) }
+    }
+    assert settings_for(s, "remote access").len() >= 3
+    assert settings_for(s, "zeppelin").is_empty()
+}
+
+test "a search ends when the page is left, and adding a network starts with every setting in view" {
+    let s = configured()
+    s.screen = .Settings
+    told(mut s, .Settings(.Search("dns")))
+    told(mut s, .Settings(.Type(.Route)))
+    assert s.settings.query.is_empty() && s.settings.typing is .Route
+    told(mut s, .Settings(.Search("dns")))
+    told(mut s, .Ask(.Go(.Files)))
+    assert s.settings.query.is_empty()
+}
+
+test "the time this computer signs out is a setting only when there is one" {
+    let s = configured()
+    assert !settings_for(s, "").contains("SignsOut")
+    let this = s.world.known.this.clone() ?? device("n1", "workbench", true)
+    this.key_expiry = "2027-01-04T10:00:00Z"
+    s.world.known.this = .Some(this)
+    s.world.now = std.time.Timestamp { ns: 1_798_000_000_000_000_000 }
+    assert settings_for(s, "expiry") == ["SignsOut"]
+    assert grayscale.settings.Item.SignsOut.words(s.settings, s.world) == "On 4 January, in 12 days."
+}

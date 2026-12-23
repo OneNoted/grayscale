@@ -1,24 +1,103 @@
 namespace grayscale.settings
 
+priv const LEAST: f32 = 360.0
+priv const BETWEEN: f32 = 60.0
+priv const FIND: f32 = 300.0
+
 pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Motion, deaf: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.page(mut v, "Settings", { _v => () }) { mut v =>
-        if w.prefs() is .Some(prefs) {
-            draw_this(s, prefs, w, t, mut v)
-            draw_network(prefs, w, t, mut v)
-            draw_routes(s, prefs, w, t, mut v)
-            draw_remote(prefs, w, t, mut v)
-        } else { draw_waiting(t, mut v) }
-        draw_tailscale(s, w, t, mut v)
-        draw_notices(w, deaf, t, mut v)
-        draw_app(w, choice, motion, t, mut v)
+    let room = w.room(mut v)
+    let all = groups(s, w, deaf)
+    let count = grayscale.columns(room.width, LEAST, BETWEEN, 3)
+    let width = grayscale.column_width(room.width, count, BETWEEN)
+    let narrow = t.clone()
+    narrow.column = width
+    let left_empty = !all.any { group => group.part.is_left() }
+    if !s.query.is_empty() { v.key(.Escape, ui.Mods {}, .EndSearch) }
+    t.wide_page(mut v, room, "Settings", "", 22.0, { mut v =>
+        v.row("place", ui.Box { w: .Hug, h: .Fixed(36.0), align: .Center, pad: ui.Insets { right: grayscale.REACH } }) { mut v =>
+            t.finder(mut v, "find", std.f32.min(FIND, room.width - 180.0), "Find a setting", s.query, .EndSearch, .Seek) { move query => .Search(move query) }
+        }
+    }) { mut v =>
+        if all.is_empty() {
+            v.col("none", ui.Box { h: .Fixed(240.0) }) { mut v => t.blank(mut v, "words", "No setting matches “${s.query}”", "Try another word, such as name, updates or dark.") { _v => () } }
+            return
+        }
+        v.row("columns", ui.Box { gap: BETWEEN - grayscale.EDGE * 2.0, align: .Start }) { mut v =>
+            for column in 0..count {
+                v.col(["left", "right", "third"][column], ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 26.0 }) { mut v =>
+                    for group in all { if column_of(group.part, count, left_empty) == column { draw_group(s, group, w, choice, motion, narrow, mut v) } }
+                }
+            }
+        }
+    }
+}
+
+pub fn column_of(part: Part, count: u64, left_empty: bool) -> u64 {
+    if part.is_left() || count == 1 { return 0 }
+    if left_empty { return 0 }
+    if count == 3 && part is .Notices { 2 } else { 1 }
+}
+
+priv fn draw_group(s: State, group: Group, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col(std.text.show(group.part), ui.Box {}) { mut v =>
+        t.heading(mut v, "head", group.part.title(w), "") { mut v =>
+            if group.part is .Share && !(s.typing is .Route) && s.query.is_empty() { t.act(mut v, "add", "Add", .Part, .Type(.Route)) }
+            if group.part is .Tailscale {
+                if s.update is .Asking { v.row("busy", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.spinner(mut v, "sign", 14.0, t.c.muted) } }
+                else if s.update is .Answered(.Checked(.Available { .. })) { t.act(mut v, "again", "See what’s new", .Part, .Ask(.OpenPage("https://tailscale.com/changelog"))) }
+                else { t.act(mut v, "again", "Check again", .Part, .Ask(.Settings(.Check))) }
+            }
+        }
+        for item in group.items { draw_item(s, item, w, choice, motion, t, mut v) }
+    }
+}
+
+priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let (title, words) = (item.title(w), item.words(s, w))
+    match item {
+        .Look => { draw_looks(s, choice, t, mut v); return }
+        .Motion => {
+            let calm = motion is .Reduced
+            t.switch(mut v, "motion", title, if !calm && t.calm { "Your desktop already asks for less." } else { "" }, calm, .Ask(.Move(if calm { .Desktop } else { .Reduced })))
+            return
+        }
+        .Topic(topic) => { let on = w.wishes.wants(topic); t.switch(mut v, std.text.show(topic), title, words, on, .Ask(.Wish(.Topic { topic, on: !on }))); return }
+        .Deaf => { t.remark(mut v, "deaf", words); return }
+        .Stay => { let on = w.wishes.stay; t.switch(mut v, "stay", title, words, on, .Ask(.Wish(.Stay(!on)))); return }
+        .Login => { t.switch(mut v, "login", title, words, w.at_login, .Ask(.Run(.StartAtLogin(!w.at_login)))); return }
+        .Waiting => { draw_waiting(t, mut v); return }
+        _ => {}
+    }
+    let .Some(prefs) = w.prefs() else { return }
+    match item {
+        .Name => if s.typing is .Name {
+            let name = s.name.clone() ?? prefs.host_name.clone()
+            let typing = grayscale.Typing { value: name, sample: "This computer’s own name", problem: s.name_error.clone(), changed: name.trim() != prefs.host_name, busy: w.is_changing(.HostName("")) }
+            t.typed_setting(mut v, "name", title, "A name an admin chose in the admin console stays.", typing, .SaveName, .Type(.Nothing)) { move text => .Name(move text) }
+        } else { draw_value("name", grayscale.Setting { name: title, words }, if prefs.host_name.is_empty() { "This computer’s own name" } else { prefs.host_name }, .Name, t, mut v) }
+        .Operator => if s.typing is .Operator {
+            let user = s.operator.clone() ?? prefs.operator.clone()
+            let typing = grayscale.Typing { value: user, sample: "User name on this computer", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
+            t.typed_setting(mut v, "operator", title, words, typing, .SaveOperator, .Type(.Nothing)) { move text => .Operator(move text) }
+        } else { draw_value("operator", grayscale.Setting { name: title, words }, if prefs.operator.is_empty() { "Only root" } else { prefs.operator }, .Operator, t, mut v) }
+        .Shields => draw_switch("shields", title, words, prefs.shields_up, .ShieldsUp(!prefs.shields_up), t, mut v)
+        .SignsOut => draw_signs_out(title, words, w, t, mut v)
+        .Dns => draw_switch("dns", title, words, prefs.magic_dns, .MagicDns(!prefs.magic_dns), t, mut v)
+        .Routes => draw_switch("routes", title, words, prefs.accept_routes, .AcceptRoutes(!prefs.accept_routes), t, mut v)
+        .Network(route) => draw_route(route, w, t, mut v)
+        .NewNetwork => draw_new_route(s, w, t, mut v)
+        .NoNetworks => t.remark(mut v, "none", words)
+        .Ssh => draw_switch("ssh", title, words, prefs.ssh, .Ssh(!prefs.ssh), t, mut v)
+        .Web => draw_switch("web", title, words, prefs.web_client, .WebClient(!prefs.web_client), t, mut v)
+        .WebAddress => t.copy_row(mut v, "address", title, w.copied, t.column)
+        .Updates => t.choice(mut v, "updates", title, words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
+        _ => {}
     }
 }
 
 priv fn draw_waiting(t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "waiting", "This device", { _v => () }) { mut v =>
-        for width in [72.0f32, 196.0, 152.0] {
-            v.row("wait-$width", ui.Box { h: .Fixed(grayscale.ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.skeleton(mut v, "words", width, 12.0) }
-        }
+    for width in [72.0f32, 196.0, 152.0] {
+        v.row("wait-$width", ui.Box { h: .Fixed(grayscale.ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.skeleton(mut v, "words", width, 12.0) }
     }
 }
 
@@ -27,70 +106,25 @@ priv fn draw_switch(key: str, name: str, words: str, on: bool, edit: tailscale.E
 }
 
 priv fn draw_value(key: str, about: grayscale.Setting, value: str, what: Typed, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.setting(mut v, key, about.clone(), .Some(.Type(what))) { mut v => t.word(mut v, "value", value, .Fact, .Secondary) }
+    let shown = grayscale.shortened(mut v, value, grayscale.Type.Small.font(), t.column * 0.5)
+    t.setting(mut v, key, about.clone(), .Some(.Type(what))) { mut v => t.word(mut v, "value", shown, .Small, .Secondary) }
 }
 
-priv fn draw_this(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "this", "This device", { _v => () }) { mut v =>
-        if s.typing is .Name {
-            let name = s.name.clone() ?? prefs.host_name.clone()
-            let typing = grayscale.Typing { value: name, sample: "This computer’s own name", problem: s.name_error.clone(), changed: name.trim() != prefs.host_name, busy: w.is_changing(.HostName("")) }
-            t.typed_setting(mut v, "name", "Name", "A name an admin chose in the admin console stays.", typing, .SaveName, .Type(.Nothing)) { move text => .Name(move text) }
-        } else { draw_value("name", grayscale.Setting { name: "Name" }, if prefs.host_name.is_empty() { "This computer’s own name" } else { prefs.host_name }, .Name, t, mut v) }
-        if s.typing is .Operator {
-            let user = s.operator.clone() ?? prefs.operator.clone()
-            let typing = grayscale.Typing { value: user, sample: "User name on this computer", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
-            t.typed_setting(mut v, "operator", "Operator", "Can change Tailscale here without sudo.", typing, .SaveOperator, .Type(.Nothing)) { move text => .Operator(move text) }
-        } else { draw_value("operator", grayscale.Setting { name: "Operator", words: "Can change Tailscale here without sudo." }, if prefs.operator.is_empty() { "Nobody, only root" } else { prefs.operator }, .Operator, t, mut v) }
-        draw_switch("shields", "Block incoming connections", "Others can’t reach this device. It can still reach them.", prefs.shields_up, .ShieldsUp(!prefs.shields_up), t, mut v)
+priv fn draw_signs_out(name: str, words: str, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let .Some(this) = w.known.this else { return }
+    let due = !(grayscale.expiry(w.now, this) is .Later(_))
+    let press: Option<Msg> = if due { .Some(.Ask(.SignIn)) } else { .None }
+    t.setting(mut v, "signs-out", grayscale.Setting { name: name.clone(), words: words.clone(), tail: if due { grayscale.EDGE - grayscale.REACH } else { grayscale.EDGE } }, move press) { mut v =>
+        if w.is_running(.SignIn) { t.spinner(mut v, "busy", 16.0, t.c.muted) } else if due { t.act(mut v, "again", "Sign in again", .Label, .Ask(.SignIn)) }
     }
 }
 
-priv fn draw_network(prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "network", "Network", { _v => () }) { mut v =>
-        draw_switch("dns", "Use Tailscale DNS", "Reach devices by name${example(w)}.", prefs.magic_dns, .MagicDns(!prefs.magic_dns), t, mut v)
-        draw_switch("routes", "Use shared networks", shared_words(w), prefs.accept_routes, .AcceptRoutes(!prefs.accept_routes), t, mut v)
-    }
-}
-
-priv fn draw_remote(prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "remote", "Remote access", { _v => () }) { mut v =>
-        draw_switch("ssh", "Tailscale SSH", "Sign in from your tailnet without managing keys.", prefs.ssh, .Ssh(!prefs.ssh), t, mut v)
-        draw_switch("web", "Web interface", "Manage this device from a browser in your tailnet.", prefs.web_client, .WebClient(!prefs.web_client), t, mut v)
-        if prefs.web_client && w.known.this is .Some(this) && !this.ips.is_empty() { t.copy_row(mut v, "address", "http://${this.ips[0]}:5252", w.copied, t.column) }
-    }
-}
-
-priv fn example(w: grayscale.World) -> str {
-    for peer in w.devices() { if peer.online && !w.is_this(peer) { return ", such as ${peer.name}" } }
-    ""
-}
-
-pub fn shared_words(w: grayscale.World) -> str {
-    let routes: Vec<str> = []
-    for peer in w.devices() { if !w.is_this(peer) { for route in peer.subnets { if !routes.contains(route) { routes.push(route.clone()) } } } }
-    match routes.len() {
-        0 => "Reach networks other devices share. Nobody shares one now."
-        1 => "Reach ${routes[0]} through another device."
-        2 => "Reach ${routes[0]} and ${routes[1]} through other devices."
-        _ => "Reach ${routes[0]}, ${routes[1]} and ${routes.len() - 2} more through other devices."
-    }
-}
-
-priv fn draw_routes(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let live = match w.known.this { .Some(this) => this.subnets.clone(), .None => [] }
-    let console = match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN }
-    t.section(mut v, "routes", "Networks you share", { mut v => if !(s.typing is .Route) { t.act(mut v, "add", "Add", .Part, .Type(.Route)) } }) { mut v =>
-        for route in prefs.subnets {
-            let waits = !live.contains(route)
-            t.row(mut v, route, grayscale.Row { name: route.clone(), name_type: .Code, fact: if waits { "Waiting for an admin" } else { "" }, fact_ink: .Warning, acts: .Pointed, moves: true },
-                if waits { .Some(.Ask(.OpenPage(console.clone()))) } else { .None }) { mut v =>
-                if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(console.clone()))) }
-                t.sign(mut v, "drop", .Close, "Stop sharing", .DropRoute(route.clone()))
-            }
-        }
-        if s.typing is .Route { draw_new_route(s, w, t, mut v) }
-        else if prefs.subnets.is_empty() { t.remark(mut v, "none", "Let your tailnet reach a network behind this device, such as your home.") }
+priv fn draw_route(route: str, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let (live, console) = match w.known.this { .Some(this) => (this.subnets.contains(route), grayscale.devices.admin_page(this)), .None => (false, grayscale.ADMIN) }
+    t.row(mut v, route, grayscale.Row { name: route.clone(), name_type: .Code, value: if live { "" } else { "Waiting for an admin" }, value_ink: .Warning, acts: .Pointed, moves: true, height: 44.0 },
+        if live { .None } else { .Some(.Ask(.OpenPage(console.clone()))) }) { mut v =>
+        if !live { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(console.clone()))) }
+        t.sign(mut v, "drop", .Close, "Stop sharing", .DropRoute(route.clone()))
     }
 }
 
@@ -110,66 +144,12 @@ priv fn draw_new_route(s: State, w: grayscale.World, t: grayscale.Theme, mut v: 
     }
 }
 
-priv const MODES: [(tailscale.AutoUpdate, str, str); 3] = [
-    (.Off, "Off", "Tailscale doesn’t look for updates."), (.Notify, "Tell me", "Tailscale tells you, and you install them."), (.Install, "Install them", "Tailscale installs them by itself.")
-]
-
-priv fn draw_tailscale(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "tailscale", "Tailscale", { _v => () }) { mut v =>
-        if w.prefs() is .Some(prefs) {
-            let words = ""
-            for mode in MODES { if mode.0 == prefs.auto_update { words = mode.2.clone() } }
-            t.choice(mut v, "updates", "Updates", words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
-        }
-        let known = s.update is .Answered(answer) && answer is .Checked(update) && update is .Available { .. }
-        let asking = s.update is .Asking
-        let press: grayscale.Ask = if known { .OpenPage("https://tailscale.com/changelog") } else { .Settings(.Check) }
-        let about = grayscale.Setting { name: if w.known.version.is_empty() { "Version" } else { "Version ${w.known.version}" }, words: check_words(s.update), tail: if asking { grayscale.EDGE } else { grayscale.EDGE - grayscale.REACH } }
-        t.setting(mut v, "version", about, if asking { .None } else { .Some(.Ask(press.clone())) }) { mut v =>
-            if asking { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.act(mut v, "again", if known { "See what’s new" } else { "Check again" }, .Label, .Ask(press.clone())) }
-        }
-    }
-}
-
-pub fn check_words(update: Check) -> str {
-    match update {
-        .Unasked => "Not checked yet."
-        .Asking => "Checking for a newer version…"
-        .Answered(answer) => match answer {
-            .Unchecked(why) => "Couldn’t check for updates. ${why}"
-            .Checked(news) => match news {
-                .NoneKnown => "Tailscale doesn’t know of a newer version."
-                .Available { version, urgent } => if urgent { "Version ${version} is available and fixes a security problem. Install it soon, the same way you installed Tailscale." } else { "Version ${version} is available. Install it the same way you installed Tailscale." }
-            }
-        }
-    }
-}
-
-priv fn draw_notices(w: grayscale.World, deaf: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "notices", "Tell me when", { _v => () }) { mut v =>
-        for topic in grayscale.TOPICS {
-            let on = w.wishes.wants(topic)
-            t.switch(mut v, std.text.show(topic), topic.words(), if topic is .Presence { presence_words(w) } else { "" }, on, .Ask(.Wish(.Topic { topic, on: !on })))
-        }
-        if deaf { t.remark(mut v, "deaf", "Your desktop didn’t take the last notification.") }
-    }
-}
-
-pub fn presence_words(w: grayscale.World) -> str {
-    let names = [peer.name.clone() for peer in w.devices() if w.wishes.follows(peer.id)]
-    if w.wishes.presence || names.is_empty() { "You can also choose this for one device in its details." } else { "On for ${grayscale.overview.listed(names)}." }
-}
-
-priv const LOOKS: [(grayscale.Choice, str); 3] = [(.Desktop, "Same as the desktop"), (.Dark, "Grayscale dark"), (.Light, "Grayscale light")]
-priv const MOVES: [(Motion, str); 2] = [(.Desktop, "Same as the desktop"), (.Reduced, "Reduced")]
-
-priv fn draw_app(w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "app", "Grayscale", { _v => () }) { mut v =>
-        t.choice(mut v, "theme", "Theme", "", 216.0, [grayscale.Item { words: look.1.clone(), chosen: look.0 == choice, ask: .Paint(look.0) } for look in LOOKS])
-        t.choice(mut v, "motion", "Motion", "", 216.0, [grayscale.Item { words: move_.1.clone(), chosen: move_.0 == motion, ask: .Move(move_.0) } for move_ in MOVES])
-        let stays = w.wishes.stay
-        t.switch(mut v, "stay", "Keep running when the window is closed", if stays { "Open Grayscale again to bring the window back. Ctrl Shift W quits it." } else { "Without its window it still tells you what happens." }, stays, .Ask(.Wish(.Stay(!stays))))
-        t.switch(mut v, "login", "Start when I log in", if stays { "The window stays closed until you open it." } else { "" }, w.at_login, .Ask(.Run(.StartAtLogin(!w.at_login))))
-        t.setting(mut v, "version", grayscale.Setting { name: "Version" }, .None) { mut v => t.word(mut v, "value", grayscale.VERSION, .Fact, .Secondary) }
+priv fn draw_looks(s: State, choice: grayscale.Choice, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let gap: f32 = 10.0
+    let width = (t.column + 8.0 - gap * 2.0) / 3.0
+    v.row("looks", ui.Box { gap, pad: ui.Insets { left: grayscale.EDGE - 4.0, top: 6.0, bottom: 10.0 } }) { mut v =>
+        t.swatch(mut v, "desktop", "Desktop", width, s.desktop, choice is .Desktop, .Ask(.Paint(.Desktop)))
+        t.swatch(mut v, "dark", "Dark", width, grayscale.Palette.of(.Dark), choice is .Dark, .Ask(.Paint(.Dark)))
+        t.swatch(mut v, "light", "Light", width, grayscale.Palette.of(.Light), choice is .Light, .Ask(.Paint(.Light)))
     }
 }
