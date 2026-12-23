@@ -1,6 +1,6 @@
 namespace grayscale.settings
 
-pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Motion, deaf: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
     t.page(mut v, "Settings", { _v => () }) { mut v =>
         if w.prefs() is .Some(prefs) {
             draw_this(s, prefs, w, t, mut v)
@@ -9,6 +9,7 @@ pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Moti
             draw_remote(prefs, w, t, mut v)
         } else { draw_waiting(t, mut v) }
         draw_tailscale(s, w, t, mut v)
+        draw_notices(w, deaf, t, mut v)
         draw_app(choice, motion, t, mut v)
     }
 }
@@ -142,6 +143,21 @@ pub fn check_words(update: Check) -> str {
             }
         }
     }
+}
+
+priv fn draw_notices(w: grayscale.World, deaf: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "notices", "Tell me when", { _v => () }) { mut v =>
+        for topic in grayscale.TOPICS {
+            let on = w.wishes.wants(topic)
+            t.switch(mut v, std.text.show(topic), topic.words(), if topic is .Presence { presence_words(w) } else { "" }, on, .Ask(.Wish(.Topic { topic, on: !on })))
+        }
+        if deaf { t.remark(mut v, "deaf", "Your desktop didn’t take the last notification.") }
+    }
+}
+
+pub fn presence_words(w: grayscale.World) -> str {
+    let names = [peer.name.clone() for peer in w.devices() if w.wishes.follows(peer.id)]
+    if w.wishes.presence || names.is_empty() { "You can also choose this for one device in its details." } else { "On for ${grayscale.overview.listed(names)}." }
 }
 
 priv const LOOKS: [(grayscale.Choice, str); 3] = [(.Desktop, "Same as the desktop"), (.Dark, "Grayscale dark"), (.Light, "Grayscale light")]

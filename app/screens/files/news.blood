@@ -38,7 +38,9 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
             let fresh: Vec<tailscale.WaitingFile> = []
             if s.inbox is .Ready(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
             s.inbox = .Ready(move files)
-            return if shown { [] } else { announce(fresh) }
+            let asks = if shown { [] } else { announce(fresh) }
+            if !fresh.is_empty() { asks.push(.TakeFiles(move fresh)) }
+            return move asks
         }
         .Unread(why) => s.inbox = .Failed(move why)
         .Listed { folder, entries } => s.fill(folder, .Ready(entries), w)

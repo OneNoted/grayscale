@@ -1,0 +1,236 @@
+namespace grayscale.tests
+
+const SECOND: u64 = 1_000_000_000
+
+struct Watcher { state: grayscale.State, network: tailscale.Status, tick: u64, wall: i64 }
+
+fn watcher(wishes: grayscale.Wishes) -> Watcher {
+    let s = grayscale.State {}
+    s.bell.on = true
+    s.world.wishes = wishes.clone()
+    let w = Watcher { state: move s, network: network(.Running), tick: SECOND, wall: NOON }
+    w.passes(40)
+    let _ = w.rung()
+    move w
+}
+
+fn Watcher.passes(mut w: Watcher, seconds: u64) {
+    for _ in 0..std.num.max(seconds / 5, 1) {
+        w.tick += 5 * SECOND
+        w.wall += 5_000_000_000
+        w.sync()
+    }
+}
+
+fn Watcher.sync(mut w: Watcher) {
+    let status = w.network.clone()
+    let who = grayscale.Who.of("", status)
+    told(mut w.state, .Arrived(.Synced { look: grayscale.Look { who, status }, now: std.time.Timestamp { ns: w.wall }, asked: w.tick, tick: w.tick }))
+}
+
+fn Watcher.turn(mut w: Watcher, name: str, online: bool) { for peer in mut w.network.peers { if peer.name == name { peer.online = online } } }
+
+fn Watcher.rung(mut w: Watcher) -> Vec<str> {
+    let words: Vec<str> = []
+    for ticket in w.state.jobs { if ticket.job is .Ring(notice) { words.push(if notice.body.is_empty() { notice.title.clone() } else { "${notice.title}: ${notice.body}" }) } }
+    w.state.jobs.clear()
+    move words
+}
+
+fn Watcher.surveys(mut w: Watcher, fresh: Vec<grayscale.Finding>) {
+    finished(mut w.state, .Survey(grayscale.Survey { account: "", proc: "", home: "", now: std.time.Timestamp { ns: w.wall } }), .Surveyed(grayscale.Surveyed { findings: fresh.clone(), fresh: fresh.clone() }))
+}
+
+const EVERYONE: grayscale.Wishes = grayscale.Wishes { presence: true }
+
+test "a device that comes online is mentioned once it stays, and one that flickers is not" {
+    let w = watcher(EVERYONE)
+    w.turn("ipad", true)
+    w.passes(10)
+    w.turn("ipad", false)
+    w.passes(10)
+    w.turn("ipad", true)
+    w.passes(15)
+    assert w.rung().is_empty()
+    w.passes(5)
+    assert w.rung() == ["ipad came online"]
+    w.passes(600)
+    assert w.rung().is_empty()
+}
+
+test "a device that comes and goes all the time is mentioned less" {
+    let w = watcher(EVERYONE)
+    w.turn("nas", false)
+    w.passes(65)
+    assert w.rung() == ["nas went offline"]
+    for _ in 0..5 {
+        w.turn("nas", true)
+        w.passes(100)
+        w.turn("nas", false)
+        w.passes(100)
+    }
+    assert w.rung().is_empty()
+    w.turn("nas", true)
+    w.passes(310)
+    assert w.rung() == ["nas came online"]
+}
+
+test "devices that arrive together are one notification" {
+    let w = watcher(EVERYONE)
+    w.turn("ipad", true)
+    w.passes(10)
+    w.turn("jonas-laptop", true)
+    w.passes(10)
+    assert w.rung().is_empty()
+    w.passes(10)
+    assert w.rung() == ["2 devices came online: ipad and jonas-laptop"]
+}
+
+test "one followed device is mentioned when it comes online, and never when it leaves" {
+    let w = watcher(grayscale.Wishes { devices: ["n5"] })
+    w.turn("ipad", true)
+    w.turn("jonas-laptop", true)
+    w.passes(60)
+    assert w.rung() == ["ipad came online"]
+    w.turn("ipad", false)
+    w.turn("jonas-laptop", false)
+    w.passes(120)
+    assert w.rung().is_empty()
+}
+
+test "nothing is mentioned about the time before the start, while asleep or while disconnected" {
+    let w = watcher(EVERYONE)
+    w.wall += 3_600_000_000_000
+    w.turn("ipad", true)
+    w.turn("nas", false)
+    w.passes(20)
+    w.turn("amsterdam-exit", false)
+    w.passes(200)
+    assert w.rung().is_empty()
+    w.network.backend = .Stopped
+    w.passes(10)
+    w.turn("nas", true)
+    w.network.backend = .Running
+    w.passes(200)
+    assert w.rung().is_empty()
+    lost(mut w.state, .Offline)
+    w.turn("nas", false)
+    w.passes(200)
+    assert w.rung().is_empty()
+    w.turn("nas", true)
+    w.passes(30)
+    assert w.rung() == ["nas came online"]
+}
+
+test "VPN servers and this device never come online" {
+    let w = watcher(EVERYONE)
+    w.network.servers = [device("v1", "se-got-wg-001", false)]
+    w.passes(40)
+    w.network.servers[0].online = true
+    w.passes(60)
+    assert w.rung().is_empty()
+}
+
+test "an exit node that stops working is mentioned once, and again after it has worked for a while" {
+    let w = watcher(grayscale.Wishes {})
+    for peer in mut w.network.peers { if peer.name == "amsterdam-exit" { peer.exit_node = true } }
+    w.passes(20)
+    assert w.rung().is_empty()
+    w.turn("amsterdam-exit", false)
+    w.passes(5)
+    w.turn("amsterdam-exit", true)
+    w.passes(5)
+    assert w.rung().is_empty()
+    w.turn("amsterdam-exit", false)
+    w.passes(20)
+    assert w.rung() == ["Your exit node stopped working: amsterdam-exit is offline. This device can’t reach the internet."]
+    w.turn("amsterdam-exit", true)
+    w.passes(20)
+    w.turn("amsterdam-exit", false)
+    w.passes(60)
+    assert w.rung().is_empty()
+    w.turn("amsterdam-exit", true)
+    w.passes(320)
+    w.turn("amsterdam-exit", false)
+    w.passes(20)
+    assert w.rung().len() == 1
+}
+
+test "what a survey finds for the first time is mentioned in the words of Overview, except what was there at the start" {
+    let public = found("public", .Public { entries: [page("http://127.0.0.1:3000", true)], since: ago(0) }, .ShowExposure)
+    let w = watcher(grayscale.Wishes {})
+    w.surveys([public.clone(), found("key", .KeyExpires(ago(-5 * 24 + 1)), .SignInAgain)])
+    assert w.rung() == ["This device signs out in 5 days: Its key expires."]
+    let other = found("public 2", .Public { entries: [page("http://127.0.0.1:4000", true)], since: ago(0) }, .ShowExposure)
+    let joined = found("devices a", .NewDevices([newcomer("thinkpad", "Jonas Lindqvist", 0)]), .ShowDevices(["thinkpad"]))
+    let also = found("devices b", .NewDevices([newcomer("tablet", "Mira Okafor", 0)]), .ShowDevices(["tablet"]))
+    w.surveys([public.clone(), other, joined, also, found("update", .UrgentUpdate("1.108.2"), .ShowUpdate)])
+    assert w.rung() == ["2 new devices joined: thinkpad and tablet.", "Something is open to the internet: Anyone can open localhost:3000 and 1 more."]
+    w.state.world.wishes.public = false
+    w.surveys([public])
+    assert w.rung().is_empty()
+}
+
+test "the window in front already shows what is new" {
+    let w = watcher(EVERYONE)
+    told(mut w.state, .Resized(ui.WindowInfo { w: 1100.0, h: 720.0, focused: true }))
+    w.surveys([])
+    w.surveys([found("tunnel", .Tunnel(exposure.Tunnel { kind: .Ngrok }), .ShowExposure)])
+    assert w.rung().is_empty()
+    w.turn("ipad", true)
+    w.passes(30)
+    assert w.rung() == ["ipad came online"]
+}
+
+test "files that arrive in a burst are one notification" {
+    let w = watcher(grayscale.Wishes {})
+    finished(mut w.state, .Files(.ReadInbox), .Files(.Waiting([])))
+    let (first, second) = (tailscale.WaitingFile { name: "harbour.jpg", size: 2_400_000 }, tailscale.WaitingFile { name: "a <b> & c.txt", size: 12 })
+    finished(mut w.state, .Files(.ReadInbox), .Files(.Waiting([first.clone()])))
+    let early = w.state.bell.batch
+    finished(mut w.state, .Files(.ReadInbox), .Files(.Waiting([first.clone(), second.clone()])))
+    told(mut w.state, .Settle(early))
+    assert w.rung().is_empty()
+    told(mut w.state, .Settle(w.state.bell.batch))
+    assert w.rung() == ["2 files arrived: harbour.jpg and a <b> & c.txt"]
+    finished(mut w.state, .Files(.ReadInbox), .Files(.Waiting([])))
+    finished(mut w.state, .Files(.ReadInbox), .Files(.Waiting([first])))
+    told(mut w.state, .Settle(w.state.bell.batch))
+    assert w.rung() == ["A file arrived: harbour.jpg, 2.4 MB"]
+}
+
+test "nothing rings before the app says it may" {
+    let w = watcher(EVERYONE)
+    w.state.bell.on = false
+    w.turn("ipad", true)
+    w.passes(60)
+    w.surveys([found("tunnel", .Tunnel(exposure.Tunnel { kind: .Ngrok }), .ShowExposure)])
+    assert w.rung().is_empty()
+    assert !(grayscale.State {}).bell.on
+}
+
+test "a name from the network can't be markup, an option or a second line" {
+    let words = grayscale.ring_words(grayscale.Notice { topic: .Files, title: "A file arrived", body: "--help <a href=\"x\">&\n\u{202E}gpj.exe" })
+    assert words[0] == "--user" && words[1] == "--"
+    assert words[words.len() - 7] == "--help &lt;a href=\"x\"&gt;&amp;  gpj.exe"
+    assert grayscale.as_plain_text("å".repeat(400)) == "${"å".repeat(240)}…"
+    let w = watcher(EVERYONE)
+    w.network.peers[4 - 1].name = "<b>x</b>"
+    w.passes(5)
+    w.network.peers[4 - 1].online = true
+    w.passes(40)
+    assert w.rung() == ["A device came online: <b>x</b>"]
+}
+
+test "turning a switch is remembered, and following a device twice counts once" {
+    let s = connected()
+    told(mut s, .Ask(.Wish(.Topic { topic: .Joined, on: false })))
+    told(mut s, .Ask(.Wish(.Device { id: "n5", on: true })))
+    told(mut s, .Ask(.Wish(.Device { id: "n5", on: true })))
+    let wanted = grayscale.Wishes { joined: false, devices: ["n5"] }
+    assert s.world.wishes == wanted
+    assert asked(s)[asked(s).len() - 1] == .RememberWishes(wanted)
+    assert grayscale.settings.presence_words(s.world) == "On for ipad."
+    told(mut s, .Ask(.Wish(.Device { id: "n5", on: false })))
+    assert s.world.wishes.devices.is_empty()
+}

@@ -64,6 +64,8 @@ pub fn main() -> u8 {
         state.dress(options.wardrobe.tones())
         state.files.places = files.find_places(settings)
         state.serve.home = state.files.places.home.clone()
+        state.world.wishes = remembered_wishes(settings)
+        state.bell.on = !options.drawing
         state.terminal = std.sys.Env.var("TERMINAL") ?? ""
         run(options, settings, font_folder(), move state)
     }

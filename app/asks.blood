@@ -43,6 +43,8 @@ pub enum Ask {
     Serve { msg: serve.Msg }
     Network { msg: network.Msg }
     Fine { finding: Finding }
+    Wish { wish: Wish }
+    TakeFiles { files: Vec<tailscale.WaitingFile> }
     Devices { msg: devices.Msg }
 }
 

@@ -46,7 +46,7 @@ priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
         .Exposure => v.scope("exposure", { move msg => Msg.Exposed(move msg) }) { mut v => exposed.draw(s.exposed, s.world, t, mut v) }
         .Network => v.scope("network", { move msg => Msg.Network(move msg) }) { mut v => network.draw(s.network, s.world, t, mut v) }
         .Accounts => v.scope("accounts", { move msg => Msg.Accounts(move msg) }) { mut v => accounts.draw(s.accounts, s.world, t, mut v) }
-        .Settings => v.scope("settings", { move msg => Msg.Settings(move msg) }) { mut v => settings.draw(s.settings, s.world, s.choice, s.motion, t, mut v) }
+        .Settings => v.scope("settings", { move msg => Msg.Settings(move msg) }) { mut v => settings.draw(s.settings, s.world, s.choice, s.motion, s.bell.deaf, t, mut v) }
     }
 }
 

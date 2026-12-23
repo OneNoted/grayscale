@@ -37,6 +37,7 @@ pub struct State {
     pub clipboard: Option<str> = .None
     pub terminal: str = ""
     pub habits: Vec<Habit> = []
+    pub bell: Bell = Bell {}
     meant: Option<Way> = .None
     pub proc: str = ""
     update_asked: i64 = 0
@@ -65,6 +66,7 @@ pub enum Msg {
     Expire { toast: u64 }
     Uncopy { text: str }
     Lapse { hold: u64 }
+    Settle { batch: u64 }
     OpenFirst
 }
 
@@ -113,12 +115,18 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Resized(info) => {
             s.world.window = Viewport { w: info.w, h: info.h, ..s.world.window }
             s.arrange()
+            s.bell.front = info.focused
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
         .OpenFirst => s.open_first(mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(text) => if s.world.copied == text { s.world.copied = "" }
         .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none() }
+        .Settle(batch) => match s.bell.settle_files(batch, s.world, s.files.arriving.any({ file => !file.done })) {
+            .Ring(notice) => s.issue(.Ring(move notice))
+            .Wait => cmds.after(std.time.millis(FILES_MS), .Settle(batch))
+            .Stale => {}
+        }
     }
 }
 
@@ -148,12 +156,14 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.overview.refresh(s.world)
             if s.screen is .Overview && s.overview.starts_sliding(s.world) { cmds.after(std.time.millis(overview.SLIDE_MS), .Overview(.Rest(s.world.traffic.count))) }
             s.look(mut cmds)
+            for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
             if s.signing_in && !s.world.known.auth_url.is_empty() {
                 s.signing_in = false
                 s.start_job(.OpenPage(s.world.known.auth_url.clone()))
             }
         }
         .Lost { error, now } => {
+            s.bell.rest()
             s.world.lose(move error, now)
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
@@ -188,10 +198,11 @@ priv fn State.forget(mut s: State) {
     let old = std.mem.replace(mut s.world, World {})
     s.world = World {
         now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
-        traffic: Traffic { every_ns: old.traffic.every_ns }
+        traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone()
         running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
     }
     s.jobs.retain { ticket => !ticket.job.is_tied() }
+    s.bell.rest()
     s.overview = overview.State {}
     s.devices = devices.State { order: s.devices.order }
     s.exits = exits.State {}
@@ -264,6 +275,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
         .Network(inner) => s.network.settle(inner.clone(), s.world.now)
         .Surveyed(surveyed) => s.see(surveyed)
+        .Rang(heard) => s.bell.deaf = !heard
         .Unseen => {}
     }
 }
@@ -369,6 +381,11 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.world.forget_surveys()
             s.start_job(.Accept { account: s.world.account(), finding: move finding, now: s.world.now })
         }
+        .Wish(wish) => {
+            s.world.wishes.turn(wish)
+            s.issue(.RememberWishes(s.world.wishes.clone()))
+        }
+        .TakeFiles(files) => if s.bell.take_files(move files) is .Some(batch) { cmds.after(std.time.millis(FILES_MS), .Settle(batch)) }
         .Devices(msg) => {
             if !(s.screen is .Devices) { s.visit(.Devices, mut cmds) }
             s.grant_all(devices.update(mut s.devices, move msg, s.world), mut cmds)

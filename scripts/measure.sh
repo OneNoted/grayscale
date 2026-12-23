@@ -17,8 +17,11 @@ weigh() {
   chmod 700 "$room"
   mkdir -p "$room/home/.config"
   printf 'output HEADLESS-1 mode --custom %s@%sHz\nxwayland disable\ndefault_border none\n' "$size" "$hertz" > "$room/sway.conf"
-  export XDG_RUNTIME_DIR=$room HOME=$room/home XDG_CONFIG_HOME=$room/home/.config
-  unset DISPLAY WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
+  mkdir "$room/bin"
+  printf '#!/bin/sh\nexit 0\n' > "$room/bin/busctl"
+  chmod +x "$room/bin/busctl"
+  export XDG_RUNTIME_DIR=$room HOME=$room/home XDG_CONFIG_HOME=$room/home/.config PATH=$room/bin:$PATH
+  unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
 
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway --unsupported-gpu -c "$room/sway.conf" > "$room/sway.log" 2>&1 &
   compositor=$!

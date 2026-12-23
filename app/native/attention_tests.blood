@@ -76,18 +76,18 @@ test "each account has its own memory, which survives a restart" {
     provide { std.sys.MemFs } {
         let before = sight_of([peer_joined("nas", 1, -300)])
         let after = sight_of([peer_joined("nas", 1, -300), peer_joined("thinkpad", 2, -1)])
-        assert notice("/config", "a", before).is_empty()
-        assert notice("/config", "b", after).is_empty()
-        let found = notice("/config", "a", after)
+        assert notice("/config", "a", before).findings.is_empty()
+        assert notice("/config", "b", after).findings.is_empty()
+        let found = notice("/config", "a", after).findings
         assert finding_kinds(found) == ["new thinkpad"]
         assert accept("/config", "a", found[0], day_at(0)) is .Done
-        assert notice("/config", "a", after).is_empty()
+        assert notice("/config", "a", after).findings.is_empty()
         after.status.peers.push(peer_joined("tablet", 1, 0))
-        assert finding_kinds(notice("/config", "a", after)) == ["new tablet"]
-        assert finding_kinds(notice("/config", "b", after)) == ["new tablet"]
+        assert finding_kinds(notice("/config", "a", after).findings) == ["new tablet"]
+        assert finding_kinds(notice("/config", "b", after).findings) == ["new tablet"]
         std.sys.write_text("/config/attention.json", "[{\"account\":")?
-        assert notice("/config", "a", after).is_empty()
-        assert notice("/config", "", after).is_empty()
+        assert notice("/config", "a", after).findings.is_empty()
+        assert notice("/config", "", after).findings.is_empty()
     }
 }
 
@@ -96,7 +96,7 @@ test "without a place to remember, urgent things are still said and nothing is c
         std.sys.write_text("/config", "a file where the folder should be")?
         let look = sight_of([peer_joined("thinkpad", 2, -1)])
         look.update = .Some(.Available { version: "1.108.2", urgent: true })
-        let found = notice("/config", "a", look)
+        let found = notice("/config", "a", look).findings
         assert finding_kinds(found) == ["update 1.108.2"]
         assert accept("/config", "a", found[0], day_at(0)) is .Failed(_)
     }
@@ -131,14 +131,14 @@ test "a pretend tailnet and computer fill the exposure list and the findings" {
                 let (sight, report) = see_everything(proc, den.stop)?
                 assert [report.within(reach).len() for reach in [exposure.Reach.Internet, .Unknown, .Tailnet, .Networks, .ThisComputer]] == [1, 1, 3, 2, 14]
                 assert report.things[0].what is .Offered { behind, .. } && behind == .Some(exposure.Program.Named("node"))
-                assert finding_kinds(notice(settings, "a1b2", sight)) == ["update 1.108.2", "public 1", "Cloudflare Tunnel", "key expires"]
+                assert finding_kinds(notice(settings, "a1b2", sight).findings) == ["update 1.108.2", "public 1", "Cloudflare Tunnel", "key expires"]
                 let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "pretend/join" })?
                 let (later, _) = see_everything(proc, den.stop)?
-                let found = notice(settings, "a1b2", later)
+                let found = notice(settings, "a1b2", later).findings
                 assert finding_kinds(found) == ["update 1.108.2", "new thinkpad", "public 1", "Cloudflare Tunnel", "key expires"]
                 assert found[1].fact is .NewDevices(devices) && devices[0].owner == .Some("Theo Okafor")
                 for finding in found { assert accept(settings, "a1b2", finding, day_at(0)) is .Done }
-                assert notice(settings, "a1b2", later).is_empty()
+                assert notice(settings, "a1b2", later).findings.is_empty()
             }
         }
     }

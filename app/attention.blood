@@ -69,6 +69,9 @@ pub struct Known { pub id: str, pub since: i64 }
 pub struct Accepted { pub id: str, pub seen: i64 }
 
 @derive(Eq, Show, std.Json)
+pub struct Told { pub id: str, pub gone: i64 = 0 }
+
+@derive(Eq, Show, std.Json)
 pub struct Memory {
     pub learned: bool = false
     pub newest: i64 = 0
@@ -76,6 +79,7 @@ pub struct Memory {
     pub tags: Vec<str> = []
     pub public: Vec<Known> = []
     pub fine: Vec<Accepted> = []
+    pub told: Vec<Told> = []
 }
 
 @derive(std.Json)
@@ -85,6 +89,7 @@ priv const DAY_NS: i64 = 86_400_000_000_000
 priv const KEY_WARNING_NS: i64 = 14 * DAY_NS
 priv const GONE_NS: i64 = 7 * DAY_NS
 priv const SEEN_AGAIN_NS: i64 = 3_600_000_000_000
+priv const FLICKER_NS: i64 = 600_000_000_000
 
 priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
     let found: Vec<Finding> = []
@@ -110,6 +115,27 @@ priv fn look_around(mut m: Memory, sight: Sight) -> Vec<Finding> {
     found.retain { finding => !m.fine.any({ accepted => accepted.id == finding.id }) }
     found.sort_by { a, b => a.fact.rank().cmp(b.fact.rank()) }
     move found
+}
+
+priv fn Finding.apart(finding: Finding) -> Vec<Finding> {
+    match finding.fact {
+        .NewDevices(devices) => [Finding { id: "devices ${device.id}", fact: .NewDevices([device.clone()]), remedy: .ShowDevices([device.id.clone()]) } for device in devices]
+        .Public { entries, since } => [Finding { id: "public ${public_id(entry)}", fact: .Public { entries: [entry.clone()], since }, remedy: finding.remedy.clone() } for entry in entries]
+        _ => [finding.clone()]
+    }
+}
+
+fn Memory.not_told(mut m: Memory, found: Vec<Finding>, sight: Sight) -> Vec<Finding> {
+    let all: Vec<Finding> = []
+    for finding in found { for one in finding.apart() { all.push(one.clone()) } }
+    for i in 0..m.told.len() {
+        if all.any({ finding => finding.id == m.told[i].id }) { m.told[i].gone = 0 }
+        else if m.told[i].gone == 0 && sight.can_tell(m.told[i].id) { m.told[i].gone = sight.now.ns }
+    }
+    m.told.retain { told => told.gone == 0 || sight.now.ns - told.gone < FLICKER_NS }
+    all.retain { finding => !m.told.any({ told => told.id == finding.id }) }
+    for finding in all { m.told.push(Told { id: finding.id.clone() }) }
+    move all
 }
 
 priv fn Memory.keep_accepted(mut m: Memory, found: Vec<Finding>, sight: Sight) {
@@ -354,10 +380,17 @@ priv fn on_tailnet(status: tailscale.Status, prefs: Option<tailscale.Prefs>, ent
     }
 }
 
-priv fn notice(settings: str, account: str, sight: Sight) -> Vec<Finding> needs { std.sys.Fs } {
-    let found: Vec<Finding> = []
-    let _ = remembering(settings, account) { mut memory => found = look_around(mut memory, sight) }
-    move found
+struct Noticed { findings: Vec<Finding>, fresh: Vec<Finding> }
+
+priv fn notice(settings: str, account: str, sight: Sight) -> Noticed needs { std.sys.Fs } {
+    let findings: Vec<Finding> = []
+    let fresh: Vec<Finding> = []
+    let kept = remembering(settings, account) { mut memory =>
+        findings = look_around(mut memory, sight)
+        fresh = memory.not_told(findings, sight)
+    }
+    if !kept { fresh.clear() }
+    Noticed { findings: move findings, fresh: move fresh }
 }
 
 priv fn accept(settings: str, account: str, finding: Finding, now: std.time.Timestamp) -> Answer needs { std.sys.Fs } {

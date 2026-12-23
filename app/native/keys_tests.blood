@@ -240,7 +240,7 @@ test "clicking a name makes it a field in place, Enter saves it and Escape leave
 
 test "a choice in settings opens and is made from the keyboard" {
     let s = configuring()
-    s.world.window.h = 1400.0
+    s.world.window.h = 2000.0
     let w = opened(mut s)
     let row = grayscale.settings.section_of("app").child("theme")
     focused(mut w, mut s, row)

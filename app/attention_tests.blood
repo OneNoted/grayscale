@@ -320,3 +320,43 @@ test "what Tailscale knows is handed to the exposure list" {
     let unread = on_tailnet(status, .None, .None, [])
     assert unread.open && unread.ssh is .None && unread.entries is .None
 }
+
+fn fresh_kinds(mut memory: Memory, look: Sight) -> Vec<str> {
+    let found = look_around(mut memory, look)
+    finding_kinds(memory.not_told(found, look))
+}
+
+test "each finding is fresh once, also when it flickers, and again when it comes back later" {
+    let memory = Memory {}
+    let look = sight_of([peer_joined("nas", 1, -300)])
+    let (own, other) = (served_page(443, "/", "http://127.0.0.1:3000", true), served_page(443, "/api", "http://127.0.0.1:3001", true))
+    look.entries = .Some([own.clone()])
+    assert fresh_kinds(mut memory, look) == ["public 1"]
+    assert fresh_kinds(mut memory, look).is_empty()
+    look.entries = .Some([own.clone(), other.clone()])
+    assert fresh_kinds(mut memory, look) == ["public 1"]
+    let closed = Sight { entries: .Some([]), ..look.clone() }
+    for minutes in [1i64, 5] {
+        closed.now.ns = look.now.ns + minutes * 60_000_000_000
+        assert fresh_kinds(mut memory, closed).is_empty()
+    }
+    assert fresh_kinds(mut memory, look).is_empty()
+    assert fresh_kinds(mut memory, closed).is_empty()
+    closed.now.ns += 660_000_000_000
+    assert fresh_kinds(mut memory, closed).is_empty()
+    look.now = closed.now
+    assert fresh_kinds(mut memory, look) == ["public 1", "public 1"]
+    look.status.peers.push(peer_joined("a", 2, -1))
+    look.status.peers.push(peer_joined("b", 2, -1))
+    assert fresh_kinds(mut memory, look) == ["new a", "new b"]
+    look.status.peers.push(peer_joined("c", 2, 0))
+    assert fresh_kinds(mut memory, look) == ["new c"]
+}
+
+test "something called fine is never fresh" {
+    let memory = Memory {}
+    let look = sight_of([])
+    look.tunnels = [exposure.Tunnel { kind: .Ngrok }]
+    call_fine(mut memory, look_around(mut memory, look)[0], look.now)
+    assert fresh_kinds(mut memory, look).is_empty()
+}

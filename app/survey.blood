@@ -12,6 +12,7 @@ pub struct Survey {
 @derive(Eq, Show)
 pub struct Surveyed {
     pub findings: Vec<Finding>
+    pub fresh: Vec<Finding> = []
     pub exposed: Option<exposure.Report> = .None
     pub entries: Option<Vec<tailscale.Served>> = .None
 }
@@ -43,8 +44,9 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
         now: s.now, lock, update: s.update.clone(), entries: entries.clone(), risky: risky_folders(known, shares ?? [], s.home)
         tunnels: match seen { .Some(seen) => seen.tunnels.clone(), .None => [] }, status: status.clone()
     }
+    let noticed = notice(settings, s.account, sight)
     .Surveyed(Surveyed {
-        findings: notice(settings, s.account, sight), entries: entries.clone()
+        findings: noticed.findings.clone(), fresh: noticed.fresh.clone(), entries: entries.clone()
         exposed: match seen { .Some(seen) => .Some(exposure.report(seen, on_tailnet(status, prefs, entries, shares ?? []))), .None => .None }
     })
 }
@@ -110,4 +112,5 @@ fn State.see(mut s: State, surveyed: Surveyed) {
         s.world.watch.entries = entries.clone()
         if !s.serve.changing { s.serve.shares = .Ready(entries.clone()) }
     }
+    for notice in s.bell.hear(surveyed.fresh, s.world) { s.issue(.Ring(notice.clone())) }
 }

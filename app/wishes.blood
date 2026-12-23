@@ -1,0 +1,59 @@
+namespace grayscale
+
+@derive(Copy, Eq, Show)
+pub enum Topic { Files, Joined, Exit, Public, Key, Presence }
+
+pub const TOPICS: [Topic; 6] = [.Files, .Joined, .Exit, .Public, .Key, .Presence]
+
+@derive(Eq, Show, std.Json)
+pub struct Wishes {
+    pub files: bool = true
+    pub joined: bool = true
+    pub exit: bool = true
+    pub public: bool = true
+    pub key: bool = true
+    pub presence: bool = false
+    pub devices: Vec<str> = []
+}
+
+@derive(Eq, Show)
+pub enum Wish { Topic { topic: Topic, on: bool }, Device { id: str, on: bool } }
+
+pub fn Topic.words(topic: Topic) -> str {
+    match topic {
+        .Files => "A file arrives"
+        .Joined => "A new device joins"
+        .Exit => "Your exit node stops working"
+        .Public => "Something becomes public"
+        .Key => "This device is about to be signed out"
+        .Presence => "Any device comes online or goes offline"
+    }
+}
+
+pub fn Wishes.wants(w: Wishes, topic: Topic) -> bool {
+    match topic { .Files => w.files, .Joined => w.joined, .Exit => w.exit, .Public => w.public, .Key => w.key, .Presence => w.presence }
+}
+
+pub fn Wishes.follows(w: Wishes, device: str) -> bool { w.devices.contains(device) }
+
+pub fn Wishes.watches(w: Wishes) -> bool { w.presence || !w.devices.is_empty() }
+
+pub fn Wishes.turn(mut w: Wishes, wish: Wish) {
+    match wish {
+        .Topic { topic, on } => match topic { .Files => w.files = on, .Joined => w.joined = on, .Exit => w.exit = on, .Public => w.public = on, .Key => w.key = on, .Presence => w.presence = on }
+        .Device { id, on } => {
+            w.devices.retain { other => other != id }
+            if on { w.devices.push(id.clone()) }
+        }
+    }
+}
+
+pub fn remembered_wishes(settings: str) -> Wishes needs { std.sys.Fs } {
+    try { std.json.decode<Wishes>(std.sys.Fs.read_text(std.path.join(settings, "notifications.json"))?)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Wishes {}
+    }
+}
+
+pub fn remember_wishes(settings: str, wishes: Wishes) -> Answer needs { std.sys.Fs } {
+    if write_setting(settings, "notifications.json", std.json.encode(wishes)) { .Done } else { .Failed("Grayscale couldn’t save what to tell you about in ${settings}.") }
+}

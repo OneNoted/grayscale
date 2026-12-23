@@ -26,6 +26,10 @@ priv fn draw_panel(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme,
                 for i in 1..peer.ips.len() { t.copy_row(mut v, "ip-${i}", peer.ips[i], w.copied, width) }
             }
             draw_facts(peer, w, t, mut v)
+            if !w.is_this(peer) && !w.wishes.presence {
+                let on = w.wishes.follows(peer.id)
+                t.switch(mut v, "follow", "Tell me when it comes online", "", on, .Ask(.Wish(.Device { id: peer.id.clone(), on: !on })))
+            }
             if !w.is_this(peer) { draw_traffic(peer, w, t, width, mut v) }
         }
     }

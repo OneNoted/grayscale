@@ -1,0 +1,39 @@
+namespace grayscale.tests
+
+test "a notification is one call with its words as they are, and a desktop without them is noticed" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let note = folder.join("note")?
+        let notice = grayscale.Notice { topic: .Files, title: "A file arrived", body: "\"$$(id)\"; `x` & <b>" }
+        provide { Recorded(note.clone(), true) } { assert grayscale.ring(notice) == .Rang(true) }
+        assert words_in(note).lines() == [
+            "busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i"
+            "Grayscale", "0", "grayscale", "A file arrived", "\"$$(id)\"; `x` &amp; &lt;b&gt;", "0", "1", "desktop-entry", "s", "grayscale", "-1"
+        ]
+        provide { Recorded(note.clone(), false) } { assert grayscale.ring(notice) == .Rang(false) }
+    }
+}
+
+layer Recorded(move note: str, works: bool): std.sys.Process needs { std.sys.Process, std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        if !works { fail std.sys.io(.NotFound, cmd.program) }
+        let words: Vec<str> = [cmd.program.clone()]
+        for word in cmd.args { words.push(word.clone()) }
+        std.sys.write_text(note, std.text.join(words, "\n"))?
+        std.sys.Output { stdout: "u 1", stderr: "", status: .Code(0) }
+    }
+    ..
+}
+
+test "what to tell about survives a restart, and a strange file means the usual" {
+    provide { std.sys.MemFs } {
+        let wishes = grayscale.Wishes { files: false, presence: true, devices: ["n5"] }
+        assert grayscale.remember_wishes("/config", wishes) is .Done
+        assert grayscale.remembered_wishes("/config") == wishes
+        std.sys.write_text("/config/notifications.json", "{\"presence\":true}")?
+        assert grayscale.remembered_wishes("/config") == grayscale.Wishes { presence: true }
+        std.sys.write_text("/config/notifications.json", "{\"presence\":")?
+        assert grayscale.remembered_wishes("/config") == grayscale.Wishes {}
+    }
+}

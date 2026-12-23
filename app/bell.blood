@@ -1,0 +1,223 @@
+namespace grayscale
+
+@derive(Eq, Show)
+pub struct Notice { pub topic: Topic, pub title: str, pub body: str = "" }
+
+struct Presence { online: bool, turned: u64 = 0, told: u64 = 0 }
+
+struct Change { name: str, online: bool }
+
+pub struct Bell {
+    pub on: bool = false
+    pub deaf: bool = false
+    front: bool = false
+    resting: bool = true
+    surveyed: bool = false
+    quiet_until: u64 = 0
+    tick: u64 = 0
+    now: i64 = 0
+    seen: Map<str, Presence> = Map.new()
+    changes: Vec<Change> = []
+    changed: u64 = 0
+    exit: Exit = Exit {}
+    files: Vec<tailscale.WaitingFile> = []
+    batch: u64 = 0
+    waits: u64 = 0
+}
+
+struct Exit { node: str = "", failing: u64 = 0, working: u64 = 0, told: bool = false }
+
+priv const SECOND: u64 = 1_000_000_000
+priv const SETTLING: u64 = 30 * SECOND
+priv const PAUSE: u64 = 60 * SECOND
+priv const SLEPT_NS: i64 = 5_000_000_000
+priv const ARRIVES: u64 = 15 * SECOND
+priv const LEAVES: u64 = 60 * SECOND
+priv const RESTLESS: u64 = 1800 * SECOND
+priv const RESTLESS_HOLD: u64 = 300 * SECOND
+priv const TOGETHER: u64 = 20 * SECOND
+priv const EXIT_HOLD: u64 = 10 * SECOND
+priv const EXIT_REST: u64 = 300 * SECOND
+pub const FILES_MS: i64 = 2500
+priv const LONGEST_WAIT: u64 = 24
+
+fn Bell.rest(mut b: Bell) { b.resting = true }
+
+fn Bell.look(mut b: Bell, w: World, tick: u64) -> Vec<Notice> {
+    let passed = if tick > b.tick { tick - b.tick } else { 0 }
+    let slept = b.tick != 0 && (passed > PAUSE || w.now.ns - b.now - passed.to_i64() > SLEPT_NS)
+    b.tick = tick
+    b.now = w.now.ns
+    if slept || !(w.journey() is .Connected) { b.rest() }
+    if !(w.journey() is .Connected) { return [] }
+    if b.resting {
+        b.resting = false
+        b.surveyed = false
+        b.quiet_until = tick + SETTLING
+        b.changes.clear()
+    }
+    let quiet = tick < b.quiet_until
+    let notices: Vec<Notice> = []
+    b.follow_exit(w, quiet, mut notices)
+    b.follow_devices(w, quiet, mut notices)
+    if !b.on { notices.clear() }
+    move notices
+}
+
+priv fn Bell.follow_exit(mut b: Bell, w: World, quiet: bool, mut notices: Vec<Notice>) {
+    let node = match w.exit_node() { .Some(node) => node.id.clone(), .None => "" }
+    if node != b.exit.node { b.exit = Exit { node } }
+    let .Some(trouble) = w.trouble() else {
+        b.exit.failing = 0
+        if b.exit.working == 0 { b.exit.working = b.tick }
+        if b.tick - b.exit.working >= EXIT_REST { b.exit.told = false }
+        return
+    }
+    b.exit.working = 0
+    if b.exit.failing == 0 { b.exit.failing = b.tick }
+    if quiet { b.exit.told = true }
+    if b.exit.told || b.tick - b.exit.failing < EXIT_HOLD { return }
+    b.exit.told = true
+    if w.wishes.exit { notices.push(Notice { topic: .Exit, title: "Your exit node stopped working", body: trouble.words.clone() }) }
+}
+
+priv fn Bell.follow_devices(mut b: Bell, w: World, quiet: bool, mut notices: Vec<Notice>) {
+    if !w.wishes.watches() { b.seen = Map.new(); b.changes.clear(); return }
+    let next: Map<str, Presence> = Map.new()
+    let waiting = false
+    for peer in w.devices() {
+        if w.is_this(peer) { continue }
+        let known = b.seen.remove(peer.id)
+        let .Some(presence) = move known else { next.insert(peer.id.clone(), Presence { online: peer.online }); continue }
+        if quiet { presence.online = peer.online }
+        if peer.online == presence.online { presence.turned = 0; next.insert(peer.id.clone(), move presence); continue }
+        if presence.turned == 0 { presence.turned = b.tick }
+        let wanted = w.wishes.presence || (peer.online && w.wishes.follows(peer.id))
+        let hold = if presence.told != 0 && b.tick - presence.told < RESTLESS { RESTLESS_HOLD } else if peer.online { ARRIVES } else { LEAVES }
+        if b.tick - presence.turned < hold {
+            waiting = waiting || (wanted && hold != RESTLESS_HOLD)
+        } else {
+            presence.online = peer.online
+            presence.turned = 0
+            if wanted {
+                presence.told = b.tick
+                if b.changes.is_empty() { b.changed = b.tick }
+                b.changes.push(Change { name: peer.name.clone(), online: peer.online })
+            }
+        }
+        next.insert(peer.id.clone(), move presence)
+    }
+    b.seen = move next
+    if b.changes.is_empty() || (waiting && b.tick - b.changed < TOGETHER) { return }
+    for online in [true, false] {
+        let names = [change.name.clone() for change in b.changes if change.online == online]
+        let verb = if online { "came online" } else { "went offline" }
+        if names.len() == 1 { notices.push(if is_simple(names[0]) { Notice { topic: .Presence, title: "${names[0]} $verb" } } else { Notice { topic: .Presence, title: "A device $verb", body: names[0].clone() } }) }
+        if names.len() > 1 { notices.push(Notice { topic: .Presence, title: "${names.len()} devices $verb", body: overview.listed(names) }) }
+    }
+    b.changes.clear()
+}
+
+fn Bell.hear(mut b: Bell, fresh: Vec<Finding>, w: World) -> Vec<Notice> {
+    let quiet = !b.surveyed || b.resting || b.tick < b.quiet_until
+    b.surveyed = true
+    if !b.on { return [] }
+    let notices: Vec<Notice> = []
+    let joined: Vec<Newcomer> = []
+    let open: Vec<tailscale.Served> = []
+    for finding in fresh {
+        let topic = finding.fact.topic()
+        let .Some(topic) = topic else { continue }
+        if !w.wishes.wants(topic) || (!(topic is .Key) && (quiet || b.front)) { continue }
+        match finding.fact {
+            .NewDevices(devices) => for device in devices { joined.push(device.clone()) }
+            .Public { entries, .. } => for entry in entries { open.push(entry.clone()) }
+            _ => notices.push(notice_of(finding, w))
+        }
+    }
+    if !joined.is_empty() { notices.push(notice_of(Finding { id: "", fact: .NewDevices(move joined), remedy: .ShowExposure }, w)) }
+    if !open.is_empty() { notices.push(notice_of(Finding { id: "", fact: .Public { entries: move open, since: w.now }, remedy: .ShowExposure }, w)) }
+    move notices
+}
+
+fn Fact.topic(fact: Fact) -> Option<Topic> {
+    match fact {
+        .NewDevices(_) => .Some(.Joined)
+        .Public { .. } | .Tunnel(_) => .Some(.Public)
+        .RiskyFolder { public, .. } => if public { .Some(.Public) } else { .None }
+        .KeyExpires(_) | .KeyExpired(_) => .Some(.Key)
+        .LockedOut | .UrgentUpdate(_) | .ExitThroughSomeone { .. } | .OthersLockedOut(_) => .None
+    }
+}
+
+priv fn notice_of(finding: Finding, w: World) -> Notice {
+    let topic = finding.fact.topic() ?? .Public
+    let news = overview.news(w, finding)
+    match finding.fact {
+        .Public { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}." }
+        .RiskyFolder { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}. ${news.fact}." }
+        .Tunnel(_) => Notice { topic, title: "A tunnel is running", body: "${news.title}. ${news.fact}." }
+        _ => Notice { topic, title: news.title.clone(), body: "${news.fact}." }
+    }
+}
+
+fn Bell.take_files(mut b: Bell, move files: Vec<tailscale.WaitingFile>) -> Option<u64> {
+    if !b.on || files.is_empty() { return .None }
+    for file in move files { b.files.push(move file) }
+    b.batch += 1
+    b.waits = 0
+    .Some(b.batch)
+}
+
+@derive(Eq, Show)
+enum Settled { Stale, Wait, Ring { notice: Notice } }
+
+fn Bell.settle_files(mut b: Bell, batch: u64, w: World, more: bool) -> Settled {
+    if batch != b.batch || b.files.is_empty() { return .Stale }
+    if more && b.waits < LONGEST_WAIT { b.waits += 1; return .Wait }
+    let files = std.mem.replace(mut b.files, [])
+    if b.front || !w.wishes.files { return .Stale }
+    let one = files.len() == 1
+    .Ring(Notice {
+        topic: .Files, title: if one { "A file arrived" } else { "${files.len()} files arrived" }
+        body: if one { "${files[0].name}, ${bytes(files[0].size.to_f64())}" } else { overview.listed([file.name.clone() for file in files]) }
+    })
+}
+
+priv fn is_simple(name: str) -> bool {
+    for i in 0..name.len() {
+        let byte = name.byte(i)
+        if !((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' || byte == '.') { return false }
+    }
+    !name.is_empty()
+}
+
+priv const LONGEST_BODY: u64 = 240
+
+pub fn as_plain_text(words: str) -> str {
+    let kept: Vec<str> = []
+    let at: u64 = 0
+    while at < words.len() {
+        if kept.len() == LONGEST_BODY { kept.push("…"); break }
+        let next = std.text.decode_char(words, at)
+        kept.push(match next.c {
+            '&' => "&amp;"
+            '<' => "&lt;"
+            '>' => "&gt;"
+            _ => if is_hidden(next.c) { " " } else { words[at..at + next.len].clone() }
+        })
+        at += next.len
+    }
+    std.text.join(kept, "")
+}
+
+priv fn is_hidden(c: u32) -> bool { c < 32 || (c >= 127 && c < 160) || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF }
+
+pub fn ring_words(notice: Notice) -> Vec<str> {
+    [
+        "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i"
+        "Grayscale", "0", "grayscale", notice.title.clone(), as_plain_text(notice.body), "0", "1", "desktop-entry", "s", "grayscale", "-1"
+    ]
+}
+
+pub fn ring(notice: Notice) -> Answer needs { std.sys.Process } { .Rang(launch("busctl", ring_words(notice)) is .Some(_)) }
