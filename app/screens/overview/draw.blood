@@ -16,20 +16,18 @@ pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, upda
             draw_warnings(w, t, mut v)
             draw_traffic(s, w, t, room, span, mut v)
             let shares = shared(w)
-            let signed: u64 = 0
-            for peer in w.devices() { if peer.expired { signed += 1 } }
-            let attention = (!w.watch.findings.is_empty() || shares.empty > 0 || signed > 0) && w.journey() is .Connected
+            let attention = !w.watch.findings.is_empty() && w.journey() is .Connected
             let side = if room.width > 980.0 { 416.0 } else { 348.0 }
             let split = attention && room.width >= 736.0
             let width = if split { room.width - side - 32.0 } else { room.width }
-            if attention && !split { draw_findings(w, t, shares.empty, signed, mut v) }
+            if attention && !split { draw_findings(w, t, mut v) }
             v.row("current", ui.Box { gap: 20.0, align: .Start }) { mut v =>
                 v.col("busy", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0) }) { mut v =>
                     draw_busy(s, w, t, width, room.height, span, mut v)
                 }
                 if split {
                     v.col("aside", ui.Box { w: .Fixed(side + grayscale.EDGE), pad: ui.Insets { right: grayscale.EDGE } }) { mut v =>
-                        draw_findings(w, t, shares.empty, signed, mut v)
+                        draw_findings(w, t, mut v)
                     }
                 }
             }
@@ -39,31 +37,14 @@ pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, upda
     }
 }
 
-priv fn draw_findings(w: grayscale.World, t: grayscale.Theme, empty: u64, signed: u64, mut v: ui.View<Msg>) {
+priv fn draw_findings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     t.panel(mut v, "findings") { mut v =>
         t.heading(mut v, "head", "Worth a look", "") { _v => () }
-        for finding in w.watch.findings { notice(w, t, finding.id, news(w, finding), .Some(finding.clone()), mut v) }
-        if empty > 0 {
-            notice(w, t, "empty", News { icon: .Serve, title: "${grayscale.amount(empty, "share leads", "shares lead")} nowhere", fact: "Nothing is running behind ${if empty == 1 { "it" } else { "them" }}", verb: if empty == 1 { "See it" } else { "See them" }, ask: .Go(.Serve) }, .None, mut v)
-        }
-        if signed > 0 {
-            notice(w, t, "signed", News { icon: .Clock, ink: .Muted, title: "${grayscale.amount(signed, "device has", "devices have")} signed out", fact: gone_words(w), verb: if signed == 1 { "See it" } else { "See them" }, ask: .Devices(.Browse(.SignedOut)) }, .None, mut v)
-        }
+        for finding in w.watch.findings { notice(w, t, finding.id, news(w, finding), finding, mut v) }
     }
 }
 
-pub fn gone_words(w: grayscale.World) -> str {
-    let latest: Option<u64> = .None
-    let peers = w.devices()
-    for i in 0..peers.len() {
-        if peers[i].expired && !peers[i].last_seen.is_empty() && (latest is .None || (latest is .Some(at) && peers[i].last_seen > peers[at].last_seen)) { latest = .Some(i) }
-    }
-    let many = [1u64 for peer in peers if peer.expired].len() > 1
-    let .Some(at) = latest else { return if many { "Their keys have expired" } else { "Its key has expired" } }
-    "${if many { "The last one" } else { "It" }} was here ${std.text.lower(grayscale.ago(w.now, peers[at]))}"
-}
-
-priv fn notice(w: grayscale.World, t: grayscale.Theme, key: str, news: News, finding: Option<grayscale.Finding>, mut v: ui.View<Msg>) {
+priv fn notice(w: grayscale.World, t: grayscale.Theme, key: str, news: News, finding: grayscale.Finding, mut v: ui.View<Msg>) {
     let id = v.scope_id().child(key)
     let over = v.hover_within(id) || t.held == id || t.held == id.child("actions").child("line")
     v.row(key, ui.Box { gap: 12.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.REACH, top: 10.0, bottom: 10.0 }, style: v.style(t.pressable(id)) }) { mut v =>
@@ -76,9 +57,9 @@ priv fn notice(w: grayscale.World, t: grayscale.Theme, key: str, news: News, fin
         }
         v.col("actions", ui.Box { w: .Fixed(std.f32.max(v.measure_text(news.verb, grayscale.Type.Label.font()) + 14.0, 76.0)), h: .Fixed(40.0), align: .End }) { mut v =>
             v.row("line", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => t.act(mut v, "go", news.verb, .Label, .Ask(news.ask.clone())) }
-            if over && finding is .Some(f) {
+            if over {
                 v.row("fine", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, pad: ui.Insets.xy(grayscale.REACH, 0.0), style: v.style(t.pressable(v.scope_id().child("fine"))) }) { mut v =>
-                    v.on_click(.Ask(.Fine(f.clone())))
+                    v.on_click(.Ask(.Fine(finding.clone())))
                     t.word(mut v, "words", "That’s fine", .Note, .Secondary)
                 }
                 grayscale.takes_ring(mut v)
