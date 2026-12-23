@@ -636,3 +636,22 @@ test "nobody is sent through an exit node that is offline, from the page or the 
     assert !asked(s).any { job => job is .UseExit { .. } }
     assert s.toast is .Some(toast) && toast.words == "Helsinki is offline, so nothing changed."
 }
+
+test "measuring ends when the exit nodes are left or the window closes, and starts over when they are back" {
+    for closes in [false, true] {
+        let s = travelled(40)
+        told(mut s, .Ask(.Go(.Exits)))
+        told(mut s, .Exits(.Measure))
+        let first = [job.clone() for job in asked(s) if job is .Exits(.Measure { .. })]
+        assert first.len() == 1 && s.exits.waiting.len() > 30
+        if closes { told(mut s, .Seen(false)) } else { told(mut s, .Ask(.Go(.Files))) }
+        s.jobs.clear()
+        let .Exits(.Measure { device, .. }) = first[0] else { assert false; return }
+        finished(mut s, first[0].clone(), .Exits(.Measured { device: device.clone(), delay: .Took(9.0) }))
+        assert !asked(s).any { job => job is .Exits(.Measure { .. }) }
+        assert s.exits.waiting.is_empty() && !grayscale.exits.is_measuring(s.exits, s.world)
+        if closes { told(mut s, .Seen(true)) } else { told(mut s, .Ask(.Go(.Exits))) }
+        told(mut s, .Exits(.Measure))
+        assert asked(s).any { job => job is .Exits(.Measure { .. }) }
+    }
+}

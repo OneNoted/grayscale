@@ -120,6 +120,11 @@ pub fn State.visit(mut s: State, w: grayscale.World, habits: Vec<grayscale.Habit
     s.at = .None
 }
 
+pub fn State.rest(mut s: State) {
+    s.waiting = []
+    s.measured = []
+}
+
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     s.arrange(w)
     if !shown || !(w.journey() is .Connected) || is_measuring(s, w) { return [] }
