@@ -1,0 +1,159 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub enum ServeOwner {
+    Device
+    Service { name: str }
+    Command { session: str }
+}
+
+@derive(Eq, Show)
+pub enum Listener {
+    Web { host: str, port: u64, mount: str, https: bool }
+    Tcp { port: u64, tls_host: Option<str> }
+}
+
+@derive(Eq, Show)
+pub enum ServeTarget {
+    Proxy { url: str }
+    Folder { path: str }
+    Text { body: str }
+    Redirect { url: str }
+    Forward { address: str }
+}
+
+@derive(Eq, Show)
+pub struct Served {
+    pub owner: ServeOwner = .Device
+    pub listener: Listener
+    pub target: ServeTarget
+    pub funnel: bool = false
+}
+
+pub struct ServeConfig {
+    pub entries: Vec<Served>
+    priv etag: str
+    priv raw: std.json.Value
+}
+
+pub fn Served.url(entry: Served) -> str {
+    match entry.listener {
+        .Web { host, port, mount, https } => {
+            let scheme = if https { "https" } else { "http" }
+            let usual: u64 = if https { 443 } else { 80 }
+            if port == usual { "$scheme://$host$mount" } else { "$scheme://$host:$port$mount" }
+        }
+        .Tcp { port, tls_host } => if tls_host is .Some(host) { "tls://$host:$port" } else { "tcp://:$port" }
+    }
+}
+
+pub fn serve_config() -> ServeConfig needs { Daemon } fails { ApiError } {
+    let response = Daemon.call(Request { path: "serve-config" })?
+    let raw = std.json.Value.parse_bytes(response.body) catch { _ => fail .Garbled("the serve config") }
+    ServeConfig { entries: read_entries(raw), etag: response.etag, raw }
+}
+
+pub fn ServeConfig.save(config: ServeConfig) needs { Daemon } fails { ApiError } {
+    let body = std.bytes.of_str(if config.raw.is_null() { "{}" } else { config.raw.encode() })
+    let _ = Daemon.call(Request { method: .Post, path: "serve-config", body, etag: config.etag.clone() })?
+}
+
+pub fn ServeConfig.add(mut config: ServeConfig, entry: Served) {
+    let base = owner_path(entry.owner)
+    match entry.listener {
+        .Web { host, port, mount, https } => {
+            let at = "$host:$port"
+            let twin = if mount.ends_with("/") { mount[0..mount.len() - 1].clone() } else { "$mount/" }
+            config.put(base, ["TCP", std.text.show(port)], .Some(truth(if https { "HTTPS" } else { "HTTP" })))
+            config.put(base, ["Web", at.clone(), "Handlers", twin], .None)
+            config.put(base, ["Web", at.clone(), "Handlers", mount.clone()], .Some(web_handler(entry.target)))
+            config.put(base, ["AllowFunnel", at], if entry.funnel { .Some(.Bool(true)) } else { .None })
+        }
+        .Tcp { port, tls_host } => {
+            let handler = std.json.object()
+            handler.push("TCPForward", .Str(target_text(entry.target)))
+            if tls_host is .Some(host) {
+                handler.push("TerminateTLS", .Str(host.clone()))
+                config.put(base, ["AllowFunnel", "$host:$port"], if entry.funnel { .Some(.Bool(true)) } else { .None })
+            }
+            config.put(base, ["TCP", std.text.show(port)], .Some(handler.finish()))
+        }
+    }
+    config.entries = read_entries(config.raw)
+}
+
+pub fn ServeConfig.remove(mut config: ServeConfig, entry: Served) {
+    let base = owner_path(entry.owner)
+    let port_name: str = ""
+    let host_port: str = ""
+    match entry.listener {
+        .Web { host, port, mount, .. } => {
+            port_name = std.text.show(port)
+            host_port = "$host:$port"
+            config.put(base, ["Web", host_port.clone(), "Handlers", mount.clone()], .None)
+        }
+        .Tcp { port, tls_host } => {
+            port_name = std.text.show(port)
+            if tls_host is .Some(host) { host_port = "$host:$port" }
+            config.put(base, ["TCP", port_name.clone()], .None)
+        }
+    }
+    config.entries = read_entries(config.raw)
+    let port_in_use = config.entries.any { other => other.owner == entry.owner && other.listener.port() == entry.listener.port() }
+    if !port_in_use { config.put(base, ["TCP", port_name], .None) }
+    let host_in_use = config.entries.any { other => other.owner == entry.owner && other.listener.host_port() == host_port }
+    if !host_in_use { config.put(base, ["AllowFunnel", host_port], .None) }
+}
+
+pub fn Listener.port(listener: Listener) -> u64 {
+    match listener { .Web { port, .. } => port, .Tcp { port, .. } => port }
+}
+
+priv fn Listener.host_port(listener: Listener) -> str {
+    match listener {
+        .Web { host, port, .. } => "$host:$port"
+        .Tcp { port, tls_host } => if tls_host is .Some(host) { "$host:$port" } else { "" }
+    }
+}
+
+priv fn ServeConfig.put(mut config: ServeConfig, base: Vec<str>, path: Vec<str>, move leaf: Option<std.json.Value>) {
+    let full = base.clone()
+    for part in path { full.push(part.clone()) }
+    config.raw = with_leaf(config.raw, full, move leaf) ?? std.json.Value.Null
+}
+
+priv fn owner_path(owner: ServeOwner) -> Vec<str> {
+    match owner {
+        .Device => []
+        .Service(name) => ["Services", name.clone()]
+        .Command(session) => ["Foreground", session.clone()]
+    }
+}
+
+priv fn truth(name: str) -> std.json.Value {
+    let handler = std.json.object()
+    handler.push(name, .Bool(true))
+    handler.finish()
+}
+
+priv fn web_handler(target: ServeTarget) -> std.json.Value {
+    let handler = std.json.object()
+    let kind = match target {
+        .Proxy(_) | .Forward(_) => "Proxy"
+        .Folder(_) => "Path"
+        .Text(_) => "Text"
+        .Redirect(_) => "Redirect"
+    }
+    handler.push(kind, .Str(target_text(target)))
+    handler.finish()
+}
+
+priv fn target_text(target: ServeTarget) -> str {
+    match target {
+        .Proxy(url) => url.clone()
+        .Folder(path) => path.clone()
+        .Text(body) => body.clone()
+        .Redirect(url) => url.clone()
+        .Forward(address) => address.clone()
+    }
+}

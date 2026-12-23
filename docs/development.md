@@ -22,6 +22,19 @@ The interface never waits for the daemon. A worker owns the connection, posts an
 
 The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
 
+## The pretend daemon
+
+Build it once with `blood build --dev faked.main -o dist/faked`, then start it with a scene:
+
+```sh
+dist/faked --socket /tmp/grayscale.sock --scene home
+curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/status
+```
+
+The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped` and `unhealthy`. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `tailscale.Netcheck.Command("dist/faked")` works without the real command.
+
+A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_support_tests.blood`.
+
 ## Pinned dependencies
 
 Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, unmodified, so it builds as part of this workspace. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.

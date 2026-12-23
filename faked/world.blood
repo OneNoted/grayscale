@@ -1,0 +1,100 @@
+namespace faked
+
+priv struct Person { id: u64, login: str, name: str }
+
+priv struct Place { country: str, code: str, city: str, city_code: str, latitude: f64, longitude: f64 }
+
+@derive(Copy)
+priv enum Path { Direct, PeerRelay, Derp }
+
+priv struct Device {
+    number: u64
+    name: str
+    os: str
+    owner: u64
+    tags: Vec<str> = []
+    subnets: Vec<str> = []
+    path: Path = .Direct
+    home: u64 = 0
+    online: bool = true
+    away_seconds: u64 = 0
+    busy: u64 = 0
+    offers_exit: bool = false
+    expired: bool = false
+    ssh: bool = false
+    place: Option<Place> = .None
+    received: u64 = 0
+    sent: u64 = 0
+}
+
+priv struct Account {
+    id: str
+    tailnet: str
+    suffix: str
+    owner: u64
+    people: Vec<Person>
+    this: Device
+    peers: Vec<Device>
+    prefs: std.json.Value
+    serve: std.json.Value
+    serve_version: u64 = 1
+    approved: bool = true
+}
+
+priv struct Warning { code: str, severity: str, title: str, text: str, blocks_traffic: bool = false, url: str = "" }
+
+priv struct Waiting { name: str, size: u64 }
+
+priv struct Transfer { id: u64, peer_id: str, name: str, size: u64, sent: u64 = 0, finished: bool = false }
+
+@derive(Copy, Eq)
+priv enum Backend { NeedsLogin, NeedsApproval, Stopped, Running }
+
+priv struct Announcement { wanted_by: u64, line: str }
+
+priv struct World {
+    born: std.time.Timestamp
+    tick: u64 = 0
+    watched_since: Option<u64> = .None
+    accounts: Vec<Account> = []
+    current: Option<u64> = .None
+    warnings: Vec<Warning> = []
+    waiting: Vec<Waiting> = []
+    outgoing: Vec<Transfer> = []
+    sign_in_due: Option<u64> = .None
+    announcements: Vec<Announcement> = []
+}
+
+priv const ANYONE: u64 = 0xffff_ffff
+priv const ENGINE: u64 = 1
+priv const PEER_CHANGES: u64 = 4096 + 32_768
+
+priv fn backend_of(w: World) -> Backend {
+    let .Some(index) = w.current else { return .NeedsLogin }
+    if !w.accounts[index].approved { return .NeedsApproval }
+    if is_on(w.accounts[index].prefs, "WantRunning") { .Running } else { .Stopped }
+}
+
+priv fn backend_name(b: Backend) -> str {
+    match b { .NeedsLogin => "NeedsLogin", .NeedsApproval => "NeedsMachineAuth", .Stopped => "Stopped", .Running => "Running" }
+}
+
+priv fn backend_number(b: Backend) -> u64 {
+    match b { .NeedsLogin => 2, .NeedsApproval => 3, .Stopped => 4, .Running => 6 }
+}
+
+priv fn id_of(d: Device) -> str { "n${digits(d.number, 6)}CNTRL" }
+
+priv fn key_of(d: Device) -> str { "nodekey:${digits(d.number, 64)}" }
+
+priv fn ip_of(d: Device) -> str { "100.${64 + d.number / 62_500}.${d.number / 250 % 250}.${d.number % 250 + 1}" }
+
+priv fn ip6_of(d: Device) -> str { "fd7a:115c:a1e0::${d.number + 1}" }
+
+priv fn digits(number: u64, width: u64) -> str {
+    let text = std.text.show(number)
+    let out: str = ""
+    for _ in text.len()..width { out.push("0") }
+    out.push(text)
+    move out
+}

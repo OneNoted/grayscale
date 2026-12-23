@@ -1,0 +1,146 @@
+namespace tailscale.tests
+
+test "a file is sent in pieces and the bus follows it" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let path = den.path("holiday plan.txt")
+                std.sys.Fs.write(path, std.bytes.Bytes.zeroed(400_000).into_vec())?
+                let .Some(target) = tailscale.targets()?.get_cloned(0) else { assert false; return }
+                assert target.name == "pebble"
+                let go = std.sync.WaitFlag.new()
+                defer go.close()
+                let steps: Vec<u64> = []
+                let ending = tailscale.send_file(target.id, path, go) { sent, size =>
+                    assert size == 400_000
+                    steps.push(sent)
+                }?
+                assert ending is .Finished
+                assert steps.len() > 3
+                assert steps[steps.len() - 1] == 400_000
+                let sending: Vec<tailscale.Outgoing> = []
+                tailscale.watch(go) { move notice =>
+                    if move notice is .Sending(files) {
+                        sending = move files
+                        go.notify_all()
+                    }
+                }?
+                assert sending.len() == 1
+                assert sending[0].name == "holiday plan.txt"
+                assert sending[0].peer_id == target.id
+                assert sending[0].delivery is .Delivered
+            }
+        }
+    }
+}
+
+test "an interrupted send stops and is not called delivered" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let path = den.path("film.mov")
+                std.sys.Fs.write(path, std.bytes.Bytes.zeroed(900_000).into_vec())?
+                let quit = std.sync.WaitFlag.new()
+                defer quit.close()
+                let ending = tailscale.send_file("n000011CNTRL", path, quit) { _, _ => quit.notify_all() }?
+                assert ending is .Stopped
+                let done = std.sync.WaitFlag.new()
+                defer done.close()
+                let last: Option<tailscale.Delivery> = .None
+                tailscale.watch(done) { move notice =>
+                    if notice is .Sending(files) && files.len() == 1 && !(files[0].delivery is .Sending) {
+                        last = .Some(files[0].delivery)
+                        done.notify_all()
+                    }
+                }?
+                assert last == .Some(tailscale.Delivery.Failed)
+            }
+        }
+    }
+}
+
+test "a send to a missing or sleeping device is refused" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let path = den.path("note.txt")
+                std.sys.Fs.write(path, std.bytes.Bytes.zeroed(900_000).into_vec())?
+                let go = std.sync.WaitFlag.new()
+                defer go.close()
+                let missing: str = try { let _ = tailscale.send_file("n999999CNTRL", path, go) { _, _ => () }?; "it worked" } catch { tailscale.ApiError.Refused { message, .. } => message, tailscale.FileError { message, .. } => message, _ => ? }
+                assert missing == "node not found"
+                let asleep: str = try { let _ = tailscale.send_file("n000022CNTRL", path, go) { _, _ => () }?; "it worked" } catch { tailscale.ApiError.Refused { message, .. } => message, tailscale.FileError { message, .. } => message, _ => ? }
+                assert asleep == "The other device did not answer"
+                let gone: str = try { let _ = tailscale.send_file("n000011CNTRL", den.path("nothing"), go) { _, _ => () }?; "it worked" } catch { tailscale.ApiError.Refused { message, .. } => message, tailscale.FileError { message, .. } => message, _ => ? }
+                assert gone == std.sys.IoKind.NotFound.message()
+            }
+        }
+    }
+}
+
+test "saving never overwrites a file that is already there" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let go = std.sync.WaitFlag.new()
+                defer go.close()
+                let taken = den.path("ferry-tickets.pdf")
+                std.sys.write_text(taken, "mine")?
+                let last: u64 = 0
+                let .Some(saved) = tailscale.save_waiting("ferry-tickets.pdf", den.folder, go) { got => last = got }? else { assert false; return }
+                assert saved == den.path("ferry-tickets (1).pdf")
+                assert std.sys.Fs.read_text(taken)? == "mine"
+                assert std.sys.Fs.read(saved)?.len() == 184_320
+                assert last == 184_320
+                tailscale.delete_waiting("ferry-tickets.pdf")?
+                assert [file.name.clone() for file in tailscale.waiting_files()?] == ["sourdough notes.txt"]
+                let climbing: str = try { let _ = tailscale.save_waiting("../escape", den.folder, go) { _ => () }?; "it worked" } catch { tailscale.ApiError.Refused { message, .. } => message, tailscale.FileError { message, .. } => message, _ => ? }
+                assert climbing == "This is not a safe file name"
+            }
+        }
+    }
+}
+
+test "a stopped save leaves nothing behind" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let quit = std.sync.WaitFlag.new()
+                defer quit.close()
+                quit.notify_all()
+                assert tailscale.save_waiting("ferry-tickets.pdf", den.folder, quit) { _ => () }? is .None
+                assert !std.sys.Fs.exists(den.path("ferry-tickets.pdf"))?
+            }
+        }
+    }
+}

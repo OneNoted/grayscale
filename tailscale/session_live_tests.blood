@@ -1,0 +1,109 @@
+namespace tailscale.tests
+
+test "signing in opens a page and ends connected" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.SignedOut) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                assert tailscale.status()?.backend is .NeedsLogin
+                assert tailscale.accounts()?.is_empty()
+                assert tailscale.current_account()? is .None
+                let page: str = ""
+                let signed_in = false
+                let done = std.sync.WaitFlag.new()
+                defer done.close()
+                let asked = false
+                tailscale.watch(done) { move notice =>
+                    if !asked {
+                        asked = true
+                        tailscale.sign_in() ?? done.notify_all()
+                    }
+                    match move notice {
+                        .SignInAt(url) => page = move url
+                        .SignedIn => signed_in = true
+                        .StateChanged(state) => if state is .Running { done.notify_all() }
+                        _ => ()
+                    }
+                }?
+                assert page.starts_with("https://login.example.com/")
+                assert signed_in
+                assert tailscale.status()?.backend is .Running
+                let .Some(account) = tailscale.current_account()? else { assert false; return }
+                assert account.tailnet == "Harbour Finch"
+                assert account.user.login == "maya@example.com"
+            }
+        }
+    }
+}
+
+test "signing out forgets the account" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                tailscale.sign_out()?
+                assert tailscale.status()?.backend is .NeedsLogin
+                assert tailscale.prefs()?.signed_out
+                assert [account.tailnet.clone() for account in tailscale.accounts()?] == ["Paper Kite Studio"]
+            }
+        }
+    }
+}
+
+test "a device waiting for approval says so" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.NeedsApproval) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let status = tailscale.status()?
+                assert status.backend is .NeedsApproval
+                assert status.peers.is_empty()
+            }
+        }
+    }
+}
+
+test "accounts can be switched, added and removed" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let known = tailscale.accounts()?
+                assert known.len() == 2
+                tailscale.switch_account(known[1].id)?
+                assert tailscale.current_account()? == .Some(known[1].clone())
+                assert tailscale.status()?.tailnet == "Paper Kite Studio"
+                tailscale.add_account()?
+                assert tailscale.current_account()? is .None
+                assert tailscale.status()?.backend is .NeedsLogin
+                assert tailscale.accounts()?.len() == 2
+                tailscale.switch_account(known[0].id)?
+                tailscale.remove_account(known[1].id)?
+                assert tailscale.accounts()? == [known[0].clone()]
+                assert tailscale.status()?.tailnet == "Harbour Finch"
+                let outcome = try tailscale.switch_account("nobody")
+                assert outcome is .Err(.Refused { status: 500, message }) && message == "profile not found"
+            }
+        }
+    }
+}

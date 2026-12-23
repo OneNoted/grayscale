@@ -1,0 +1,205 @@
+namespace faked
+
+priv const NEVER: str = "0001-01-01T00:00:00Z"
+priv const VERSION: str = "1.106.6"
+
+priv fn ago(w: World, seconds: u64) -> str {
+    std.time.format_rfc3339(std.time.Timestamp { ns: w.born.ns - seconds.to_i64() * 1_000_000_000 })
+}
+
+priv fn pair(mut j: std.json.Writer, key: str, value: str) {
+    j.key(key)
+    j.str(value)
+}
+
+priv fn pair_bool(mut j: std.json.Writer, key: str, value: bool) {
+    j.key(key)
+    j.bool(value)
+}
+
+priv fn pair_number(mut j: std.json.Writer, key: str, value: u64) {
+    j.key(key)
+    j.u64(value)
+}
+
+priv fn pair_list(mut j: std.json.Writer, key: str, values: [str]) {
+    j.key(key)
+    j.array { mut a => for value in values { a.str(value) } }
+}
+
+priv fn pair_value(mut j: std.json.Writer, key: str, value: std.json.Value) {
+    j.key(key)
+    j.value(value)
+}
+
+priv fn status_json(w: World) -> str {
+    let backend = backend_of(w)
+    let j = std.json.Writer.with_capacity(16_384)
+    j.object { mut j =>
+        pair(mut j, "Version", VERSION)
+        pair_bool(mut j, "TUN", true)
+        pair(mut j, "BackendState", backend_name(backend))
+        pair_bool(mut j, "HaveNodeKey", w.current is .Some(_))
+        pair(mut j, "AuthURL", if w.sign_in_due is .Some(_) { SIGN_IN_URL } else { "" })
+        j.key("Health")
+        j.array { mut a =>
+            if backend is .NeedsLogin { a.str("You are logged out.") }
+            for warning in w.warnings { a.str(warning.text) }
+        }
+        if w.current is .Some(index) {
+            let account = w.accounts[index]
+            let running = backend is .Running
+            pair_list(mut j, "TailscaleIPs", [ip_of(account.this), ip6_of(account.this)])
+            pair(mut j, "MagicDNSSuffix", account.suffix)
+            j.key("CurrentTailnet")
+            j.object { mut t =>
+                pair(mut t, "Name", account.tailnet)
+                pair(mut t, "MagicDNSSuffix", account.suffix)
+                pair_bool(mut t, "MagicDNSEnabled", true)
+            }
+            pair_list(mut j, "CertDomains", ["${account.this.name}.${account.suffix}"])
+            j.key("Self")
+            peer_status(w, mut j, account, account.this, running)
+            j.key("Peer")
+            j.object { mut p =>
+                if account.approved {
+                    for device in account.peers {
+                        p.key(key_of(device))
+                        peer_status(w, mut p, account, device, running)
+                    }
+                }
+            }
+            j.key("User")
+            j.object { mut u =>
+                for person in account.people {
+                    u.key(std.text.show(person.id))
+                    person_profile(mut u, person)
+                }
+            }
+        } else {
+            j.key("Self")
+            j.object { mut s => pair(mut s, "HostName", "aurora") }
+            j.key("Peer")
+            j.null()
+        }
+        j.key("ClientVersion")
+        j.null()
+    }
+    j.finish()
+}
+
+priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Device, running: bool) {
+    let is_self = d.number == account.this.number
+    let active = running && d.online && d.busy > 0 && !is_self
+    let address = "198.51.100.${d.number % 250 + 1}:41641"
+    j.object { mut j =>
+        pair(mut j, "ID", id_of(d))
+        pair_number(mut j, "NodeID", d.number)
+        pair(mut j, "PublicKey", key_of(d))
+        pair(mut j, "HostName", d.name)
+        pair(mut j, "DNSName", "${d.name}.${account.suffix}.")
+        pair(mut j, "OS", d.os)
+        pair_number(mut j, "UserID", d.owner)
+        pair_list(mut j, "TailscaleIPs", [ip_of(d), ip6_of(d)])
+        let allowed: Vec<str> = ["${ip_of(d)}/32", "${ip6_of(d)}/128"]
+        for subnet in d.subnets { allowed.push(subnet.clone()) }
+        if d.offers_exit {
+            allowed.push("0.0.0.0/0")
+            allowed.push("::/0")
+        }
+        pair_list(mut j, "AllowedIPs", allowed)
+        if !d.tags.is_empty() { pair_list(mut j, "Tags", d.tags) }
+        if !d.subnets.is_empty() { pair_list(mut j, "PrimaryRoutes", d.subnets) }
+        pair(mut j, "CurAddr", if active && d.path is .Direct { address.clone() } else { "" })
+        pair(mut j, "PeerRelay", if active && d.path is .PeerRelay { "${address}:vni:7" } else { "" })
+        pair(mut j, "Relay", REGIONS[d.home % REGIONS.len()].code)
+        pair_number(mut j, "RxBytes", d.received)
+        pair_number(mut j, "TxBytes", d.sent)
+        pair(mut j, "Created", ago(w, 10_000_000 + d.number * 86_400))
+        pair(mut j, "LastSeen", if d.online { NEVER } else { ago(w, d.away_seconds) })
+        pair(mut j, "LastHandshake", if active { ago(w, d.number % 100) } else { NEVER })
+        pair_bool(mut j, "Online", if is_self { running } else { d.online })
+        pair_bool(mut j, "ExitNode", running && word(account.prefs, "ExitNodeID") == id_of(d))
+        pair_bool(mut j, "ExitNodeOption", d.offers_exit)
+        pair_bool(mut j, "Active", active)
+        pair_number(mut j, "TaildropTarget", if is_self { 0 } else if can_send_to(account, d) { 1 } else { 9 })
+        if d.ssh { pair_list(mut j, "sshHostKeys", ["ssh-ed25519 ${digits(d.number, 43)}"]) }
+        if d.expired { pair_bool(mut j, "Expired", true) }
+        if d.expired { pair(mut j, "KeyExpiry", ago(w, d.away_seconds)) }
+        else if d.tags.is_empty() { pair(mut j, "KeyExpiry", std.time.format_rfc3339(std.time.Timestamp { ns: w.born.ns + 7_776_000_000_000_000 })) }
+        if d.place is .Some(place) { location(mut j, place) }
+        if is_self {
+            j.key("CapMap")
+            j.object { mut c =>
+                for name in ["https", "funnel", "https://tailscale.com/cap/file-sharing", "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"] {
+                    c.key(name)
+                    c.null()
+                }
+            }
+        }
+    }
+}
+
+priv fn can_send_to(account: Account, d: Device) -> bool { d.owner == account.owner && d.os != "tvOS" }
+
+priv fn location(mut j: std.json.Writer, place: Place) {
+    j.key("Location")
+    j.object { mut l =>
+        pair(mut l, "Country", place.country)
+        pair(mut l, "CountryCode", place.code)
+        pair(mut l, "City", place.city)
+        pair(mut l, "CityCode", place.city_code)
+        l.key("Latitude")
+        l.f64(place.latitude)
+        l.key("Longitude")
+        l.f64(place.longitude)
+        pair_number(mut l, "Priority", 100)
+    }
+}
+
+priv fn person_profile(mut j: std.json.Writer, person: Person) {
+    j.object { mut p =>
+        pair_number(mut p, "ID", person.id)
+        pair(mut p, "LoginName", person.login)
+        pair(mut p, "DisplayName", person.name)
+        pair(mut p, "ProfilePicURL", "")
+    }
+}
+
+priv fn node(account: Account, mut j: std.json.Writer, d: Device) {
+    j.object { mut n =>
+        pair_number(mut n, "ID", d.number)
+        pair(mut n, "StableID", id_of(d))
+        pair(mut n, "Name", "${d.name}.${account.suffix}.")
+        pair_number(mut n, "User", d.owner)
+        pair(mut n, "Key", key_of(d))
+        pair_list(mut n, "Addresses", ["${ip_of(d)}/32", "${ip6_of(d)}/128"])
+        if !d.tags.is_empty() { pair_list(mut n, "Tags", d.tags) }
+        n.key("Hostinfo")
+        n.object { mut h =>
+            pair(mut h, "OS", d.os)
+            pair(mut h, "Hostname", d.name)
+            if d.place is .Some(place) { location(mut h, place) }
+        }
+        pair_bool(mut n, "Online", d.online)
+        pair(mut n, "ComputedName", d.name)
+    }
+}
+
+priv fn profile(account: Account, mut j: std.json.Writer) {
+    j.object { mut p =>
+        pair(mut p, "ID", account.id)
+        pair(mut p, "Name", account.people[0].login)
+        p.key("NetworkProfile")
+        p.object { mut n =>
+            pair(mut n, "MagicDNSName", account.suffix)
+            pair(mut n, "DomainName", "example.com")
+            pair(mut n, "DisplayName", account.tailnet)
+        }
+        pair(mut p, "Key", "profile-${account.id}")
+        p.key("UserProfile")
+        person_profile(mut p, account.people[0])
+        pair(mut p, "NodeID", id_of(account.this))
+        pair(mut p, "ControlURL", "https://control.example.com")
+    }
+}

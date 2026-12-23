@@ -1,0 +1,48 @@
+namespace tailscale
+
+@derive(Copy, Eq, Show)
+pub enum PingKind { Disco, Tsmp, Icmp }
+
+@derive(Eq, Show)
+pub enum PingPath {
+    Tunnel
+    Direct { address: str }
+    PeerRelay { address: str }
+    Derp { code: str }
+}
+
+@derive(Eq, Show)
+pub struct Pong {
+    pub node: str
+    pub latency_ms: f64
+    pub path: PingPath
+}
+
+@derive(Eq, Show)
+pub struct NoAnswer { pub reason: str }
+
+pub fn ping(ip: str, kind: PingKind, patience_ms: u64) -> Pong needs { Daemon } fails { ApiError, NoAnswer } {
+    let name = match kind { .Disco => "disco", .Tsmp => "TSMP", .Icmp => "ICMP" }
+    let request = Request { method: .Post, path: "ping?ip=${escaped(ip)}&type=$name", patience_ms }
+    let response = Daemon.call(request) catch {
+        ApiError.TimedOut => fail NoAnswer { reason: "No answer" }
+        _ => ?
+    }
+    try { read_pong(std.json.Cursor.new(response.body))? } catch {
+        std.json.Bad { .. } => fail ApiError.Garbled("a ping")
+        _ => ?
+    }
+}
+
+priv fn read_pong(c: std.json.Cursor) -> Pong fails { std.json.Bad, NoAnswer } {
+    let reason = c.str_or("Err", "")?
+    if !reason.is_empty() { fail NoAnswer { reason } }
+    let direct = c.str_or("Endpoint", "")?
+    let relayed = c.str_or("PeerRelay", "")?
+    let code = c.str_or("DERPRegionCode", "")?
+    Pong {
+        node: c.str_or("NodeName", "")?
+        latency_ms: c.f64_or("LatencySeconds", 0.0)? * 1000.0
+        path: if !direct.is_empty() { .Direct(direct) } else if !relayed.is_empty() { .PeerRelay(relayed) } else if !code.is_empty() { .Derp(code) } else { .Tunnel }
+    }
+}

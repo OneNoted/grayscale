@@ -1,1 +1,6 @@
-Package { name: "faked", caps: [] }
+Package {
+    name: "faked"
+    entry: "faked.main"
+    caps: [.Net, .Fs, .Env, .Stdio, .Clock]
+    test_caps: [.Net, .Fs, .Env, .Stdio, .Clock]
+}

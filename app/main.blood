@@ -36,7 +36,7 @@ fn shell(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window(ui.app.MAIN, "Grayscale", 960.0, 640.0)
 }
 
-fn run(socket: str, font_folder: str) -> u8 needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net } {
+fn run(socket: str, font_folder: str) -> u8 needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll } {
     let inbox = std.sync.Channel.unbounded<Event>()
     let stop = std.sync.WaitFlag.new()
     let window = std.sync.Shared.new_atomic<u64>(0)

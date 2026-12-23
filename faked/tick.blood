@@ -1,0 +1,103 @@
+namespace faked
+
+priv const WAVE: [u64; 12] = [3, 5, 9, 14, 22, 17, 11, 6, 2, 1, 4, 7]
+
+priv fn advance(mut w: World) {
+    w.tick += 1
+    if w.sign_in_due is .Some(due) && w.tick >= due { finish_sign_in(mut w) }
+    if backend_of(w) is .Running {
+        move_traffic(mut w)
+        receive_photo(mut w)
+    }
+}
+
+priv fn finish_sign_in(mut w: World) {
+    w.sign_in_due = .None
+    if w.current is .None {
+        for account in [home(), studio(), guest()] {
+            let known = w.accounts.find_index { other => other.id == account.id }
+            if w.current is .None && known is .None {
+                w.accounts.push(account.clone())
+                w.current = .Some(w.accounts.len() - 1)
+            }
+        }
+    }
+    announce(mut w, ANYONE) { mut j =>
+        j.key("LoginFinished")
+        j.object { mut _ => () }
+    }
+    announce_all(mut w)
+}
+
+priv fn move_traffic(mut w: World) {
+    let .Some(index) = w.current else { return }
+    let tick = w.tick
+    let started = ago(w, 0)
+    for device in mut w.accounts[index].peers {
+        if !device.online || device.busy == 0 { continue }
+        let swell = WAVE[(tick + device.number) % 12] * device.busy * 1_100
+        device.received += swell
+        device.sent += swell / 5 + WAVE[(tick * 5 + device.number) % 12] * 300
+    }
+    let live = [device.clone() for device in w.accounts[index].peers if device.online && device.busy > 0]
+    announce(mut w, ENGINE) { mut j => engine(mut j, live, started) }
+}
+
+priv fn engine(mut j: std.json.Writer, live: Vec<Device>, started: str) {
+    let received: u64 = 0
+    let sent: u64 = 0
+    for device in live {
+        received += device.received
+        sent += device.sent
+    }
+    j.key("Engine")
+    j.object { mut e =>
+        pair_number(mut e, "RBytes", received)
+        pair_number(mut e, "WBytes", sent)
+        pair_number(mut e, "NumLive", live.len())
+        pair_number(mut e, "LiveDERPs", 1)
+        e.key("LivePeers")
+        e.object { mut peers =>
+            for device in live {
+                peers.key(key_of(device))
+                peers.object { mut p =>
+                    pair(mut p, "NodeKey", key_of(device))
+                    pair_number(mut p, "RxBytes", device.received)
+                    pair_number(mut p, "TxBytes", device.sent)
+                    pair(mut p, "LastHandshake", started)
+                }
+            }
+        }
+    }
+}
+
+priv fn receive_photo(mut w: World) {
+    let size: u64 = 2_400_000
+    let .Some(since) = w.watched_since else { return }
+    let age = w.tick - since
+    if age < 5 || age > 10 { return }
+    let received = size * (age - 5) / 5
+    let done = received == size
+    let started = ago(w, 0)
+    announce(mut w, ANYONE) { mut j => arriving(mut j, size, received, started) }
+    if done {
+        w.waiting.push(Waiting { name: "harbour at dusk.jpg", size })
+        announce(mut w, ANYONE) { mut j =>
+            j.key("FilesWaiting")
+            j.object { mut _ => () }
+        }
+    }
+}
+
+priv fn arriving(mut j: std.json.Writer, size: u64, received: u64, started: str) {
+    j.key("IncomingFiles")
+    j.array { mut a =>
+        a.object { mut f =>
+            pair(mut f, "Name", "harbour at dusk.jpg")
+            pair(mut f, "Started", started)
+            pair_number(mut f, "DeclaredSize", size)
+            pair_number(mut f, "Received", received)
+            if received == size { pair_bool(mut f, "Done", true) }
+        }
+    }
+}

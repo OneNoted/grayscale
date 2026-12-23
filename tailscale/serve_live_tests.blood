@@ -1,0 +1,111 @@
+namespace tailscale.tests
+
+priv const HOST: str = "aurora.harbour-finch.example.com"
+
+fn web(port: u64, mount: str, funnel: bool) -> tailscale.Served {
+    tailscale.Served {
+        listener: .Web { host: HOST, port, mount: mount.clone(), https: true }
+        target: .Proxy("http://127.0.0.1:8080")
+        funnel
+    }
+}
+
+test "serve entries are added, listed and removed" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let config = tailscale.serve_config()?
+                assert [entry.url() for entry in config.entries] == ["https://$HOST/"]
+                assert config.entries[0].target == tailscale.ServeTarget.Proxy("http://127.0.0.1:3000")
+                config.add(web(8443, "/photos", true))
+                config.add(tailscale.Served { listener: .Tcp { port: 5432, tls_host: .None }, target: .Forward("127.0.0.1:5432") })
+                config.save()?
+                let saved = tailscale.serve_config()?
+                assert [entry.url() for entry in saved.entries] == ["https://$HOST/", "https://$HOST:8443/photos", "tcp://:5432"]
+                assert [entry.funnel for entry in saved.entries] == [false, true, false]
+                saved.remove(web(8443, "/photos", true))
+                saved.save()?
+                let left = tailscale.serve_config()?
+                assert [entry.url() for entry in left.entries] == ["https://$HOST/", "tcp://:5432"]
+                assert tailscale.edit(.ShieldsUp(true))?.shields_up
+            }
+        }
+    }
+}
+
+test "a serve config that changed elsewhere is not overwritten" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let mine = tailscale.serve_config()?
+                let theirs = tailscale.serve_config()?
+                theirs.add(web(443, "/theirs", false))
+                theirs.save()?
+                mine.add(web(443, "/mine", false))
+                let outcome = try mine.save()
+                assert outcome is .Err(.Conflict)
+                assert [entry.url() for entry in tailscale.serve_config()?.entries] == ["https://$HOST/", "https://$HOST/theirs"]
+            }
+        }
+    }
+}
+
+test "fields this app does not know survive an edit" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let odd = "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"$HOST:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:1\",\"AcceptAppCaps\":[\"example.com/cap/x\"]}},\"Later\":{\"n\":1.50}}},\"Services\":{\"svc:db\":{\"TCP\":{\"5432\":{\"TCPForward\":\"127.0.0.1:5432\"}},\"Tun\":false}},\"Novel\":[1,2]}"
+                let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "serve-config", body: std.bytes.of_str(odd) })?
+                let config = tailscale.serve_config()?
+                assert config.entries.len() == 2
+                assert config.entries[1].owner == tailscale.ServeOwner.Service("svc:db")
+                config.add(web(8443, "/", false))
+                config.remove(web(8443, "/", false))
+                config.save()?
+                let kept = tailscale.Daemon.call(tailscale.Request { path: "serve-config" })?
+                assert std.bytes.to_str(kept.body)? == odd
+            }
+        }
+    }
+}
+
+test "funnel and shields up refuse each other" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let config = tailscale.serve_config()?
+                config.add(web(443, "/", true))
+                config.save()?
+                let refused = try tailscale.edit(.ShieldsUp(true))
+                assert refused is .Err(.Refused { message, .. }) && message == "Cannot enable shields-up when Funnel is enabled."
+                let status = tailscale.status()?
+                assert status.allows_funnel(8443)
+                assert !status.allows_funnel(9000)
+            }
+        }
+    }
+}

@@ -1,0 +1,94 @@
+namespace tailscale.tests
+
+test "a ping reports the path it took" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let direct = tailscale.ping("100.64.0.12", .Disco, 2_000)?
+                assert direct.node == "pebble"
+                assert direct.latency_ms > 0.0
+                assert direct.path == tailscale.PingPath.Direct("198.51.100.12:41641")
+                assert tailscale.ping("100.64.0.15", .Disco, 2_000)?.path == tailscale.PingPath.Derp("lhr")
+                assert tailscale.ping("100.64.0.18", .Disco, 2_000)?.path is .PeerRelay(_)
+                assert tailscale.ping("100.64.0.12", .Tsmp, 2_000)?.path is .Tunnel
+                assert tailscale.ping("100.64.0.12", .Icmp, 2_000)?.path is .Tunnel
+                let nobody: str = try { let _ = tailscale.ping("100.64.9.9", .Disco, 2_000)?; "it worked" } catch { tailscale.NoAnswer { reason } => reason, _ => ? }
+                assert nobody == "no matching peer"
+                let asleep: str = try { let _ = tailscale.ping("100.64.0.16", .Disco, 200)?; "it worked" } catch { tailscale.NoAnswer { reason } => reason, _ => ? }
+                assert asleep == "No answer"
+            }
+        }
+    }
+}
+
+test "whois names the device and its owner" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let phone = tailscale.whois("100.64.0.12:443")?
+                assert phone.name == "pebble"
+                assert phone.user.name == "Maya Lindqvist"
+                let exit = tailscale.whois("100.64.0.21")?
+                assert exit.tags == ["tag:exit"]
+                assert exit.location is .Some(place) && place.city == "Tokyo"
+                let nobody = try tailscale.whois("100.64.9.9")
+                assert nobody is .Err(.Refused { status: 404, .. })
+            }
+        }
+    }
+}
+
+test "lock, update and relay regions are read" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                assert tailscale.lock_status()? is .Off
+                assert tailscale.check_for_update()? is .NoneKnown
+                let regions = tailscale.regions()?
+                assert regions.len() == 7
+                assert regions[2].name == "Helsinki"
+                tailscale.switch_account("c3d4")?
+                let .On { signed, trusted, locked_out, .. } = tailscale.lock_status()? else { assert false; return }
+                assert signed
+                assert trusted.len() == 1
+                assert locked_out.len() == 1
+            }
+        }
+    }
+}
+
+test "a large tailnet arrives whole" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Large) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let status = tailscale.status()?
+                assert status.peers.len() == 400
+                assert status.users.len() == 3
+            }
+        }
+    }
+}

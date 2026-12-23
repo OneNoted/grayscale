@@ -1,0 +1,34 @@
+namespace tailscale
+
+@derive(Eq, Show)
+pub struct Region {
+    pub id: u64
+    pub code: str
+    pub name: str
+    pub latitude: f64 = 0.0
+    pub longitude: f64 = 0.0
+}
+
+pub fn regions() -> Vec<Region> needs { Daemon } fails { ApiError } {
+    decode_regions(Daemon.call(Request { path: "derpmap" })?.body)?
+}
+
+pub fn decode_regions(bytes: [u8]) -> Vec<Region> fails { ApiError } {
+    try {
+        let c = std.json.Cursor.new(bytes)
+        let found: Vec<Region> = []
+        if c.kind()? is .Null { return move found }
+        if c.opt_field("Regions")? is .Some(regions) {
+            while regions.next_field()? is .Some(entry) {
+                found.push(Region {
+                    id: entry.value.u64_or("RegionID", 0)?
+                    code: entry.value.str_or("RegionCode", "")?
+                    name: entry.value.str_or("RegionName", "")?
+                    latitude: entry.value.f64_or("Latitude", 0.0)?
+                    longitude: entry.value.f64_or("Longitude", 0.0)?
+                })
+            }
+        }
+        move found
+    } catch { std.json.Bad { .. } => fail .Garbled("the DERP map") }
+}

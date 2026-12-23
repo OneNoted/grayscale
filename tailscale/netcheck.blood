@@ -1,0 +1,88 @@
+namespace tailscale
+
+@derive(Copy, Eq, Show)
+pub enum Finding { Yes, No, Unknown }
+
+@derive(Eq, Show)
+pub struct RegionLatency { pub derp: Region, pub latency_ms: f64 }
+
+@derive(Eq, Show)
+pub struct NetworkReport {
+    pub udp: bool = false
+    pub ipv4: str = ""
+    pub ipv6: str = ""
+    pub nearest: Option<Region> = .None
+    pub latencies: Vec<RegionLatency> = []
+    pub hard_nat: Finding = .Unknown
+    pub port_mapping: Finding = .Unknown
+    pub captive_portal: Finding = .Unknown
+}
+
+@derive(Eq, Show)
+pub enum NetcheckError {
+    Missing { program: str }
+    Failed { message: str }
+}
+
+pub service Netcheck {
+    fn run() -> str fails { NetcheckError };
+}
+
+pub layer Netcheck.Command(move program: str): Netcheck needs { std.sys.Process } {
+    fn run() -> str fails { NetcheckError } {
+        let command = std.sys.command(program)
+        std.sys.arg(mut command, "netcheck")
+        std.sys.arg(mut command, "--format=json")
+        std.sys.timeout(mut command, 30_000_000_000)
+        let output = std.sys.Process.run_status(command) catch { _ => fail .Missing(program.clone()) }
+        if output.timed_out { fail .Failed("The network check took longer than 30 seconds") }
+        if !(output.status is .Code(0)) { fail .Failed(output.stderr.trim()) }
+        output.stdout.clone()
+    }
+}
+
+pub fn check_network() -> NetworkReport needs { Daemon, Netcheck } fails { ApiError, NetcheckError } {
+    decode_report(std.bytes.of_str(Netcheck.run()?), regions()?)?
+}
+
+pub fn decode_report(bytes: [u8], regions: Vec<Region>) -> NetworkReport fails { ApiError } {
+    try { read_report(std.json.Cursor.new(bytes), regions)? } catch { std.json.Bad { .. } => fail .Garbled("a network check") }
+}
+
+priv fn read_report(c: std.json.Cursor, regions: Vec<Region>) -> NetworkReport fails { std.json.Bad } {
+    let nearest = c.u64_or("PreferredDERP", 0)?
+    let report = NetworkReport {
+        udp: c.bool_or("UDP", false)?
+        ipv4: c.str_or("GlobalV4", "")?
+        ipv6: c.str_or("GlobalV6", "")?
+        nearest: if nearest == 0 { .None } else { .Some(region_named(regions, nearest)) }
+        hard_nat: finding(c, "MappingVariesByDestIP")?
+        captive_portal: finding(c, "CaptivePortal")?
+    }
+    for name in ["UPnP", "PMP", "PCP"] {
+        match finding(c, name)? {
+            .Yes => report.port_mapping = .Yes
+            .No => if report.port_mapping is .Unknown { report.port_mapping = .No }
+            .Unknown => ()
+        }
+    }
+    if c.opt_field("RegionLatency")? is .Some(latencies) {
+        while latencies.next_field()? is .Some(entry) {
+            let id = std.num.parse_u64(entry.key_str()?) ?? 0
+            report.latencies.push(RegionLatency { derp: region_named(regions, id), latency_ms: entry.value.as_f64()? / 1_000_000.0 })
+        }
+    }
+    report.latencies.sort_by { a, b => a.latency_ms.cmp(b.latency_ms) }
+    move report
+}
+
+priv fn region_named(regions: Vec<Region>, id: u64) -> Region {
+    for known in regions { if known.id == id { return known.clone() } }
+    Region { id, code: "", name: "Region $id" }
+}
+
+priv fn finding(c: std.json.Cursor, key: str) -> Finding fails { std.json.Bad } {
+    let .Some(value) = c.opt_field(key)? else { return .Unknown }
+    if !(value.kind()? is .Bool) { return .Unknown }
+    if value.as_bool()? { .Yes } else { .No }
+}

@@ -1,0 +1,25 @@
+namespace faked.tests
+
+test "an ordinary file at the socket path is left alone" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("faked")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = std.path.join(folder.path(), "precious.txt")
+        std.sys.write_text(path, "keep me")?
+        let ready = std.sync.WaitFlag.new()
+        defer ready.close()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        stop.notify_all()
+        let outcome = try faked.run(path, .Home, 1_000, ready, stop)
+        assert outcome is .Err(e) && e.kind is .Exists
+        assert std.sys.Fs.read_text(path)? == "keep me"
+    }
+}
+
+test "every scene has a name the command line accepts" {
+    for name in ["home", "large", "signed-out", "needs-approval", "stopped", "unhealthy"] {
+        assert faked.Scene.from_name(name).is_some()
+    }
+    assert faked.Scene.from_name("harbour").is_none()
+}

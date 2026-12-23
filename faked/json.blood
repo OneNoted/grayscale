@@ -1,0 +1,44 @@
+namespace faked
+
+priv fn is_on(doc: std.json.Value, key: str) -> bool { doc.get_view(key) is .Some(.Bool(true)) }
+
+priv fn word(doc: std.json.Value, key: str) -> str {
+    if doc.get_view(key) is .Some(.Str(value)) { value.clone() } else { "" }
+}
+
+priv fn set(mut doc: std.json.Value, key: str, value: std.json.Value) {
+    let next = std.json.object()
+    let placed = false
+    if doc is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] == key {
+                next.push(key, value)
+                placed = true
+            } else { next.push(keys[i], values[i]) }
+        }
+    }
+    if !placed { next.push(key, value) }
+    doc = next.finish()
+}
+
+priv fn merge_masked(mut doc: std.json.Value, change: std.json.Value) {
+    let .Object { keys, values } = change else { return }
+    for i in 0..keys.len() {
+        let mask = "${keys[i]}Set"
+        if is_on(change, mask) { set(mut doc, keys[i], values[i]) }
+        if change.get_view(mask) is .Some(.Object { .. }) {
+            let inner = values[i]
+            let masked = std.json.object()
+            if change.get_view(mask) is .Some(.Object { keys: names, values: flags }) {
+                for j in 0..names.len() { masked.push(names[j], flags[j]) }
+            }
+            if inner is .Object { keys: names, values: parts } {
+                for j in 0..names.len() { masked.push(names[j], parts[j]) }
+            }
+            let nested: std.json.Value = .Null
+            if doc.get_view(keys[i]) is .Some(found) { nested = found.to_owned() }
+            merge_masked(mut nested, masked.finish())
+            set(mut doc, keys[i], nested)
+        }
+    }
+}

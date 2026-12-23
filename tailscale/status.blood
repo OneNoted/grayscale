@@ -47,7 +47,9 @@ pub struct Peer {
     pub sent: u64 = 0
     pub created: str = ""
     pub last_seen: str = ""
+    pub last_handshake: str = ""
     pub key_expiry: str = ""
+    pub location: Option<Location> = .None
 }
 
 @derive(Eq, Show)
@@ -64,6 +66,8 @@ pub struct Status {
     pub peers: Vec<Peer> = []
     pub users: Vec<User> = []
     pub health: Vec<str> = []
+    pub https: bool = false
+    pub funnel_ports: Vec<PortSpan> = []
 }
 
 pub fn status() -> Status needs { Daemon } fails { ApiError } {
@@ -83,20 +87,26 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
         health: strings(c, "Health")?
     }
     if c.opt_field("CurrentTailnet")? is .Some(tailnet) { status.tailnet = tailnet.str_or("Name", "")? }
-    if c.opt_field("Self")? is .Some(this) { status.this = .Some(read_peer(this)?) }
+    if c.opt_field("Self")? is .Some(this) {
+        status.this = .Some(read_peer(this)?)
+        if this.opt_field("CapMap")? is .Some(grants) {
+            status.https = grants.get_field("https")? is .Some(_)
+            if grants.get_field("funnel")? is .Some(_) { status.funnel_ports = read_funnel_ports(mut grants)? }
+        }
+    }
     if c.opt_field("Peer")? is .Some(peers) {
         while peers.next_field()? is .Some(entry) { status.peers.push(read_peer(entry.value)?) }
     }
     if c.opt_field("User")? is .Some(users) {
         while users.next_field()? is .Some(entry) {
-            status.users.push(User {
-                id: entry.value.u64_or("ID", 0)?
-                login: entry.value.str_or("LoginName", "")?
-                name: entry.value.str_or("DisplayName", "")?
-            })
+            status.users.push(read_user(entry.value)?)
         }
     }
     move status
+}
+
+priv fn read_user(c: std.json.Cursor) -> User fails { std.json.Bad } {
+    User { id: c.u64_or("ID", 0)?, login: c.str_or("LoginName", "")?, name: c.str_or("DisplayName", "")? }
 }
 
 priv fn read_peer(c: std.json.Cursor) -> Peer fails { std.json.Bad } {
@@ -126,11 +136,18 @@ priv fn read_peer(c: std.json.Cursor) -> Peer fails { std.json.Bad } {
         runs_ssh: !strings(c, "sshHostKeys")?.is_empty()
         received: c.u64_or("RxBytes", 0)?
         sent: c.u64_or("TxBytes", 0)?
-        created: c.str_or("Created", "")?
-        last_seen: c.str_or("LastSeen", "")?
-        key_expiry: c.str_or("KeyExpiry", "")?
+        created: moment(c, "Created")?
+        last_seen: moment(c, "LastSeen")?
+        last_handshake: moment(c, "LastHandshake")?
+        key_expiry: moment(c, "KeyExpiry")?
+        location: read_location(c)?
         dns_name, host_name
     }
+}
+
+priv fn moment(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    let value = c.str_or(key, "")?
+    if value.starts_with("0001-") { "" } else { value }
 }
 
 priv fn short_name(dns_name: str, host_name: str) -> str {
