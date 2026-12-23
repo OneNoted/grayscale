@@ -4,7 +4,7 @@ priv const HEAD: f32 = 64.0
 priv const TRAIL: f32 = 44.0
 priv const FOOT: f32 = 64.0
 
-pub fn search_field() -> ui.Id { ui.key("root").child("files-dialog").child("files").child("place").child("panel").child("head").child("find").child("search").child("slot").child("field") }
+pub fn search_field() -> ui.Id { ui.key("root").child("files-dialog").child("files").child("place").child("panel").child("head").child("find").child("search").child("field") }
 
 priv fn dialog_width(w: grayscale.World) -> f32 { std.f32.min(760.0, w.window.w - 48.0) }
 
@@ -57,12 +57,12 @@ priv fn draw_foot(t: grayscale.Theme, mut v: ui.View<Msg>, words: str, actions: 
 }
 
 @inline
-priv fn draw_head(t: grayscale.Theme, mut v: ui.View<Msg>, title: str, sample: str, query: str, back: bool, move clear: Msg, search: |move str| -> Msg) {
+priv fn draw_head(t: grayscale.Theme, mut v: ui.View<Msg>, title: str, sample: str, query: str, back: bool, move clear: Msg, move enter: Msg, search: |move str| -> Msg) {
     v.row("head", ui.Box { h: .Fixed(HEAD), gap: 12.0, align: .Center, pad: ui.Insets { left: if back { 12.0 } else { 24.0 }, right: 16.0 } }) { mut v =>
         if back { t.icon_button(mut v, "back", grayscale.IconButton { icon: .ChevronLeft, name: "Back to files" }, .Back) }
         t.line(mut v, "title", title, .Title, .Text)
         v.col("find", ui.Box { w: .Fixed(240.0) }) { mut v =>
-            t.search(mut v, "search", grayscale.SearchBox { label: sample.clone(), value: query.clone() }, move clear) { move words => search(move words) }
+            t.finder(mut v, "search", grayscale.SearchBox { label: sample.clone(), value: query.clone() }, move clear, move enter) { move words => search(move words) }
         }
         t.icon_button(mut v, "close", grayscale.IconButton { icon: .Close, name: "Close" }, .Close)
     }
@@ -84,10 +84,9 @@ priv fn draw_delete(name: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
 priv fn draw_device_step(picker: Picker, choice: Choice, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Aim(.Step(1)))
     v.key(.Up, ui.Mods {}, .Aim(.Step(-1)))
-    v.key(.Enter, ui.Mods {}, .SendToCurrent)
     let count = picker.chosen.len()
     let what = if count == 1 { "“${picker.chosen[0].name}”" } else { "$count files" }
-    draw_head(t, mut v, "Choose a device", "Find a device", choice.query, true, .Aim(.Search(""))) { move query => .Aim(.Search(move query)) }
+    draw_head(t, mut v, "Choose a device", "Find a device", choice.query, true, .Aim(.Search("")), .SendToCurrent) { move query => .Aim(.Search(move query)) }
     let height = aim_height(w)
     v.col("body", ui.Box { h: .Fixed(height + 8.0), pad: ui.Insets { left: 12.0, right: 12.0, bottom: 8.0 } }) { mut v =>
         if choice.rows.is_empty() {

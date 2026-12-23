@@ -54,7 +54,6 @@ priv fn draw_trouble(form: Form, w: grayscale.World, t: grayscale.Theme, mut v: 
 }
 
 priv fn draw_form(form: Form, entries: Vec<tailscale.Served>, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.key(.Enter, ui.Mods {}, .Submit)
     let checked = form.check(w, entries)
     let problem = if form.tried && checked is .Err(problem) { problem.clone() } else { Problem { spot: .Target, words: "" } }
     let wrong = [if problem.spot == spot { problem.words.clone() } else { "" } for spot in [Spot.Target, .Path, .Port]]
@@ -66,13 +65,13 @@ priv fn draw_form(form: Form, entries: Vec<tailscale.Served>, w: grayscale.World
             let at: u64 = match form.kind { .App => 0, .Folder => 1, .Text => 2 }
             t.segmented(mut v, "kind", titles, at) { i => .Enter(.Kind(KINDS[i])) }
             let (name, sample) = match form.kind { .App => ("Port or address of the app", "3000"), .Folder => ("Folder", "/srv/photos"), .Text => ("Text to show", "Back on Monday") }
-            t.field(mut v, "target", grayscale.Field { name, sample, value: form.target(), problem: wrong[0].clone() }) { move words => .Enter(.Target(move words)) }
+            t.field(mut v, "target", grayscale.Field { name, sample, value: form.target(), problem: wrong[0].clone() }, .Submit) { move words => .Enter(.Target(move words)) }
             v.row("where", ui.Box { gap: 16.0 }) { mut v =>
                 v.col("path-side", ui.Box { w: .Fill }) { mut v =>
-                    t.field(mut v, "path", grayscale.Field { name: "Path", sample: "/", value: form.path.clone(), problem: wrong[1].clone() }) { move words => .Enter(.Path(move words)) }
+                    t.field(mut v, "path", grayscale.Field { name: "Path", sample: "/", value: form.path.clone(), problem: wrong[1].clone() }, .Submit) { move words => .Enter(.Path(move words)) }
                 }
                 v.col("port-side", ui.Box { w: .Fixed(176.0) }) { mut v =>
-                    t.field(mut v, "port", grayscale.Field { name: if w.known.https { "HTTPS port" } else { "HTTP port" }, sample: "443", value: form.port.clone(), problem: wrong[2].clone() }) { move words => .Enter(.Port(move words)) }
+                    t.field(mut v, "port", grayscale.Field { name: if w.known.https { "HTTPS port" } else { "HTTP port" }, sample: "443", value: form.port.clone(), problem: wrong[2].clone() }, .Submit) { move words => .Enter(.Port(move words)) }
                 }
             }
             draw_public(form, entries, w, t, mut v)

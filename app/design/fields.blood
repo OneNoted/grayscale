@@ -9,7 +9,7 @@ pub struct Field {
 }
 
 @inline
-pub fn Theme.field<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, send: |move str| -> Msg) {
+pub fn Theme.field<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, move enter: Msg, send: |move str| -> Msg) {
     let wrong = !f.problem.is_empty()
     v.col(key, ui.Box { gap: 8.0 }) { mut v =>
         t.line(mut v, "name", f.name, .Label, .Text)
@@ -24,9 +24,29 @@ pub fn Theme.field<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, send:
         })
         v.row("frame", ui.Box { h: .Fixed(36.0), align: .Center, style: frame }) { mut v =>
             v.field("field", f.sample, f.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
+            v.on_key(.Enter, ui.Mods {}, move enter)
         }
         if wrong { t.prose(mut v, "problem", f.problem, .Small, .Danger) }
         else if !f.hint.is_empty() { t.prose(mut v, "hint", f.hint, .Small, .Secondary) }
+    }
+}
+
+@inline
+pub fn Theme.finder<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, box: SearchBox, move clear: Msg, move enter: Msg, send: |move str| -> Msg) {
+    let id = v.scope_id().child(key).child("field")
+    let frame = v.style(ui.Style {
+        bg: .Some(t.c.canvas), border_w: 1.0, border: .Some(t.c.edge)
+        radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets { left: 10.0, right: 2.0 }, focus_for: id
+    })
+    let input = v.style(ui.Style {
+        font: Type.Body.font(), color: .Some(if box.value.is_empty() { t.c.muted } else { t.c.text }), caret_ink: .Some(t.c.accent)
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero()
+    })
+    v.row(key, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style: frame }) { mut v =>
+        t.icon(mut v, "icon", .Search, 20.0, t.c.secondary)
+        v.field("field", box.label, box.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
+        v.on_key(.Enter, ui.Mods {}, move enter)
+        if !box.value.is_empty() { t.icon_button(mut v, "clear", IconButton { icon: .Close, name: "Clear search" }, move clear) }
     }
 }
 

@@ -7,11 +7,10 @@ priv fn draw_picker(p: Picker, title: str, s: State, w: grayscale.World, t: gray
     v.key(.Up, ui.Mods {}, .Pick(.Step(-1)))
     v.key(.PageDown, ui.Mods {}, .Pick(.Step(8)))
     v.key(.PageUp, ui.Mods {}, .Pick(.Step(-8)))
-    v.key(.Enter, ui.Mods {}, .Pick(.PressCurrent))
     v.key(.Up, ui.Mods { opt: true }, .Pick(.Up))
     v.key(.Char { ch: 'h' }, ui.Mods { cmd: true }, .Pick(.ToggleHidden))
     if p.query.is_empty() { v.key(.Backspace, ui.Mods {}, .Pick(.Up)) }
-    draw_head(t, mut v, title, if p.wanted is .Files { "Find in this folder" } else { "Find a folder" }, p.query, false, .Pick(.Search(""))) { move query => .Pick(.Search(move query)) }
+    draw_head(t, mut v, title, if p.wanted is .Files { "Find in this folder" } else { "Find a folder" }, p.query, false, .Pick(.Search("")), .Pick(.PressCurrent)) { move query => .Pick(.Search(move query)) }
     draw_trail(p, s.places, w, t, mut v)
     let height = pick_height(w)
     v.row("body", ui.Box { h: .Fixed(height + 8.0), gap: 8.0, pad: ui.Insets { left: 12.0, right: 12.0, bottom: 8.0 } }) { mut v =>

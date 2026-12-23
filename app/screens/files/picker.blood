@@ -65,7 +65,7 @@ priv fn Picker.visit(mut p: Picker, move folder: str) -> Vec<grayscale.Ask> {
     p.listing = .Reading
     p.rows = []
     p.roll = grayscale.Roll.of(ROW)
-    [.Run(.Files(.List(p.folder.clone())))]
+    [.Run(.Files(.List(p.folder.clone()))), .Focus(search_field())]
 }
 
 priv fn Picker.press(mut p: Picker) -> Vec<grayscale.Ask> {
@@ -74,7 +74,7 @@ priv fn Picker.press(mut p: Picker) -> Vec<grayscale.Ask> {
     if p.wanted is .Folder { return [] }
     let at = p.chosen.find_index { other => other.path == entry.path }
     if at is .Some(i) { let _ = p.chosen.try_remove(i) } else { p.chosen.push(move entry) }
-    []
+    [.Focus(search_field())]
 }
 
 pub fn Picker.current(p: Picker) -> Option<Entry> {
