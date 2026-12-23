@@ -1,0 +1,64 @@
+namespace grayscale
+
+pub struct Field {
+    pub name: str
+    pub sample: str
+    pub value: str
+    pub hint: str = ""
+    pub problem: str = ""
+}
+
+@inline
+pub fn Theme.field<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, send: |move str| -> Msg) {
+    let wrong = !f.problem.is_empty()
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        t.line(mut v, "name", f.name, .Label, .Text)
+        let id = v.scope_id().child("frame").child("field")
+        let frame = v.style(ui.Style {
+            bg: .Some(t.c.canvas), border_w: 1.0, border: .Some(if wrong { t.c.danger } else { t.c.edge })
+            radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.xy(12.0, 0.0), focus_for: id
+        })
+        let input = v.style(ui.Style {
+            font: Type.Body.font(), color: .Some(if f.value.is_empty() { t.c.muted } else { t.c.text }), caret_ink: .Some(t.c.accent)
+            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero()
+        })
+        v.row("frame", ui.Box { h: .Fixed(36.0), align: .Center, style: frame }) { mut v =>
+            v.field("field", f.sample, f.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
+        }
+        if wrong { t.prose(mut v, "problem", f.problem, .Small, .Danger) }
+        else if !f.hint.is_empty() { t.prose(mut v, "hint", f.hint, .Small, .Secondary) }
+    }
+}
+
+pub fn Theme.tick<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, on: bool) {
+    let fill = if on { t.c.accent } else { ui.Color.clear() }
+    let style = v.style(ui.Style { bg: .Some(fill), border_w: 1.5, border: .Some(if on { t.c.accent } else { t.c.edge }), radius: RADIUS_SMALL })
+    v.row(key, ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style }) { mut v =>
+        if on { t.icon(mut v, "check", .Check, 14.0, t.c.on_accent) }
+        v.decorative()
+    }
+}
+
+pub fn Theme.short_name<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, kind: Type, ink: Ink, width: f32) {
+    let words = shortened(mut v, name, kind.font(), width)
+    v.text_box(key, words, .Fill, .Fixed(kind.line()), v.style(t.type_style(kind, ink)))
+    v.describe(0, name)
+}
+
+priv fn shortened<Msg>(mut v: ui.View<Msg>, name: str, font: ui.Font, width: f32) -> str {
+    if v.measure_text(name, font) <= width { return name.clone() }
+    let from = name.floor_char_boundary(name.len() - std.num.min(name.len(), 10))
+    let ending = name[from..name.len()].clone()
+    let low: u64 = 0
+    let high = from
+    while low < high {
+        let middle = (low + high + 1) / 2
+        let trial = "${name[0..name.floor_char_boundary(middle)]}…$ending"
+        if v.measure_text(trial, font) <= width { low = middle } else { high = middle - 1 }
+    }
+    "${name[0..name.floor_char_boundary(low)]}…$ending"
+}
+
+pub fn Theme.right_cell<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32) {
+    v.text_box(key, words, .Fixed(width), .Fixed(Type.Caption.line()), v.style(ui.Style { text_align: .Some(.Right), ..t.type_style(.Caption, .Muted) }))
+}

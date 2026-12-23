@@ -1,0 +1,63 @@
+namespace grayscale
+
+pub struct Roll {
+    pub at: u64 = 0
+    row: f32
+    list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+}
+
+pub fn Roll.of(row: f32) -> Roll { Roll { row } }
+
+pub fn Roll.len(r: Roll) -> u64 { r.list.len() }
+
+pub fn Roll.fit(mut r: Roll, count: u64, height: f32) {
+    let offset = r.list.offset()
+    if count != r.list.len() {
+        r.list = ui.VList.from(count, 0, Vec.filled(count, ui.engine.units(r.row)), Vec.filled(count, false), 0.0, r.row)
+    }
+    r.list.view = ui.engine.units(height)
+    let _ = r.list.scroll_to(offset)
+    if r.at >= count { r.at = if count == 0 { 0 } else { count - 1 } }
+}
+
+pub fn Roll.scroll(mut r: Roll, dy: f32) { let _ = r.list.scroll_by(dy) }
+
+pub fn Roll.step(mut r: Roll, by: i64) {
+    if r.len() == 0 { return }
+    r.to(std.num.clamp(r.at.to_i64() + by, 0, r.len().to_i64() - 1).to_u64())
+}
+
+pub fn Roll.to(mut r: Roll, at: u64) {
+    r.at = at
+    let height = ui.engine.units(r.row)
+    let top = at.to_i64() * height
+    let offset = r.list.offset()
+    if top < offset { let _ = r.list.scroll_to(top) }
+    else if top + height > offset + r.list.view { let _ = r.list.scroll_to(top + height - r.list.view) }
+}
+
+@inline
+pub fn Theme.roll<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, r: Roll, height: f32, scrolled: |f32| -> Msg, body: |mut ui.View<Msg>, u64| -> ()) {
+    let shown = r.list.shown()
+    v.stack(key, ui.Box { h: .Fixed(height) }) { mut v =>
+        v.list("list", ui.Box { h: .Fixed(height) }, shown) { mut v =>
+            for row in shown.first..shown.end {
+                v.col_at("row", row, ui.Box { h: .Fixed(r.row), pad: ui.Insets.xy(4.0, 1.0) }) { mut v => body(mut v, row) }
+            }
+        }
+        t.roll_bar(mut v, r, height)
+    }
+    v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(scrolled(dy)), _ => .Pass } }
+}
+
+priv fn Theme.roll_bar<Msg>(t: Theme, mut v: ui.View<Msg>, r: Roll, height: f32) {
+    let total = r.row * r.len().to_f32()
+    if total <= height { return }
+    let thumb = std.f32.max(height * height / total, 32.0)
+    let top = (height - thumb) * ui.engine.points(r.list.offset()) / (total - height)
+    let style = v.style(ui.Style { bg: .Some(t.c.edge.with_alpha(0.5)), corners: .Capsule })
+    v.row("bar", ui.Box { justify: .End, pad: ui.Insets { top } }) { mut v =>
+        v.rect("thumb", ui.Box { w: .Fixed(4.0), h: .Fixed(thumb), style })
+        v.decorative()
+    }
+}

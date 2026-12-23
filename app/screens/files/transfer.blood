@@ -1,0 +1,68 @@
+namespace grayscale.files
+
+priv const SMOOTH: f64 = 0.3
+
+@derive(Copy, Eq, Show)
+pub struct Pace { pub bytes: u64 = 0, pub speed: f64 = 0.0, tick: u64 = 0 }
+
+pub fn Pace.note(mut p: Pace, bytes: u64, tick: u64) {
+    if p.tick != 0 && tick > p.tick && bytes >= p.bytes {
+        let speed = (bytes - p.bytes).to_f64() * 1_000_000_000.0 / (tick - p.tick).to_f64()
+        p.speed = if p.speed == 0.0 { speed } else { p.speed + (speed - p.speed) * SMOOTH }
+    }
+    p.bytes = bytes
+    p.tick = tick
+}
+
+pub fn Pace.left(p: Pace, size: u64) -> Option<u64> {
+    if p.speed < 1.0 || size < p.bytes { return .None }
+    .Some(((size - p.bytes).to_f64() / p.speed + 0.5).to_u64())
+}
+
+@derive(Eq, Show)
+pub enum Stage {
+    Queued
+    Moving { pace: Pace }
+    Stopping
+    Over { ending: Ending }
+}
+
+@derive(Eq, Show)
+pub struct Transfer { pub load: Load, pub size: u64, pub peer: str, pub stage: Stage = .Queued }
+
+pub fn Transfer.is_over(x: Transfer) -> bool { x.stage is .Over(_) }
+
+pub fn Transfer.is_save(x: Transfer) -> bool { x.load.errand is .Save(_) }
+
+pub fn Transfer.part(x: Transfer) -> grayscale.Progress {
+    match x.stage {
+        .Moving(pace) => if x.size == 0 { .Unknown } else { .Part((pace.bytes.to_f64() / x.size.to_f64()).to_f32()) }
+        _ => .Unknown
+    }
+}
+
+pub fn left_words(seconds: u64) -> str {
+    if seconds < 1 { "almost done" }
+    else if seconds < 60 { "${grayscale.amount(seconds, "second", "seconds")} left" }
+    else if seconds < 3600 { "${grayscale.amount((seconds + 30) / 60, "minute", "minutes")} left" }
+    else { "${grayscale.amount((seconds + 1800) / 3600, "hour", "hours")} left" }
+}
+
+pub fn Transfer.words(x: Transfer) -> str {
+    match x.stage {
+        .Queued => "To ${x.peer}, waiting for its turn"
+        .Stopping => "Stopping…"
+        .Moving(pace) => {
+            let words = "${grayscale.bytes(pace.bytes.to_f64())} of ${grayscale.bytes(x.size.to_f64())} to ${x.peer}"
+            if pace.speed >= 1.0 { words.push(", ${grayscale.speed_words(pace.speed.to_f32())}") }
+            if pace.left(x.size) is .Some(seconds) { words.push(", ${left_words(seconds)}") }
+            words
+        }
+        .Over(ending) => match ending {
+            .Sent => "Sent to ${x.peer}, ${grayscale.bytes(x.size.to_f64())}"
+            .Saved(_) => "Saved to ${x.peer}, ${grayscale.bytes(x.size.to_f64())}"
+            .Stopped => if x.is_save() { "Stopped. The file is still waiting." } else { "Stopped before it reached ${x.peer}." }
+            .Refused(why) => why.clone()
+        }
+    }
+}

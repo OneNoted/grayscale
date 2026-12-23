@@ -1,14 +1,73 @@
 namespace grayscale.files
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
+pub const HISTORY: u64 = 30
 
-@derive(Copy)
-pub struct State {}
-
-pub enum Msg { Ask { ask: grayscale.Ask } }
-
-pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grayscale.Ask> {
-    match move msg { .Ask(ask) => .Some(move ask) }
+pub enum Inbox {
+    Unread
+    Ready { files: Vec<tailscale.WaitingFile> }
+    Failed { why: str }
 }
 
-pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}
+pub enum Step { Files, Device { choice: Choice } }
+
+pub struct Sending { pub picker: Picker, pub to: Option<str>, pub step: Step = .Files }
+
+pub enum Dialog {
+    None
+    Send { sending: Sending }
+    Folder { picker: Picker }
+    Delete { name: str }
+}
+
+@derive(Eq, Show)
+pub enum Command { Start { load: Load }, Stop { id: u64 }, Drop { id: u64 } }
+
+pub struct State {
+    pub places: Places = Places {}
+    pub inbox: Inbox = .Unread
+    pub arriving: Vec<tailscale.Incoming> = []
+    pub transfers: Vec<Transfer> = []
+    pub dialog: Dialog = .None
+    pub commands: Vec<Command> = []
+    tailnet: str = ""
+    last: u64 = 0
+    batch: u64 = 0
+}
+
+@derive(Eq)
+pub enum Msg {
+    Ask { ask: grayscale.Ask }
+    Send { device: Option<str> }
+    SendTo { device: str }
+    SendToCurrent
+    Next
+    Back
+    Pick { pick: Pick }
+    Aim { aim: Aim }
+    Save { name: str }
+    SaveAll
+    AskDelete { name: str }
+    Delete { name: str }
+    ChangeFolder
+    UseFolder
+    Stop { id: u64 }
+    Retry { id: u64 }
+    Forget
+    Open { path: str }
+    Close
+}
+
+pub fn State.waiting(s: State) -> Vec<tailscale.WaitingFile> { if s.inbox is .Ready(files) { files.clone() } else { [] } }
+
+pub fn State.saving(s: State, name: str) -> Option<view Transfer> {
+    for i in 0..s.transfers.len() {
+        if s.transfers[i].is_save() && !s.transfers[i].is_over() && s.transfers[i].load.name == name { return .Some(s.transfers[i]) }
+    }
+    .None
+}
+
+pub fn State.count(s: State) -> str {
+    let count = s.waiting().len()
+    if count == 0 { "" } else { "$count" }
+}

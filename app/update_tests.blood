@@ -61,7 +61,7 @@ test "pressing the switch twice asks the daemon once" {
     let s = connected()
     told(mut s, .Ask(.Connect(false)))
     told(mut s, .Ask(.Connect(false)))
-    assert s.jobs.len() == 1
+    assert [job.clone() for job in s.jobs if job is .Connect(_)].len() == 1
 }
 
 test "changing exit node can be undone" {

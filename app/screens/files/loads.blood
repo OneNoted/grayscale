@@ -1,0 +1,53 @@
+namespace grayscale.files
+
+@derive(Eq, Show)
+pub enum Errand {
+    Send { device: str, path: str }
+    Save { folder: str }
+}
+
+@derive(Eq, Show)
+pub struct Load { pub id: u64, pub name: str, pub errand: Errand }
+
+@derive(Eq, Show)
+pub enum Ending {
+    Sent
+    Saved { path: str }
+    Stopped
+    Refused { why: str }
+}
+
+@derive(Eq, Show)
+pub enum News {
+    Moved { id: u64, bytes: u64, tick: u64 }
+    Ended { id: u64, ending: Ending }
+    Arrived
+    Arriving { files: Vec<tailscale.Incoming> }
+}
+
+pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs } {
+    if halt.is_set() { return .Stopped }
+    match load.errand {
+        .Send { device, path } => try {
+            let ending = tailscale.send_file(device, path, halt) { sent, _size => report(sent) }?
+            if ending is .Finished { Ending.Sent } else { .Stopped }
+        } catch {
+            tailscale.FileError { message, .. } => .Refused("“${load.name}” couldn’t be read. ${message}.")
+            tailscale.ApiError.Refused { status, .. } if status == 502 => .Refused("The device didn’t answer. Check that it’s awake, then try again.")
+            tailscale.ApiError.Refused { status, .. } if status == 404 => .Refused("This device can’t receive files right now.")
+            error => .Refused(reason(error))
+        }
+        .Save(folder) => try {
+            std.sys.Fs.make_dir_all(folder)?
+            let saved = tailscale.save_waiting(load.name, folder, halt) { got => report(got) }?
+            if saved is .Some(path) {
+                tailscale.delete_waiting(load.name) ?? ()
+                Ending.Saved(path.clone())
+            } else { .Stopped }
+        } catch {
+            tailscale.FileError { message, .. } => .Refused("“${load.name}” couldn’t be saved in ${folder}. ${message}.")
+            std.sys.IoError { kind, .. } => .Refused("${folder} couldn’t be made. ${kind.message()}.")
+            error => .Refused(reason(error))
+        }
+    }
+}

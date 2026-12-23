@@ -1,6 +1,6 @@
 namespace grayscale
 
-pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --calm            Reduce motion\n  --help            Print this text\n"
+pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas, files/send or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --calm            Reduce motion\n  --help            Print this text\n"
 
 @derive(Eq, Show)
 pub struct Options {

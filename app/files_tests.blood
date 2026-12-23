@@ -1,0 +1,244 @@
+namespace grayscale.tests
+
+fn entry(name: str, sort: grayscale.files.Sort, changed: i64) -> grayscale.files.Entry {
+    grayscale.files.Entry { name: name.clone(), path: "/home/mira/$name", sort, size: 1000, changed }
+}
+
+fn mine() -> tailscale.Status {
+    let status = network(.Running)
+    status.peers.push(tailscale.Peer { accepts_files: true, ..device("n6", "pebble", true) })
+    status.peers.push(tailscale.Peer { accepts_files: true, ..device("n7", "lantern", true) })
+    move status
+}
+
+pub fn sharing() -> grayscale.State {
+    let s = grayscale.State {}
+    s.files.places = grayscale.files.Places { home: "/home/mira", saves: "/home/mira/Downloads", list: [grayscale.files.Place { icon: .Download, name: "Downloads", path: "/home/mira/Downloads" }] }
+    synced(mut s, mine())
+    move s
+}
+
+pub fn answered(mut s: grayscale.State, move answer: grayscale.files.Answer) {
+    told(mut s, .Arrived(.Finished { job: .Files(.ReadInbox), answer: .Files(move answer) }))
+}
+
+fn news(mut s: grayscale.State, move news: grayscale.files.News) { told(mut s, .Arrived(.Files(move news))) }
+
+fn choosing(device: Option<str>) -> grayscale.State {
+    let s = sharing()
+    told(mut s, .Ask(.Files(.Send(device.clone()))))
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("notes.txt", .File, 3), entry("Photos", .Folder, 1), entry("Boat plan.pdf", .File, 9), entry(".secret", .File, 5)] })
+    move s
+}
+
+fn rows(s: grayscale.State) -> Vec<str> {
+    let .Send(sending) = s.files.dialog else { return [] }
+    let .Ready(entries) = sending.picker.listing else { return [] }
+    [entries[i].name.clone() for i in sending.picker.rows]
+}
+
+fn chosen(s: grayscale.State) -> Vec<str> {
+    if s.files.dialog is .Send(sending) { [file.name.clone() for file in sending.picker.chosen] } else { [] }
+}
+
+fn pick(mut s: grayscale.State, move pick: grayscale.files.Pick) { told(mut s, .Files(.Pick(move pick))) }
+
+test "the picker lists folders first and leaves out hidden files" {
+    let s = choosing(.None)
+    assert s.screen is .Files
+    assert rows(s) == ["Photos", "Boat plan.pdf", "notes.txt"]
+    pick(mut s, .ToggleHidden)
+    assert rows(s) == ["Photos", ".secret", "Boat plan.pdf", "notes.txt"]
+    pick(mut s, .ToggleHidden)
+    pick(mut s, .Sort(.Newest))
+    assert rows(s) == ["Photos", "Boat plan.pdf", "notes.txt"]
+}
+
+test "typing narrows the picker and a file can be chosen and let go" {
+    let s = choosing(.None)
+    pick(mut s, .Search("PLAN boat"))
+    assert rows(s) == ["Boat plan.pdf"]
+    pick(mut s, .PressCurrent)
+    assert chosen(s) == ["Boat plan.pdf"]
+    pick(mut s, .Search(""))
+    pick(mut s, .Step(2))
+    pick(mut s, .PressCurrent)
+    assert chosen(s) == ["Boat plan.pdf", "notes.txt"]
+    pick(mut s, .PressCurrent)
+    assert chosen(s) == ["Boat plan.pdf"]
+}
+
+test "chosen files are kept while moving between folders" {
+    let s = choosing(.None)
+    pick(mut s, .Press(1))
+    pick(mut s, .Press(0))
+    assert s.jobs.contains(.Files(.List("/home/mira/Photos")))
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("late.txt", .File, 1)] })
+    assert rows(s).is_empty()
+    pick(mut s, .Up)
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("a", .Folder, 1), entry("Photos", .Folder, 1)] })
+    assert chosen(s) == ["Boat plan.pdf"]
+    let .Send(sending) = s.files.dialog else { assert false; return }
+    assert sending.picker.roll.at == 1
+}
+
+test "a folder that can’t be read says so" {
+    let s = choosing(.None)
+    pick(mut s, .Visit("/root"))
+    answered(mut s, .Unlisted { folder: "/root", why: "You don’t have permission to open this folder." })
+    let .Send(sending) = s.files.dialog else { assert false; return }
+    assert sending.picker.listing is .Failed(why) && why == "You don’t have permission to open this folder."
+}
+
+test "sending asks for a device and starts every file" {
+    let s = choosing(.None)
+    told(mut s, .Files(.Next))
+    assert s.files.transfers.is_empty()
+    pick(mut s, .Press(1))
+    pick(mut s, .Press(2))
+    told(mut s, .Files(.Next))
+    told(mut s, .Files(.Aim(.Search("lan"))))
+    told(mut s, .Files(.SendToCurrent))
+    assert s.files.dialog is .None
+    assert s.files.transfers.len() == 2
+    assert s.files.transfers[0].peer == "lantern"
+    assert s.files.commands.len() == 2
+    assert !s.jobs.any { job => job is .Connect(_) }
+}
+
+test "going back from the devices keeps the files" {
+    let s = choosing(.None)
+    pick(mut s, .Press(1))
+    told(mut s, .Files(.Next))
+    told(mut s, .Files(.Back))
+    assert chosen(s) == ["Boat plan.pdf"]
+    assert rows(s).len() == 3
+}
+
+test "starting from a device skips choosing one" {
+    let s = choosing(.Some("n6"))
+    pick(mut s, .Press(1))
+    told(mut s, .Files(.Next))
+    assert s.files.transfers[0].peer == "pebble"
+}
+
+fn reach_of(s: grayscale.State, id: str) -> grayscale.files.Reach {
+    match s.world.device(id) { .Some(peer) => grayscale.files.reach(s.world, peer), .None => .Open }
+}
+
+test "devices that can’t receive files say why" {
+    let s = sharing()
+    assert reach_of(s, "n6") is .Open
+    assert reach_of(s, "n5") == .Closed("Offline")
+    assert reach_of(s, "n3") == .Closed("Belongs to Jonas Lindqvist")
+    assert reach_of(s, "n2") == .Closed("Tagged devices can’t receive files")
+    assert grayscale.files.receivers(s.world) == ["n6", "n7"]
+}
+
+test "a refused device keeps the files chosen" {
+    let s = choosing(.None)
+    pick(mut s, .Press(1))
+    told(mut s, .Files(.Next))
+    told(mut s, .Files(.SendTo("n5")))
+    assert s.toast is .Some(toast) && toast.words == "ipad can’t receive files. Offline."
+    assert chosen(s) == ["Boat plan.pdf"]
+}
+
+fn sent(size: u64) -> grayscale.State {
+    let s = choosing(.Some("n6"))
+    pick(mut s, .Press(1))
+    told(mut s, .Files(.Next))
+    s.files.transfers[0].size = size
+    s.files.commands = []
+    move s
+}
+
+test "a transfer shows its speed and the time left" {
+    let s = sent(40_000_000)
+    assert s.files.transfers[0].words() == "To pebble, waiting for its turn"
+    news(mut s, .Moved { id: 1, bytes: 0, tick: 1_000_000_000 })
+    news(mut s, .Moved { id: 1, bytes: 8_000_000, tick: 2_000_000_000 })
+    assert s.files.transfers[0].words() == "8.0 MB of 40 MB to pebble, 8.0 MB/s, 4 seconds left"
+}
+
+test "stopping waits for the transfer to say it stopped" {
+    let s = sent(40_000_000)
+    news(mut s, .Moved { id: 1, bytes: 0, tick: 1 })
+    told(mut s, .Files(.Stop(1)))
+    assert s.files.commands == [grayscale.files.Command.Stop(1)]
+    news(mut s, .Moved { id: 1, bytes: 500, tick: 2 })
+    assert s.files.transfers[0].stage is .Stopping
+    news(mut s, .Ended { id: 1, ending: .Stopped })
+    assert s.files.transfers[0].words() == "Stopped before it reached pebble."
+}
+
+test "a failed transfer can be tried again and the history cleared" {
+    let s = sent(40_000_000)
+    told(mut s, .Ask(.Go(.Overview)))
+    news(mut s, .Ended { id: 1, ending: .Refused("The device didn’t answer.") })
+    assert s.toast is .Some(toast) && toast.ink is .Danger
+    told(mut s, .Files(.Retry(1)))
+    assert s.files.transfers.len() == 1
+    assert s.files.transfers[0].load.id == 2
+    assert s.files.transfers[0].stage is .Queued
+    told(mut s, .Files(.Forget))
+    assert s.files.transfers.len() == 1
+    news(mut s, .Ended { id: 2, ending: .Sent })
+    told(mut s, .Files(.Forget))
+    assert s.files.transfers.is_empty()
+}
+
+fn waiting(name: str) -> tailscale.WaitingFile { tailscale.WaitingFile { name: name.clone(), size: 2_400_000 } }
+
+test "an arriving file offers to save it, and old ones stay quiet" {
+    let s = sharing()
+    answered(mut s, .Waiting([waiting("old.txt")]))
+    assert s.toast is .None
+    news(mut s, .Arrived)
+    answered(mut s, .Waiting([waiting("old.txt"), waiting("harbour.jpg")]))
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "“harbour.jpg” arrived, 2.4 MB."
+    let .Some(offer) = toast.offer else { assert false; return }
+    assert offer.label == "Save"
+    told(mut s, .Ask(offer.ask.clone()))
+    assert s.files.saving("harbour.jpg") is .Some(_)
+    told(mut s, .Files(.Save("harbour.jpg")))
+    assert s.files.transfers.len() == 1
+}
+
+test "saving several files reports once" {
+    let s = sharing()
+    answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt")]))
+    told(mut s, .Files(.SaveAll))
+    news(mut s, .Ended { id: 1, ending: .Saved("/home/mira/Downloads/a.txt") })
+    assert s.toast is .None
+    news(mut s, .Ended { id: 2, ending: .Saved("/home/mira/Downloads/b.txt") })
+    assert s.toast is .Some(toast) && toast.words == "Saved 2 files to Downloads."
+}
+
+test "deleting a waiting file asks first" {
+    let s = sharing()
+    s.jobs = []
+    told(mut s, .Files(.AskDelete("a.txt")))
+    assert !s.jobs.contains(.Files(.Delete("a.txt")))
+    told(mut s, .Files(.Delete("a.txt")))
+    assert s.jobs.contains(.Files(.Delete("a.txt")))
+}
+
+test "another folder is remembered, and an open chooser survives news" {
+    let s = sharing()
+    told(mut s, .Files(.ChangeFolder))
+    synced(mut s, mine())
+    assert s.files.dialog is .Folder(_)
+    pick(mut s, .Visit("/home/mira/Boat"))
+    told(mut s, .Files(.UseFolder))
+    assert s.files.places.saves == "/home/mira/Boat"
+    assert s.jobs.contains(.Files(.Remember("/home/mira/Boat")))
+}
+
+test "the desktop’s own folder names are understood" {
+    let words = "# comment\nXDG_DOWNLOAD_DIR=\"$$HOME/Hämtningar\"\nXDG_MUSIC_DIR=\"/data/music\"\nXDG_VIDEOS_DIR=\"\"\n"
+    assert grayscale.files.user_folder(words, "DOWNLOAD", "/home/mira") == .Some("/home/mira/Hämtningar")
+    assert grayscale.files.user_folder(words, "MUSIC", "/home/mira") == .Some("/data/music")
+    assert grayscale.files.user_folder(words, "VIDEOS", "/home/mira") is .None
+}

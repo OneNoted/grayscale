@@ -1,0 +1,77 @@
+namespace grayscale.files
+
+@derive(Eq, Show)
+pub struct Place { pub icon: grayscale.Icon, pub name: str, pub path: str }
+
+@derive(Eq, Show)
+pub struct Places { pub home: str = "/", pub saves: str = "/", pub list: Vec<Place> = [] }
+
+priv const FOLDERS: [(str, str); 6] = [
+    ("DESKTOP", "Desktop"), ("DOWNLOAD", "Downloads"), ("DOCUMENTS", "Documents")
+    ("PICTURES", "Pictures"), ("MUSIC", "Music"), ("VIDEOS", "Videos")
+]
+
+pub fn find_places(settings: str) -> Places needs { std.sys.Env, std.sys.Fs } {
+    let home = folder_from_env("HOME", "/")
+    let config = folder_from_env("XDG_CONFIG_HOME", std.path.join(home, ".config"))
+    let known = read_words(std.path.join(config, "user-dirs.dirs")) ?? ""
+    let places = Places { home: home.clone(), saves: std.path.join(home, "Downloads") }
+    places.add(.Overview, "Home", home)
+    for folder in FOLDERS {
+        let path = user_folder(known, folder.0, home) ?? std.path.join(home, folder.1)
+        if folder.0 == "DOWNLOAD" { places.saves = path.clone() }
+        if path != home { places.add(if folder.0 == "DOWNLOAD" { .Download } else if folder.0 == "DESKTOP" { .Desktop } else { .Files }, folder.1, path) }
+    }
+    let user = std.sys.Env.var("USER") ?? ""
+    let drives = std.path.join("/run/media", user)
+    if !user.is_empty() {
+        for drive in std.sys.Fs.list(drives) ?? [] { places.add(.Server, drive.name, std.path.join(drives, drive.name)) }
+    }
+    if read_words(std.path.join(settings, "save-folder")) is .Some(kept) && is_folder(kept.trim()) { places.saves = kept.trim() }
+    move places
+}
+
+priv fn Places.add(mut p: Places, icon: grayscale.Icon, name: str, path: str) needs { std.sys.Fs } {
+    if is_folder(path) { p.list.push(Place { icon, name: name.clone(), path: path.clone() }) }
+}
+
+priv fn folder_from_env(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.starts_with("/") { value } else { fallback.clone() }
+}
+
+priv fn read_words(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    if !path.starts_with("/") { return false }
+    try { std.sys.Fs.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn user_folder(known: str, name: str, home: str) -> Option<str> {
+    let start = "XDG_${name}_DIR=\""
+    for line in known.lines() {
+        let words = line.trim()
+        if !words.starts_with(start) || !words.ends_with("\"") || words.len() <= start.len() { continue }
+        let inside = words[start.len()..words.len() - 1].clone()
+        let path = inside.replace("$$HOME", home)
+        if path.starts_with("/") { return .Some(std.path.normalize(path)) }
+    }
+    .None
+}
+
+pub fn Places.title(p: Places, path: str) -> str {
+    for place in p.list { if place.path == path { return place.name.clone() } }
+    if path == "/" { "This device" } else { file_name(path) }
+}
+
+pub fn Places.short(p: Places, path: str) -> str {
+    if path == p.home { return "~" }
+    if p.home != "/" && path.starts_with("${p.home}/") { "~${path[p.home.len()..path.len()]}" } else { path.clone() }
+}
+
+pub fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}

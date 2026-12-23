@@ -1,0 +1,76 @@
+namespace grayscale.files
+
+@derive(Eq, Show)
+pub enum Job {
+    ReadInbox
+    Delete { name: str }
+    List { folder: str }
+    Open { path: str }
+    Remember { folder: str }
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Waiting { files: Vec<tailscale.WaitingFile> }
+    Unread { why: str }
+    Listed { folder: str, entries: Vec<Entry> }
+    Unlisted { folder: str, why: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Sort { Folder, File }
+
+@derive(Eq, Show)
+pub struct Entry { pub name: str, pub path: str, pub sort: Sort, pub size: u64 = 0, pub changed: i64 = 0 }
+
+pub fn Job.perform(job: Job, settings: str) -> grayscale.Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+    match job {
+        .ReadInbox => .Files(read_inbox())
+        .Delete(name) => try {
+            tailscale.delete_waiting(name)?
+            grayscale.Answer.Files(read_inbox())
+        } catch { error => grayscale.refusal(error) }
+        .List(folder) => .Files(list_folder(folder))
+        .Open(path) => if grayscale.opens(path) { .Done } else { .Failed("Nothing on this device could open “${file_name(path)}”.") }
+        .Remember(folder) => remember_folder(settings, folder)
+    }
+}
+
+priv fn read_inbox() -> Answer needs { tailscale.Daemon } {
+    try { Answer.Waiting(tailscale.waiting_files()?) } catch { error => .Unread(reason(error)) }
+}
+
+pub fn reason(error: tailscale.ApiError) -> str {
+    match grayscale.refusal(error) {
+        .Failed(why) => why.clone()
+        _ => "Only the operator of this device can send and save files. Run “${grayscale.OPERATOR}” in a terminal to become the operator."
+    }
+}
+
+pub fn list_folder(folder: str) -> Answer needs { std.sys.Fs } {
+    let found = std.sys.Fs.list(folder) catch { error => { return .Unlisted { folder: folder.clone(), why: unlisted(error.kind) } } }
+    let entries: Vec<Entry> = []
+    for one in found {
+        let path = std.path.join(folder, one.name)
+        let stat = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => continue }
+        let sort: Sort = match stat.kind { .Dir => .Folder, .File => .File, .Symlink | .Other => continue }
+        entries.push(Entry { name: one.name.clone(), path, sort, size: stat.len, changed: stat.modified.ns })
+    }
+    .Listed { folder: folder.clone(), entries }
+}
+
+priv fn unlisted(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "This folder isn’t there any more."
+        .Denied => "You don’t have permission to open this folder."
+        _ => "This folder couldn’t be read. ${kind.message()}."
+    }
+}
+
+priv fn remember_folder(settings: str, folder: str) -> grayscale.Answer needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(settings)?
+        std.sys.Fs.write_atomic(std.path.join(settings, "save-folder"), std.bytes.of_str(folder))?
+        grayscale.Answer.Done
+    } catch { std.sys.IoError { .. } => .Failed("Grayscale couldn’t remember this folder in ${settings}. Files are still saved there until you close it.") }
+}

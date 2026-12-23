@@ -13,18 +13,27 @@ fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_change { info => .Resized(info) }
 }
 
-priv fn hand_over(mut state: State, mut runner: ui.app.Runner<ui.app.Main, Msg>, jobs: std.sync.Channel<Job>) needs { ui.WindowHost } {
+priv fn hand_over(mut state: State, mut runner: ui.app.Runner<ui.app.Main, Msg>, jobs: std.sync.Channel<Job>, aside: std.sync.Channel<Job>) needs { ui.WindowHost } {
     if std.mem.replace(mut state.clipboard, .None) is .Some(text) {
         let _ = runner.with_window(ui.app.MAIN) { mut window => let _ = window.clipboard_write(text) }
     }
-    for job in std.mem.replace(mut state.jobs, []) { let _ = jobs.try_send(job.clone()) }
+    for job in std.mem.replace(mut state.jobs, []) {
+        let _ = if job.is_aside() { aside.try_send(job.clone()) } else { jobs.try_send(job.clone()) }
+    }
 }
+
+priv const LINGER_NS: u64 = 500_000_000
 
 fn run(options: Options, settings: str, font_folder: str, move state: State) -> u8
     needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
 {
     let inbox = std.sync.Channel.unbounded<Event>()
     let jobs = std.sync.Channel.unbounded<Job>()
+    let aside = std.sync.Channel.unbounded<Job>()
+    let orders = std.sync.Channel.unbounded<Order>()
+    let halts = Halts.new()
+    let busy = std.sync.Atomic.new<u64>(ASSISTANTS)
+    let idle = std.sync.WaitFlag.new()
     let nudges = std.sync.Channel.new<bool>(1)
     let stop = std.sync.WaitFlag.new()
     let window = std.sync.Shared.new_atomic<u64>(0)
@@ -51,6 +60,27 @@ fn run(options: Options, settings: str, font_folder: str, move state: State) -> 
                 mailbox.close()
             }
         }
+        let assistants = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..ASSISTANTS {
+            assistants.push_linear(fork {
+                provide { tailscale.Daemon.Unix(options.socket.clone()) } {
+                    let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                    assist(mailbox, aside, settings)
+                    mailbox.close()
+                    if busy.fetch_sub(1, .AcqRel) == 1 { idle.notify_all() }
+                }
+            })
+        }
+        let carriers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..CARRIERS {
+            carriers.push_linear(fork {
+                provide { tailscale.Daemon.Unix(options.socket.clone()) } {
+                    let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                    carry(mailbox, orders)
+                    mailbox.close()
+                }
+            })
+        }
         let runner = ui.app.Runner.open<ui.app.Main, Msg>()
         runner.set_fonts(fonts(font_folder))
         while runner.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
@@ -59,20 +89,31 @@ fn run(options: Options, settings: str, font_folder: str, move state: State) -> 
             while inbox.try_recv() is .Ok(event) {
                 let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
             }
-            hand_over(mut state, mut runner, jobs)
+            hand_over(mut state, mut runner, jobs, aside)
+            for command in std.mem.replace(mut state.files.commands, []) { halts.obey(orders, command) }
         }
         window.with { w => w.store(0, .Release) }
         jobs.close()
+        aside.close()
+        orders.close()
+        halts.stop_all()
         nudges.close()
         stop.notify_all()
         runner.close()
         std.tasks.Task.join_ok(move hands)
         std.tasks.Task.join_ok(move watcher)
         std.tasks.Task.join_ok(move listener)
+        carriers.drain_with { move carrier => std.tasks.Task.join_ok(move carrier) }
+        if !idle.wait_timeout(LINGER_NS) { std.sys.Process.exit(code) }
+        assistants.drain_with { move assistant => std.tasks.Task.join_ok(move assistant) }
     }
     window.release_atomic()
     stop.close()
+    idle.close()
     jobs.release()
+    aside.release()
+    orders.close_drain { move order => Order.release(move order) }
+    halts.close()
     nudges.release()
     inbox.release()
     code
@@ -84,6 +125,7 @@ pub fn main() -> u8 {
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
         let settings = settings_folder()
         let state = State.start(options, remembered_choice(settings))
+        state.files.places = files.find_places(settings)
         run(options, settings, font_folder(), move state)
     }
 }

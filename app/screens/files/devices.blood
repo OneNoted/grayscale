@@ -1,0 +1,53 @@
+namespace grayscale.files
+
+@derive(Eq, Show)
+pub enum Reach { Open, Closed { why: str } }
+
+pub fn reach(w: grayscale.World, peer: tailscale.Peer) -> Reach {
+    if !w.is_mine(peer) && !peer.accepts_files {
+        return .Closed(if peer.tags.is_empty() { "Belongs to ${w.owner_name(peer)}" } else { "Tagged devices can’t receive files" })
+    }
+    if !peer.online { return .Closed("Offline") }
+    if peer.accepts_files { return .Open }
+    .Closed(if peer.os == "tvOS" { "Apple TV can’t receive files" } else { "Can’t receive files right now" })
+}
+
+pub struct Choice {
+    pub query: str = ""
+    pub rows: Vec<str> = []
+    pub open: u64 = 0
+    pub roll: grayscale.Roll = grayscale.Roll.of(48.0)
+}
+
+@derive(Eq)
+pub enum Aim {
+    Search { query: str }
+    Step { by: i64 }
+    Scroll { dy: f32 }
+}
+
+pub fn Choice.update(mut c: Choice, move aim: Aim, w: grayscale.World, height: f32) {
+    match move aim {
+        .Search(query) => { c.query = move query; c.roll.to(0); c.arrange(w, height) }
+        .Step(by) => { c.arrange(w, height); c.roll.step(by) }
+        .Scroll(dy) => c.roll.scroll(dy)
+    }
+}
+
+pub fn Choice.arrange(mut c: Choice, w: grayscale.World, height: f32) {
+    let query = std.text.lower(c.query.trim())
+    let open = [peer.id.clone() for peer in w.devices() if !w.is_this(peer) && reach(w, peer) is .Open && std.text.lower(peer.name).contains(query)]
+    c.open = open.len()
+    c.rows = move open
+    let closed = [peer.id.clone() for peer in w.devices() if !w.is_this(peer) && !(reach(w, peer) is .Open) && std.text.lower(peer.name).contains(query)]
+    for id in closed { c.rows.push(id.clone()) }
+    c.roll.fit(c.rows.len(), height)
+}
+
+pub fn Choice.current(c: Choice) -> Option<str> {
+    if c.roll.at < c.open { .Some(c.rows[c.roll.at].clone()) } else { .None }
+}
+
+pub fn receivers(w: grayscale.World) -> Vec<str> {
+    [peer.id.clone() for peer in w.devices() if !w.is_this(peer) && reach(w, peer) is .Open]
+}

@@ -54,6 +54,17 @@ pub fn open_page(url: str) -> Answer needs { std.sys.Process } {
     if launch("xdg-open", [url.clone()]) is .Some(_) { .Done } else { .Failed("Grayscale couldn’t open a browser. Go to ${url} yourself.") }
 }
 
+pub fn opens(path: str) -> bool needs { std.sys.Process } {
+    let command = std.sys.command("gio")
+    std.sys.arg(mut command, "open")
+    std.sys.arg(mut command, path)
+    std.sys.timeout(mut command, 30_000_000_000)
+    let done = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { .. } => { return launch("setsid", ["--fork", "xdg-open", path.clone()]) is .Some(_) }
+    }
+    done.status is .Code(0)
+}
+
 pub fn start_service() -> Answer needs { std.sys.Process } {
     if launch("systemctl", ["start", "tailscaled"]) is .Some(_) { .Done } else { .Failed("The Tailscale service didn’t start. Run “sudo systemctl start tailscaled” in a terminal to see why.") }
 }

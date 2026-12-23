@@ -1,0 +1,85 @@
+namespace grayscale.files
+
+pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
+    s.arrange(w)
+    if !(w.journey() is .Connected) { return [] }
+    if s.tailnet != w.known.tailnet {
+        s.tailnet = w.known.tailnet.clone()
+        s.inbox = .Unread
+        s.arriving = []
+    }
+    if shown || s.inbox is .Unread { [.Run(.Files(.ReadInbox))] } else { [] }
+}
+
+pub fn State.hear(mut s: State, move news: News, shown: bool) -> Vec<grayscale.Ask> {
+    match move news {
+        .Moved { id, bytes, tick } => for x in mut s.transfers {
+            if x.load.id != id { continue }
+            let pace = match x.stage { .Queued => Pace {}, .Moving(pace) => pace, .Stopping | .Over(_) => continue }
+            pace.note(bytes, tick)
+            x.stage = .Moving(pace)
+        }
+        .Ended { id, ending } => return s.finish(id, move ending, shown)
+        .Arrived => { s.arriving.retain { file => !file.done }; return [.Run(.Files(.ReadInbox))] }
+        .Arriving(files) => s.arriving = move files
+    }
+    []
+}
+
+pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match move answer {
+        .Waiting(files) => {
+            let fresh: Vec<tailscale.WaitingFile> = []
+            if s.inbox is .Ready(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
+            s.inbox = .Ready(move files)
+            return announce(fresh)
+        }
+        .Unread(why) => s.inbox = .Failed(move why)
+        .Listed { folder, entries } => s.fill(folder, .Ready(entries), w)
+        .Unlisted { folder, why } => s.fill(folder, .Failed(why), w)
+    }
+    []
+}
+
+priv fn State.fill(mut s: State, folder: str, listing: Listing, w: grayscale.World) {
+    let _ = s.with_picker { mut picker =>
+        picker.fill(folder, listing, pick_height(w))
+        []
+    }
+}
+
+priv fn announce(fresh: Vec<tailscale.WaitingFile>) -> Vec<grayscale.Ask> {
+    if fresh.is_empty() { return [] }
+    let one = fresh.len() == 1
+    let words = if one { "“${fresh[0].name}” arrived, ${grayscale.bytes(fresh[0].size.to_f64())}." } else { "${fresh.len()} files arrived." }
+    let offer = grayscale.Offer {
+        label: if one { "Save" } else { "Save all" }, icon: .Download
+        ask: .Files(if one { .Save(fresh[0].name.clone()) } else { .SaveAll })
+    }
+    [.Say { words, ink: .Accent, offer: .Some(move offer) }]
+}
+
+priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) -> Vec<grayscale.Ask> {
+    s.commands.push(.Drop(id))
+    let .Some(at) = s.transfers.find_index { x => x.load.id == id } else { return [] }
+    let name = s.transfers[at].load.name.clone()
+    let peer = s.transfers[at].peer.clone()
+    s.transfers[at].stage = .Over(ending.clone())
+    match move ending {
+        .Sent => if shown { [] } else { [.Say { words: "Sent “$name” to ${peer}.", ink: .Success, offer: .None }] }
+        .Saved(path) => {
+            s.batch += 1
+            if s.transfers.any({ x => x.is_save() && !x.is_over() }) { return [.Run(.Files(.ReadInbox))] }
+            let count = std.mem.replace(mut s.batch, 0)
+            let offer = if count == 1 {
+                grayscale.Offer { label: "Open", icon: .External, ask: .Files(.Open(move path)) }
+            } else {
+                grayscale.Offer { label: "Open folder", icon: .Files, ask: .Files(.Open(s.places.saves.clone())) }
+            }
+            let words = if count == 1 { "Saved “$name” to ${peer}." } else { "Saved $count files to ${peer}." }
+            [.Run(.Files(.ReadInbox)), .Say { words, ink: .Success, offer: .Some(move offer) }]
+        }
+        .Stopped => { s.batch = 0; [] }
+        .Refused(why) => if shown { [] } else { [.Say { words: move why, ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
+    }
+}

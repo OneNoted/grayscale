@@ -10,7 +10,10 @@ pub enum Job {
     OpenPage { url: str }
     ReadDesktop
     Remember { choice: Choice }
+    Files { job: files.Job }
 }
+
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) }
 
 @derive(Eq, Show)
 pub enum Answer {
@@ -19,6 +22,7 @@ pub enum Answer {
     Desktop { scheme: Scheme, calm: bool }
     Forbidden
     Failed { why: str }
+    Files { answer: files.Answer }
 }
 
 pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
@@ -31,6 +35,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .OpenPage(url) => open_page(url)
         .ReadDesktop => read_desktop()
         .Remember(choice) => remember_choice(settings, choice)
+        .Files(inner) => inner.perform(settings)
     }
 }
 

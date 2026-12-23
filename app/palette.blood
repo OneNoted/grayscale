@@ -76,12 +76,19 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     if w.known.this is .Some(this) && !this.ips.is_empty() {
         out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
     }
+    if w.journey() is .Connected {
+        out.push(Entry { icon: .Send, title: "Send files", hint: "Files", ask: .Files(.Send(.None)) })
+    }
     let next = choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })
     out.push(Entry { icon: .External, title: "Open the admin console", hint: "In your browser", ask: .OpenPage(grayscale.ADMIN) })
     out.push(Entry { icon: .Command, title: "Keyboard shortcuts", hint: "Ctrl /", ask: .ShowShortcuts })
     for peer in w.devices() {
         out.push(Entry { icon: grayscale.system_icon(peer), title: peer.name.clone(), hint: if peer.online { "Online" } else { "Offline" }, ask: .Reveal(peer.id.clone()) })
+    }
+    for id in grayscale.files.receivers(w) {
+        let .Some(peer) = w.device(id) else { continue }
+        out.push(Entry { icon: .Send, title: "Send files to ${peer.name}", hint: "Files", ask: .Files(.Send(.Some(id.clone()))) })
     }
     for peer in w.devices() {
         if !peer.offers_exit || !peer.online || peer.exit_node { continue }

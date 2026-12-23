@@ -53,7 +53,7 @@ test "Tab reaches the palette button first, never the switch" {
     press(mut w, mut s, .Tab, ui.Mods {})
     press(mut w, mut s, .Space, ui.Mods {})
     assert s.overlay is .Palette(_)
-    assert s.jobs.is_empty()
+    assert !s.jobs.any({ job => job is .Connect(_) })
 }
 
 test "the wheel scrolls a long list and stops at its end" {
@@ -72,4 +72,42 @@ test "clicking a row opens its details" {
     feed(mut w, mut s, .Down { x: 600.0, y: 150.0 })
     feed(mut w, mut s, .Up { x: 600.0, y: 150.0 })
     assert s.devices.chosen == .Some("n4")
+}
+
+fn typed_text(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, text: str) { feed(mut w, mut s, .Commit { text: text.clone() }) }
+
+test "the file picker works from the keyboard alone" {
+    let s = choosing(.None)
+    let w = opened(mut s)
+    w.input_with(mut s, .Focus { id: grayscale.files.search_field() }, grayscale.draw, { mut s, move msg, move cmds =>
+        grayscale.update(mut s, move msg, mut cmds)
+        move cmds
+    })
+    typed_text(mut w, mut s, "plan")
+    assert rows(s) == ["Boat plan.pdf"]
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert chosen(s) == ["Boat plan.pdf"]
+    for _ in 0..4 { press(mut w, mut s, .Backspace, ui.Mods {}) }
+    assert rows(s).len() == 3
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert chosen(s) == ["Boat plan.pdf", "notes.txt"]
+    press(mut w, mut s, .Enter, ui.Mods { cmd: true })
+    let .Send(sending) = s.files.dialog else { assert false; return }
+    assert sending.step is .Device(_)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.files.dialog is .None
+    assert s.files.transfers.len() == 2
+    assert s.files.transfers[0].peer == "lantern"
+}
+
+test "Backspace in an empty search goes up a folder, and Escape closes the picker" {
+    let s = choosing(.None)
+    let w = opened(mut s)
+    press(mut w, mut s, .Backspace, ui.Mods {})
+    assert s.jobs.contains(.Files(.List("/home")))
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.files.dialog is .None
 }

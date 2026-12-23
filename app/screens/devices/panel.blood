@@ -32,10 +32,13 @@ priv fn draw_actions(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Them
     let other = !w.is_this(peer)
     v.col("actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
         v.row("main", ui.Box { gap: 8.0 }) { mut v =>
+            if other && grayscale.files.reach(w, peer) is .Open { t.button(mut v, "send", "Send files", grayscale.Button { icon: .Some(.Send) }, .Ask(.Files(.Send(.Some(peer.id.clone()))))) }
             if other && peer.online && !peer.ips.is_empty() {
                 let job = grayscale.Job.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }
                 t.button(mut v, "ping", "Ping", grayscale.Button { icon: .Some(.Ping), phase: w.phase(job) }, .Ask(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }))
             }
+        }
+        v.row("more", ui.Box { gap: 8.0 }) { mut v =>
             if peer.exit_node { t.button(mut v, "exit", "Stop using exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(""))) }
             else if peer.offers_exit && peer.online && other { t.button(mut v, "exit", "Use as exit node", grayscale.Button { icon: .Some(.Exit), phase: w.exit_phase() }, .Ask(.UseExit(peer.id.clone()))) }
             t.button(mut v, "admin", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(admin_page(peer))))
