@@ -10,10 +10,10 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
 mkdir -p "$stage/$name/dist" "$stage/$name/assets" "$stage/$name/scripts"
-cp -r "$root/dist/grayscale" "$root/dist/lib" "$root/dist/fonts" "$stage/$name/dist/"
+cp -R "$root/dist/grayscale" "$root/dist/lib" "$root/dist/fonts" "$stage/$name/dist/"
 cp "$root/assets/icon.svg" "$root/assets/grayscale.desktop" "$stage/$name/assets/"
 cp "$root/scripts/install.sh" "$stage/$name/scripts/"
-cp -r "$root/LICENSE" "$root/licenses" "$stage/$name/"
+cp -R "$root/LICENSE" "$root/licenses" "$stage/$name/"
 
 cd "$root/dist"
 tar -czf "$name.tar.gz" -C "$stage" "$name"

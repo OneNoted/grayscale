@@ -43,6 +43,6 @@ mkdir -p "$root/pkg" "$root/app/vendor/lib"
 tar -C "$source/pkg" --exclude='*_tests.blood' -cf - abi fuzzy ui verify | tar -C "$root/pkg" -xf -
 find "$root/pkg" -name package.blood -exec sed -i '/Batch { name: "tests"/d' {} +
 cp "$source/LICENSE" "$root/pkg/LICENSE"
-cp -r "$wgpu/include/webgpu" "$root/pkg/ui/linux/third_party/"
+cp -R "$wgpu/include/webgpu" "$root/pkg/ui/linux/third_party/"
 cp "$wgpu/lib/libwgpu_native.so" "$root/app/vendor/lib"
 echo "$stamp" > "$root/pkg/.stamp"
