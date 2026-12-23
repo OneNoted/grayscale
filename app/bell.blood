@@ -3,6 +3,7 @@ namespace grayscale
 @derive(Eq, Show)
 pub struct Notice { pub topic: Topic, pub title: str, pub body: str = "" }
 
+@derive(Copy)
 struct Presence { online: bool, turned: u64 = 0, told: u64 = 0 }
 
 struct Change { name: str, online: bool }

@@ -14,10 +14,11 @@ pub struct Wishes {
     pub key: bool = true
     pub presence: bool = false
     pub devices: Vec<str> = []
+    pub stay: bool = false
 }
 
 @derive(Eq, Show)
-pub enum Wish { Topic { topic: Topic, on: bool }, Device { id: str, on: bool } }
+pub enum Wish { Topic { topic: Topic, on: bool }, Device { id: str, on: bool }, Stay { on: bool } }
 
 pub fn Topic.words(topic: Topic) -> str {
     match topic {
@@ -45,7 +46,12 @@ pub fn Wishes.turn(mut w: Wishes, wish: Wish) {
             w.devices.retain { other => other != id }
             if on { w.devices.push(id.clone()) }
         }
+        .Stay(on) => w.stay = on
     }
+}
+
+pub fn Wish.needs_company(wish: Wish) -> bool {
+    match wish { .Topic { topic, on } => on && topic is .Presence, .Device { on, .. } => on, .Stay(_) => false }
 }
 
 pub fn remembered_wishes(settings: str) -> Wishes needs { std.sys.Fs } {

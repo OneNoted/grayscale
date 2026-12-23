@@ -24,6 +24,7 @@ pub enum Job {
     Accept { account: str, finding: Finding, now: std.time.Timestamp }
     Ring { notice: Notice }
     RememberWishes { wishes: Wishes }
+    StartAtLogin { on: bool }
     DropShare { share: tailscale.Share }
     AddShare { share: tailscale.Share }
 }
@@ -33,14 +34,14 @@ pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
 
 pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Ring(_) | .Settings(.Check) }
 
-pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) }
+pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) }
 
 pub fn Job.is_tied(job: Job) -> bool {
     match job {
         .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) => true
         .Files(inner) => inner is .ReadInbox | .Delete(_)
         .Network(inner) => inner is .ReadLock
-        .SignIn | .StartService | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Settings(_) | .Accounts(_) | .Ring(_) | .RememberWishes(_) => false
+        .SignIn | .StartService | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Settings(_) | .Accounts(_) | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
     }
 }
 
@@ -50,7 +51,7 @@ pub fn Job.is_change(job: Job) -> bool {
         .Files(inner) => inner is .Delete(_)
         .Serve(inner) => inner is .Change { .. }
         .Accounts(inner) => inner is .SignOut | .Remove(_)
-        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) => false
+        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
     }
 }
 
@@ -113,6 +114,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .Accept { account, finding, now } => accept(settings, account, finding, now)
         .Ring(notice) => ring(notice)
         .RememberWishes(wishes) => remember_wishes(settings, wishes)
+        .StartAtLogin(on) => start_at_login(settings, on)
         .DropShare(folder) => share(folder, false)
         .AddShare(folder) => share(folder, true)
     }

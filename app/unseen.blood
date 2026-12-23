@@ -1,0 +1,56 @@
+namespace grayscale
+
+struct Timer { at: u64, msg: Msg }
+
+struct Clockwork { timers: Vec<Timer> = [], now: u64 = 0 }
+
+priv const LONGEST_NS: u64 = 60_000_000_000
+
+fn Clockwork.tell(mut c: Clockwork, mut s: State, move msg: Msg) {
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, move msg, mut cmds)
+    while cmds.pop() is .Some(effect) {
+        match move effect {
+            .Send(next) => c.tell(mut s, move next)
+            .After { delay_ns, msg: later } => c.timers.push(Timer { at: c.now + delay_ns, msg: move later })
+            _ => {}
+        }
+    }
+}
+
+fn Clockwork.fire(mut c: Clockwork, mut s: State) {
+    let due: Vec<Msg> = []
+    let later: Vec<Timer> = []
+    for timer in std.mem.replace(mut c.timers, []) { if timer.at <= c.now { due.push(timer.msg.clone()) } else { later.push(Timer { at: timer.at, msg: timer.msg.clone() }) } }
+    c.timers = move later
+    for msg in move due { c.tell(mut s, move msg) }
+}
+
+fn Clockwork.wait(c: Clockwork) -> u64 {
+    let wait = LONGEST_NS
+    for timer in c.timers { wait = std.num.min(wait, if timer.at > c.now { timer.at - c.now } else { 0 }) }
+    wait
+}
+
+fn keep_watch(mut state: State, lines: Lines, mut halts: Halts, options: Options) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    let c = Clockwork { now: std.sys.Clock.now() }
+    c.tell(mut state, .Seen(false))
+    loop {
+        hand_over(mut state, lines, mut halts, options)
+        let heard = lines.inbox.recv_timeout(c.wait())
+        c.now = std.sys.Clock.now()
+        if move heard is .Ok(event) { c.tell(mut state, .Arrived(move event)) }
+        c.fire(mut state)
+        if state.leaving || !is_there(options.seat) { return false }
+        if std.mem.replace(mut state.called, false) { return true }
+    }
+}
+
+priv fn is_there(seat: str) -> bool needs { std.sys.Fs } { !seat.starts_with("/") || (std.sys.Fs.exists(seat) ?? true) }
+
+pub fn find_seat() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("WAYLAND_DISPLAY") is .Some(name) && !name.is_empty() {
+        return if name.starts_with("/") { name.clone() } else { std.path.join(std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", name) }
+    }
+    std.sys.Env.var("DISPLAY") ?? ""
+}

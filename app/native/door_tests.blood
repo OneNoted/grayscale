@@ -1,0 +1,58 @@
+namespace grayscale
+
+fn entry_name(move entry: Entry) -> str needs { std.sys.Fs, std.sys.Net } {
+    match move entry { .Mine(door) => { door.close(); "Mine" }, .Theirs => "Theirs", .Alone => "Alone" }
+}
+
+test "the first one keeps the door, a second one calls and leaves, and a stale door is replaced" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        std.sys.write_text(folder.join("grayscale.sock")?, "left behind")?
+        let inbox = std.sync.Channel.unbounded<Event>()
+        defer inbox.release()
+        let window = std.sync.Shared.new_atomic<u64>(0)
+        defer window.release_atomic()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        let .Mine(door) = come_in(folder.path(), "grayscale", Caller { seat: "one" }) else { assert false; return }
+        scope {
+            let greeter = fork {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                mind_door(mailbox, door, "one", stop)
+                mailbox.close()
+            }
+            defer { stop.notify_all(); nudge_door(door.path); std.tasks.Task.join_ok(move greeter) }
+            assert entry_name(come_in(folder.path(), "grayscale", Caller { seat: "one", screen: "files" })) == "Theirs"
+            assert inbox.recv_timeout(1_000_000_000) is .Ok(.Called(screen)) && screen == "files"
+            assert entry_name(come_in(folder.path(), "grayscale", Caller { seat: "one", shows: false })) == "Theirs"
+            nudge_door(door.path)
+            assert knock(door.path, Caller { seat: "two" }) is .Moving
+            assert inbox.recv_timeout(1_000_000_000) is .Ok(.Replaced)
+        }
+        door.close()
+        assert !std.sys.Fs.exists(folder.join("grayscale.sock")?)?
+        let .Mine(next) = come_in(folder.path(), "grayscale", Caller { seat: "two" }) else { assert false; return }
+        next.close()
+        assert entry_name(come_in("", "grayscale", Caller {})) == "Alone"
+        assert entry_name(come_in(folder.join("missing")?, "grayscale", Caller {})) == "Alone"
+    }
+}
+
+test "starting at login writes one file and removes it again" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let settings = folder.join("config/grayscale")?
+        assert !starts_at_login(settings)
+        assert start_at_login(settings, false) is .Done
+        assert start_at_login(settings, true) is .Done
+        assert starts_at_login(settings)
+        let file = folder.join("config/autostart/grayscale.desktop")?
+        assert std.sys.Fs.read_text(file)?.contains("Exec=\"${std.sys.Process.self_path()?}\" --hidden\n")
+        std.sys.write_text(file, "[Desktop Entry]\nHidden=true\n")?
+        assert !starts_at_login(settings)
+        assert start_at_login(settings, false) is .Done
+        assert !std.sys.Fs.exists(file)?
+    }
+}

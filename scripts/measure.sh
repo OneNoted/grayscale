@@ -12,10 +12,15 @@ hertz=${HERTZ:-60}
 command -v sway >/dev/null || { echo "measure: needs sway, which gives the app an invisible screen" >&2; exit 1; }
 
 weigh() {
-  local screen=$1 room compositor pretend window display=
+  local screen=$1 room compositor pretend window display= arguments=(--screen "$1")
   room=$(mktemp -d)
   chmod 700 "$room"
-  mkdir -p "$room/home/.config"
+  mkdir -p "$room/home/.config/grayscale"
+  if [ "$screen" = closed ] || [ "$screen" = hidden ]; then
+    echo '{"stay":true,"presence":true}' > "$room/home/.config/grayscale/notifications.json"
+    arguments=()
+    [ "$screen" = closed ] || arguments=(--hidden)
+  fi
   printf 'output HEADLESS-1 mode --custom %s@%sHz\nxwayland disable\ndefault_border none\n' "$size" "$hertz" > "$room/sway.conf"
   mkdir "$room/bin"
   printf '#!/bin/sh\nexit 0\n' > "$room/bin/busctl"
@@ -33,9 +38,13 @@ weigh() {
     if [ -n "$display" ] && [ -S "$room/pretend.sock" ]; then break; fi
     sleep 0.1
   done
-  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --screen "$screen" > "$room/app.log" 2>&1 &
+  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" "${arguments[@]}" > "$room/app.log" 2>&1 &
   window=$!
   sleep "$settle"
+  if [ "$screen" = closed ]; then
+    swaymsg -s "$(find "$room" -maxdepth 1 -name 'sway-ipc*' -print -quit)" kill > /dev/null
+    sleep "$settle"
+  fi
 
   if kill -0 "$window" 2>/dev/null; then
     snapshot "$window" > "$room/before"

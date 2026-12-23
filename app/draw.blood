@@ -27,6 +27,7 @@ priv fn shortcuts(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'b' }, ctrl, .Ask(.Fold))
     v.key(.Char { ch: 'e' }, ctrl, .Ask(s.open_ways()))
     v.key(.Char { ch: '/' }, ctrl, .Ask(.ShowShortcuts))
+    v.key(.Char { ch: 'q' }, ctrl, .Ask(.Quit))
     let screens = screens()
     for i in 0..screens.len() { v.key(.Char { ch: '1' + i.to_u32() }, ctrl, .Ask(.Go(screens[i]))) }
 }
@@ -89,9 +90,9 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv const KEYS: [(str, str); 9] = [
+priv const KEYS: [(str, str); 10] = [
     ("Search or run a command", "Ctrl K"), ("Find a device", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …"), ("Fold or open the sidebar", "Ctrl B")
-    ("Next or previous device", "Down or Up"), ("Close what’s open", "Esc"), ("Move between controls", "Tab"), ("Show this list", "Ctrl /")
+    ("Next or previous device", "Down or Up"), ("Close what’s open", "Esc"), ("Move between controls", "Tab"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Q")
 ]
 
 priv fn draw_shortcuts(s: State, t: Theme, mut v: ui.View<Msg>) {

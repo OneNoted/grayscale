@@ -20,7 +20,7 @@ pub struct Lines {
     pace: std.sync.Atomic<u64>
 }
 
-pub fn Lines.open(every_ms: u64) -> Lines {
+pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
     Lines {
         inbox: std.sync.Channel.unbounded<Event>()
         jobs: std.sync.Channel.unbounded<Ticket>()
@@ -31,7 +31,7 @@ pub fn Lines.open(every_ms: u64) -> Lines {
         stop: std.sync.WaitFlag.new()
         quit: std.sync.WaitFlag.new()
         idle: std.sync.WaitFlag.new()
-        busy: std.sync.Atomic.new<u64>(CREW.len())
+        busy: std.sync.Atomic.new<u64>(CREW.len() + greeters)
         pace: std.sync.Atomic.new<u64>(every_ms)
     }
 }
@@ -75,15 +75,25 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
         .Heed => heed(mailbox, options.wardrobe, l.stop)
     }
     mailbox.close()
-    if l.busy.fetch_sub(1, .AcqRel) == 1 { l.idle.notify_all() }
+    l.sign_off()
 }
 
-pub fn Lines.dismiss(l: Lines, code: u8) needs { std.sys.Process } {
+fn Lines.greet(l: Lines, door: Option<Door>, seat: str) needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    let mailbox = Mailbox { events: l.inbox.sink(), window: l.window.share() }
+    if door is .Some(own) { mind_door(mailbox, own, seat, l.stop) }
+    mailbox.close()
+    l.sign_off()
+}
+
+priv fn Lines.sign_off(l: Lines) { if l.busy.fetch_sub(1, .AcqRel) == 1 { l.idle.notify_all() } }
+
+pub fn Lines.dismiss(l: Lines, code: u8, door: str = "") needs { std.sys.Process, std.sys.Unix, std.sys.Net } {
     l.jobs.close()
     l.aside.close()
     l.orders.close()
     l.nudges.close()
     l.stop.notify_all()
+    if !door.is_empty() { nudge_door(door) }
     if !l.idle.wait_timeout(GRACE_NS) { l.quit.notify_all() }
     if !l.idle.wait_timeout(GRACE_NS) { std.sys.Process.exit(code) }
 }

@@ -13,40 +13,62 @@ fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_change { info => .Resized(info) }
 }
 
-priv fn hand_over(mut state: State, mut runner: ui.app.Runner<ui.app.Main, Msg>, lines: Lines) needs { ui.WindowHost } {
-    if std.mem.replace(mut state.clipboard, .None) is .Some(text) {
-        let _ = runner.with_window(ui.app.MAIN) { mut window => let _ = window.clipboard_write(text) }
-    }
+priv fn hand_over(mut state: State, lines: Lines, mut halts: Halts, options: Options) {
     for ticket in std.mem.replace(mut state.jobs, []) { lines.send(ticket.clone()) }
+    for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
+    lines.keep_pace(state.pace(options.every_ms))
 }
 
-fn run(options: Options, settings: str, font_folder: str, move state: State) -> u8
+@derive(Copy, Eq)
+priv enum Closing { Shut, Again, Failed }
+
+priv fn show(mut state: State, lines: Lines, mut halts: Halts, options: Options, font_folder: str) -> Closing needs { ui.WindowHost, std.sys.Clock } {
+    let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+    runner.set_fonts(fonts(font_folder))
+    let play = Play.of(options.play)
+    let closing = Closing.Shut
+    let fresh = true
+    while runner.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
+        if !runner.is_open(ui.app.MAIN) { closing = .Failed; break }
+        if !options.drawing { lines.window.with { w => w.store(runner.window_handle(ui.app.MAIN), .Release) } }
+        if std.mem.replace(mut fresh, false) { let _ = runner.send(mut state, ui.app.MAIN, .Seen(true), update) }
+        while lines.inbox.try_recv() is .Ok(event) {
+            let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
+        }
+        if std.mem.replace(mut state.called, false) && !state.bell.front { closing = .Again; break }
+        if std.mem.replace(mut state.clipboard, .None) is .Some(text) {
+            let _ = runner.with_window(ui.app.MAIN) { mut window => let _ = window.clipboard_write(text) }
+        }
+        hand_over(mut state, lines, mut halts, options)
+        if options.drawing && !options.play.is_empty() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
+    }
+    lines.window.with { w => w.store(0, .Release) }
+    runner.close()
+    closing
+}
+
+fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, move state: State) -> u8
     needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
 {
-    let lines = Lines.open(options.every_ms)
+    let lines = Lines.open(options.every_ms, if door is .Some(_) { 1 } else { 0 })
     let halts = Halts.new()
     let code: u8 = 0
     scope {
         let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
         for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, settings) }) }
-        let runner = ui.app.Runner.open<ui.app.Main, Msg>()
-        runner.set_fonts(fonts(font_folder))
-        let play = Play.of(options.play)
-        while runner.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
-            if !runner.is_open(ui.app.MAIN) { code = 2; break }
-            if !options.drawing { lines.window.with { w => w.store(runner.window_handle(ui.app.MAIN), .Release) } }
-            while lines.inbox.try_recv() is .Ok(event) {
-                let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
+        if door is .Some(_) { crew.push_linear(fork { lines.greet(door, options.seat) }) }
+        let hidden = options.hidden && state.world.wishes.stay
+        loop {
+            if !hidden {
+                match show(mut state, lines, mut halts, options, font_folder) { .Again => continue, .Failed => { code = 2; break }, .Shut => {} }
+                if state.leaving || !state.world.wishes.stay || options.drawing { break }
             }
-            hand_over(mut state, mut runner, lines)
-            lines.keep_pace(state.pace(options.every_ms))
-            if options.drawing && !options.play.is_empty() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
-            for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
+            hidden = false
+            if !keep_watch(mut state, lines, mut halts, options) { break }
+            state.dress(options.wardrobe.tones())
         }
-        lines.window.with { w => w.store(0, .Release) }
         halts.stop_all()
-        runner.close()
-        lines.dismiss(code)
+        lines.dismiss(code, match door { .Some(own) => own.path.clone(), .None => "" })
         crew.drain_with { move hand => std.tasks.Task.join_ok(move hand) }
     }
     lines.close()
@@ -58,6 +80,11 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Wake, std.tasks.PoolTasks } {
         let options = Options.parse(std.os.args())
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
+        options.seat = find_seat()
+        let caller = Caller { shows: !options.hidden, seat: options.seat.clone(), screen: options.open.clone() }
+        let entry: Entry = if options.drawing { .Alone } else { come_in(std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", door_name(options.socket), caller) }
+        let door: Option<Door> = match move entry { .Mine(own) => .Some(move own), .Alone => .None, .Theirs => return 0 }
+        defer { if move door is .Some(own) { own.close() } }
         options.wardrobe = find_wardrobe()
         let settings = settings_folder()
         let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings), remembered_fold(settings), remembered_exits(settings))
@@ -65,8 +92,9 @@ pub fn main() -> u8 {
         state.files.places = files.find_places(settings)
         state.serve.home = state.files.places.home.clone()
         state.world.wishes = remembered_wishes(settings)
+        state.world.at_login = starts_at_login(settings)
         state.bell.on = !options.drawing
         state.terminal = std.sys.Env.var("TERMINAL") ?? ""
-        run(options, settings, font_folder(), move state)
+        run(options, settings, font_folder(), door, move state)
     }
 }

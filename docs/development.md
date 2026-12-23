@@ -51,6 +51,10 @@ The traffic graph slides in Blood’s paint phase, so `draw` runs once for each 
 
 The app declares one C symbol of its own, `blood_ui_post_event`. It is the thread-safe call that wakes the window, and Blood's own terminal app uses it the same way.
 
+“Keep running when the window is closed” ends the UI runner completely, which gives back everything on the graphics card, and `keep_watch` in `app/unseen.blood` takes over. It waits on the same mailbox, calls the same `update` and keeps the timers itself. Focus and animations have no meaning there and are dropped. `State.unseen` slows the news to every ten seconds and the survey to every two minutes, and `State.shows` is false for every screen. The window opens again with the same `State`.
+
+Only one Grayscale runs for each daemon socket. The first one holds a lock in `$XDG_RUNTIME_DIR` and answers on a socket beside it, see `app/door.blood`. A second one says which screen it wants and leaves. Blood can’t raise a window on Linux, so a window that isn’t in front is closed and opened again. A call from another desktop session makes the old Grayscale quit, so the new one can start, and a Grayscale without a window quits when its Wayland socket is gone. `--hidden` is what “Start when I log in” writes into `~/.config/autostart`, and it only hides the window while “Keep running” is on.
+
 ## The pretend daemon
 
 Build it once with `blood build --dev faked.main -o dist/faked`, then start it with a scene:
@@ -98,7 +102,7 @@ Blood draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native) on Linu
 
 Motion runs at the full rate of the display, and nothing is drawn when nothing moves. `State.pace` decides how often the app asks Tailscale for news: every two seconds while something live is on screen, every ten otherwise. Tailscale pushes most changes by itself.
 
-`mise run measure` opens the app on an invisible screen and prints its CPU and memory use. It needs `sway`. `HERTZ=240` tries a fast display, and `SECONDS_TO_SETTLE=20` waits until the pretend tailnet has played its opening. An Overview that uses more than 1 % of a core at 60 Hz has a problem.
+`mise run measure` opens the app on an invisible screen and prints its CPU and memory use. It needs `sway`. `./scripts/measure.sh closed hidden` measures Grayscale after its window has closed and after a start without one, and more than 0.1 % of a core there is a problem. `HERTZ=240` tries a fast display, and `SECONDS_TO_SETTLE=20` waits until the pretend tailnet has played its opening. An Overview that uses more than 1 % of a core at 60 Hz has a problem.
 
 ## Releases
 

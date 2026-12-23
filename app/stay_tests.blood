@@ -1,0 +1,93 @@
+namespace grayscale
+
+fn told_unseen(mut c: Clockwork, mut s: State, move event: Event) { c.tell(mut s, .Arrived(move event)) }
+
+test "without a window nothing is drawn for, the pace is slow and time still passes" {
+    let s = grayscale.tests.connected()
+    s.screen = .Exposure
+    s.bell.on = true
+    let c = Clockwork { now: 1_000 }
+    c.tell(mut s, .Seen(false))
+    assert s.pace(2000) == 10_000
+    s.screen = .Overview
+    assert s.pace(2000) == 10_000
+    let _ = s.bell.take_files([tailscale.WaitingFile { name: "harbour.jpg", size: 12 }])
+    s.jobs.clear()
+    c.tell(mut s, .Ask(.TakeFiles([tailscale.WaitingFile { name: "b.txt", size: 12 }])))
+    assert c.wait() == 2_500_000_000
+    c.now += 2_400_000_000
+    c.fire(mut s)
+    assert s.jobs.is_empty() && c.wait() == 100_000_000
+    c.now += 100_000_000
+    c.fire(mut s)
+    assert s.jobs.len() == 1 && s.jobs[0].job is .Ring(notice) && notice.title == "2 files arrived"
+    assert c.wait() == 60_000_000_000
+}
+
+test "files that are waiting to be mentioned survive the window closing and opening" {
+    let s = grayscale.tests.connected()
+    s.bell.on = true
+    let c = Clockwork { now: 0 }
+    let _ = s.bell.take_files([tailscale.WaitingFile { name: "harbour.jpg", size: 12 }])
+    c.tell(mut s, .Seen(false))
+    assert c.timers.len() == 1
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Seen(true), mut cmds)
+    assert !cmds.is_empty() && !s.unseen
+}
+
+test "a second start opens the screen it asked for, and one from another desktop takes over" {
+    let s = grayscale.tests.connected()
+    let c = Clockwork {}
+    c.tell(mut s, .Seen(false))
+    told_unseen(mut c, mut s, .Called("devices/nas"))
+    assert s.called && !s.leaving && s.screen is .Devices && s.devices.chosen == .Some("n2")
+    told_unseen(mut c, mut s, .Replaced)
+    assert s.leaving
+}
+
+test "a call is one line that says what it wants" {
+    let caller = Caller { shows: false, seat: "/run/user/1/wayland-1", screen: "files/a\tb\n" }
+    assert caller.encode() == "stay\t/run/user/1/wayland-1\tfiles/a b \n"
+    assert Caller.decode("show\t:0\t") == .Some(Caller { seat: ":0" })
+    for odd in ["", "show", "GET / HTTP/1.1", "quit\t\t"] { assert Caller.decode(odd) is .None }
+}
+
+test "each daemon has its own door" {
+    assert door_name(tailscale.SOCKET) == "grayscale"
+    assert door_name("/tmp/a.sock") != door_name("/tmp/b.sock")
+    assert door_name("/tmp/a.sock").starts_with("grayscale-")
+}
+
+test "following a device keeps Grayscale running and says so, and that can be turned down" {
+    let s = grayscale.tests.connected()
+    grayscale.tests.told(mut s, .Ask(.Wish(.Topic { topic: .Files, on: true })))
+    assert !s.world.wishes.stay && s.toast is .None
+    grayscale.tests.told(mut s, .Ask(.Wish(.Device { id: "n5", on: true })))
+    assert s.world.wishes.stay
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "Grayscale now keeps running, so it can tell you."
+    let .Some(offer) = toast.offer else { assert false; return }
+    grayscale.tests.told(mut s, .Ask(offer.ask.clone()))
+    assert !s.world.wishes.stay && s.world.wishes.devices == ["n5"] && s.toast is .None
+    grayscale.tests.told(mut s, .Ask(.Wish(.Stay(true))))
+    grayscale.tests.told(mut s, .Ask(.Wish(.Topic { topic: .Presence, on: true })))
+    assert s.toast is .None
+}
+
+test "the entry that starts Grayscale at login keeps an odd path in one piece" {
+    assert login_entry("/usr/lib/grayscale/grayscale").contains("\nExec=\"/usr/lib/grayscale/grayscale\" --hidden\n")
+    assert login_entry("/home/m a/100%/gray\"scale (deleted)").contains("\nExec=\"/home/m a/100%%/gray\\\\\"scale\" --hidden\n")
+}
+
+test "without a window the computer is looked over every two minutes" {
+    let s = grayscale.tests.connected()
+    let c = Clockwork {}
+    c.tell(mut s, .Seen(false))
+    s.world.forget_surveys()
+    s.world.watch.at = s.world.now.ns
+    s.world.now.ns += 90_000_000_000
+    assert s.world.is_survey_due(false) && !s.world.is_survey_due(false, true)
+    s.world.now.ns += 30_000_000_000
+    assert s.world.is_survey_due(false, true)
+}

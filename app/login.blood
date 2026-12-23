@@ -1,0 +1,29 @@
+namespace grayscale
+
+priv fn login_file(settings: str) -> str { std.path.join(std.path.join(std.path.parent(settings) ?? "", "autostart"), "grayscale.desktop") }
+
+pub fn starts_at_login(settings: str) -> bool needs { std.sys.Fs } {
+    let words = std.sys.Fs.read_text(login_file(settings)) catch { std.sys.IoError { .. } | std.Malformed { .. } => { return false } }
+    !words.lines().any({ line => line.replace(" ", "") == "Hidden=true" })
+}
+
+pub fn start_at_login(settings: str, on: bool) -> Answer needs { std.sys.Fs, std.sys.Process } {
+    let file = login_file(settings)
+    try {
+        if !on {
+            if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }
+            return .Done
+        }
+        let program = std.sys.Process.self_path()?
+        if program.contains("\n") { return .Failed("Grayscale can’t start by itself from a folder with a line break in its name.") }
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? "")?
+        std.sys.Fs.write_atomic(file, std.bytes.of_str(login_entry(program)))?
+        .Done
+    } catch { std.sys.IoError { .. } => .Failed(if on { "Grayscale couldn’t write ${file}, so it won’t start when you log in." } else { "Grayscale couldn’t remove ${file}, so it still starts when you log in." }) }
+}
+
+pub fn login_entry(program: str) -> str {
+    let path = if program.ends_with(" (deleted)") { program[0..program.len() - 10].clone() } else { program.clone() }
+    let quoted = path.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$$", "\\\\$$").replace("%", "%%")
+    "[Desktop Entry]\nType=Application\nName=Grayscale\nComment=Manage your Tailscale network\nExec=\"$quoted\" --hidden\nIcon=grayscale\nTerminal=false\n"
+}

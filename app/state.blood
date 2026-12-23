@@ -38,6 +38,9 @@ pub struct State {
     pub terminal: str = ""
     pub habits: Vec<Habit> = []
     pub bell: Bell = Bell {}
+    pub unseen: bool = false
+    pub called: bool = false
+    pub leaving: bool = false
     meant: Option<Way> = .None
     pub proc: str = ""
     update_asked: i64 = 0
@@ -68,6 +71,7 @@ pub enum Msg {
     Lapse { hold: u64 }
     Settle { batch: u64 }
     OpenFirst
+    Seen { on: bool }
 }
 
 pub fn State.start(options: Options, remembered: Option<Choice>, motion: settings.Motion, folded: bool = false, habits: Vec<Habit> = []) -> State {
@@ -85,6 +89,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
 priv const CALM: u64 = 5
 
 pub fn State.pace(s: State, every_ms: u64) -> u64 {
+    if s.unseen { return every_ms * CALM }
     let live = match s.screen {
         .Overview | .Serve | .Exposure => true
         .Devices => s.devices.chosen is .Some(_)
@@ -119,6 +124,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
         .OpenFirst => s.open_first(mut cmds)
+        .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(text) => if s.world.copied == text { s.world.copied = "" }
         .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none() }
@@ -154,7 +160,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
-            if s.screen is .Overview && s.overview.starts_sliding(s.world) { cmds.after(std.time.millis(overview.SLIDE_MS), .Overview(.Rest(s.world.traffic.count))) }
+            if s.shows(.Overview) && s.overview.starts_sliding(s.world) { cmds.after(std.time.millis(overview.SLIDE_MS), .Overview(.Rest(s.world.traffic.count))) }
             s.look(mut cmds)
             for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
             if s.signing_in && !s.world.known.auth_url.is_empty() {
@@ -178,9 +184,26 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.exits.arrange(s.world)
         }
         .Dressed(tones) => s.dress(move tones)
-        .Files(news) => s.grant_all(s.files.hear(move news, s.screen is .Files), mut cmds)
+        .Called(screen) => {
+            if !screen.is_empty() { s.opening = move screen; cmds.send(.OpenFirst) }
+            s.called = true
+        }
+        .Replaced => s.grant(.Quit, mut cmds)
+        .Files(news) => s.grant_all(s.files.hear(move news, s.shows(.Files)), mut cmds)
     }
 }
+
+priv fn State.be_seen(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
+    s.unseen = !on
+    s.bell.front = false
+    s.theme.open = ui.Id.none()
+    s.theme.held = ui.Id.none()
+    if s.toast is .Some(toast) && toast.ink != .Danger { s.toast = .None }
+    if !s.bell.files.is_empty() { cmds.after(std.time.millis(FILES_MS), .Settle(s.bell.batch)) }
+    if on { s.look(mut cmds) }
+}
+
+priv fn State.shows(s: State, screen: Screen) -> bool { !s.unseen && s.screen == screen }
 
 priv fn State.arrange(mut s: State) {
     s.devices.arrange(s.world)
@@ -198,7 +221,7 @@ priv fn State.forget(mut s: State) {
     let old = std.mem.replace(mut s.world, World {})
     s.world = World {
         now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
-        traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone()
+        traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone(), at_login: old.at_login
         running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
     }
     s.jobs.retain { ticket => !ticket.job.is_tied() }
@@ -271,7 +294,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Exits(inner) => s.grant_all(exits.settle(mut s.exits, mut s.world, inner), mut cmds)
         .Settings(inner) => settings.settle(mut s.settings, inner)
         .Accounts(inner) => if accounts.settle(mut s.world, inner, at) is .Some(ask) { s.grant(ask, mut cmds) }
-        .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world, s.screen is .Files), mut cmds)
+        .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world, s.shows(.Files)), mut cmds)
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
         .Network(inner) => s.network.settle(inner.clone(), s.world.now)
         .Surveyed(surveyed) => s.see(surveyed)
@@ -383,8 +406,14 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         }
         .Wish(wish) => {
             s.world.wishes.turn(wish)
+            if wish.needs_company() && !s.world.wishes.stay {
+                s.world.wishes.stay = true
+                let offer = Offer { label: "Don’t keep running", icon: .Close, ask: .Wish(.Stay(false)) }
+                s.show(Toast { id: 0, words: "Grayscale now keeps running, so it can tell you.", ink: .Accent, undo: .None, offer: .Some(move offer) }, mut cmds)
+            } else if wish is .Stay(_) { s.toast = .None }
             s.issue(.RememberWishes(s.world.wishes.clone()))
         }
+        .Quit => { s.leaving = true; cmds.quit() }
         .TakeFiles(files) => if s.bell.take_files(move files) is .Some(batch) { cmds.after(std.time.millis(FILES_MS), .Settle(batch)) }
         .Devices(msg) => {
             if !(s.screen is .Devices) { s.visit(.Devices, mut cmds) }
@@ -399,11 +428,11 @@ priv fn focus_when_shown(id: ui.Id, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    s.grant_all(s.exits.look(s.world, s.screen is .Exits), mut cmds)
-    s.grant_all(s.files.look(s.world, s.screen is .Files), mut cmds)
-    s.grant_all(s.serve.look(s.world, s.screen is .Serve), mut cmds)
-    s.grant_all(s.network.look(s.world, s.screen is .Network), mut cmds)
-    s.survey(s.world.is_survey_due(s.screen is .Exposure))
+    s.grant_all(s.exits.look(s.world, s.shows(.Exits)), mut cmds)
+    s.grant_all(s.files.look(s.world, s.shows(.Files)), mut cmds)
+    s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
+    s.grant_all(s.network.look(s.world, s.shows(.Network)), mut cmds)
+    s.survey(s.world.is_survey_due(s.shows(.Exposure), s.unseen))
 }
 
 priv fn State.grant_all(mut s: State, move asks: Vec<Ask>, mut cmds: ui.Cmds<Msg>) {
@@ -482,6 +511,7 @@ priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
         let again = Offer { label: "Undo", icon: .Undo, ask: .Run(.AddShare(share.clone())) }
         s.show(Toast { id: 0, words: "Stopped sharing ${share.path}", ink: .Success, undo: .None, offer: .Some(move again) }, mut cmds)
     }
+    if job is .StartAtLogin(on) { s.world.at_login = on }
     if job is .AddShare(share) { s.say("Sharing ${share.path} again.", .Success, .None, mut cmds) }
     if job is .Change { edit, undo } {
         s.settings.saved(edit)

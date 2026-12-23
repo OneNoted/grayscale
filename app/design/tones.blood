@@ -28,6 +28,7 @@ pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
     if x > y { x / y } else { y / x }
 }
 
+@derive(Copy)
 struct Lab { l: f32, a: f32, b: f32 }
 
 priv fn lab(c: ui.Color) -> Lab {

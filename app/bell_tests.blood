@@ -227,7 +227,7 @@ test "turning a switch is remembered, and following a device twice counts once" 
     told(mut s, .Ask(.Wish(.Topic { topic: .Joined, on: false })))
     told(mut s, .Ask(.Wish(.Device { id: "n5", on: true })))
     told(mut s, .Ask(.Wish(.Device { id: "n5", on: true })))
-    let wanted = grayscale.Wishes { joined: false, devices: ["n5"] }
+    let wanted = grayscale.Wishes { joined: false, devices: ["n5"], stay: true }
     assert s.world.wishes == wanted
     assert asked(s)[asked(s).len() - 1] == .RememberWishes(wanted)
     assert grayscale.settings.presence_words(s.world) == "On for ipad."

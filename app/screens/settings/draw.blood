@@ -10,7 +10,7 @@ pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Moti
         } else { draw_waiting(t, mut v) }
         draw_tailscale(s, w, t, mut v)
         draw_notices(w, deaf, t, mut v)
-        draw_app(choice, motion, t, mut v)
+        draw_app(w, choice, motion, t, mut v)
     }
 }
 
@@ -163,10 +163,13 @@ pub fn presence_words(w: grayscale.World) -> str {
 priv const LOOKS: [(grayscale.Choice, str); 3] = [(.Desktop, "Same as the desktop"), (.Dark, "Grayscale dark"), (.Light, "Grayscale light")]
 priv const MOVES: [(Motion, str); 2] = [(.Desktop, "Same as the desktop"), (.Reduced, "Reduced")]
 
-priv fn draw_app(choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
+priv fn draw_app(w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
     t.section(mut v, "app", "Grayscale", { _v => () }) { mut v =>
         t.choice(mut v, "theme", "Theme", "", 216.0, [grayscale.Item { words: look.1.clone(), chosen: look.0 == choice, ask: .Paint(look.0) } for look in LOOKS])
         t.choice(mut v, "motion", "Motion", "", 216.0, [grayscale.Item { words: move_.1.clone(), chosen: move_.0 == motion, ask: .Move(move_.0) } for move_ in MOVES])
+        let stays = w.wishes.stay
+        t.switch(mut v, "stay", "Keep running when the window is closed", if stays { "Open Grayscale again to bring the window back. Ctrl Q quits it." } else { "Without its window it still tells you what happens." }, stays, .Ask(.Wish(.Stay(!stays))))
+        t.switch(mut v, "login", "Start when I log in", if stays { "The window stays closed until you open it." } else { "" }, w.at_login, .Ask(.Run(.StartAtLogin(!w.at_login))))
         t.setting(mut v, "version", grayscale.Setting { name: "Version" }, .None) { mut v => t.word(mut v, "value", grayscale.VERSION, .Fact, .Secondary) }
     }
 }

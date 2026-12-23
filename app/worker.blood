@@ -8,6 +8,8 @@ pub enum Event {
     Suggested { device: str }
     Files { news: files.News }
     Dressed { tones: Option<Tones> }
+    Called { screen: str }
+    Replaced
 }
 
 priv shareable extern service Wake {
@@ -29,6 +31,8 @@ pub fn Mailbox.post(m: Mailbox, move event: Event) needs { Wake } {
     let window = m.window.with { w => w.load(.Acquire) }
     if window != 0 { let _ = Wake.post_event(window, WAKE, 0, 0, 0) }
 }
+
+pub fn Mailbox.is_unseen(m: Mailbox) -> bool { m.window.with { w => w.load(.Acquire) } == 0 }
 
 pub fn Mailbox.close(move m: Mailbox) {
     let Mailbox { events, window } = move m
