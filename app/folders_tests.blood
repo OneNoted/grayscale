@@ -19,7 +19,7 @@ pub fn looking_at_folders() -> grayscale.State {
     s.folders.at = "127.0.0.1:9"
     s.world.known.may_open_folders = true
     told(mut s, .Ask(.Go(.Files)))
-    told(mut s, .Folders(.Show(true)))
+    told(mut s, .Folders(.Front))
     came(mut s, .Find("example.com"), .Found { shares: [], silent: [] })
     move s
 }
@@ -190,7 +190,16 @@ test "another account starts without the folders of the last one" {
     let other = network(.Running)
     other.this = .Some(device("n77", "studio", true))
     synced(mut s, move other)
-    assert s.folders.rooms.is_empty() && s.folders.others is .Unread && s.folders.running.is_empty()
+    assert s.folders.rooms.is_empty() && s.folders.others is .Barred && s.folders.running.is_empty()
+    let open = inside(pictures(4))
+    hang_all(mut open, 340)
+    let last = open.folders.running[0].id
+    let next = network(.Running)
+    next.this = .Some(device("n77", "studio", true))
+    next.may_open_folders = true
+    synced(mut open, move next)
+    assert open.folders.rooms.is_empty() && open.folders.others is .Unread && open.folders.album.shots.is_empty()
+    assert open.folders.running.len() == 1 && open.folders.running[0].errand is .Find(_) && open.folders.running[0].id != last
 }
 
 test "the viewer keeps the picture and its two neighbours, and stops at both ends" {
@@ -303,7 +312,7 @@ test "a folder that never answered says so and can be tried again" {
 test "access rules that forbid folders stop the search before it starts" {
     let s = connected()
     told(mut s, .Ask(.Go(.Files)))
-    told(mut s, .Folders(.Show(true)))
+    told(mut s, .Folders(.Front))
     assert s.folders.others is .Barred
     assert s.folders.running.is_empty()
 }

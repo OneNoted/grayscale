@@ -10,7 +10,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Go => return s.send(w)
         .Pick(pick) => return s.with_picker { mut picker => picker.update(pick, pick_height(w)) }
         .Aim(aim) => s.aim(move aim, w)
-        .Save(name) => s.save(name, s.size_of(name), w.account())
+        .Save(name) => { s.save(name, s.size_of(name), w.account()); return [.Release] }
         .SaveAll => for file in s.waiting() { s.save(file.name, file.size, w.account()) }
         .Look(name) => {
             let files = s.waiting()
@@ -18,7 +18,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             let series = [files[at].clone()].to_vec()
             if grayscale.folders.kind_of(name) is .Picture { series = [file.clone() for file in files if grayscale.folders.kind_of(file.name) is .Picture] }
             let subjects = [grayscale.folders.Subject { source: .Waiting(file.name.clone()), name: file.name.clone(), kind: grayscale.folders.kind_of(file.name), size: file.size, place: "Received" } for file in series]
-            return [.Folders(.View { at: subjects.find_index({ subject => subject.name == name }) ?? 0, subjects, back: waiting_row(name) })]
+            return [.Folders(.View { at: subjects.find_index({ subject => subject.name == name }) ?? 0, subjects, back: s.tile_id(name, w) })]
         }
         .Fetch { at, path, size } => {
             if s.fetching(path) is .Some(x) && !x.is_over() { return [] }
@@ -49,6 +49,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             if !saves { let account = w.account(); s.sent.retain { one => one.account != account } }
         }
         .Open(path) => return [.Run(.Files(.Open(move path)))]
+        .Leaf(by) => s.turn_leaf(by, w)
+        .ToggleSent => s.all_sent = !s.all_sent
         .Close => s.dialog = .None
     }
     []
@@ -186,7 +188,10 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     s.dialog = .None
     s.groups += 1
     for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account(), s.groups) }
-    if moved { [.Run(.Files(.Recall(folder)))] } else { [] }
+    s.places.note_receiver(w.account(), device)
+    let asks: Vec<grayscale.Ask> = [.Run(.Files(.KeepReceivers(write_receivers(s.places.receivers))))]
+    if moved { asks.push(.Run(.Files(.Recall(folder)))) }
+    asks
 }
 
 priv fn State.size_of(s: State, name: str) -> u64 {

@@ -1,0 +1,43 @@
+namespace grayscale.tests
+
+fn top_of(w: ui.Scene<grayscale.Msg>, group: str) -> f32 {
+    let lists = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists")
+    (w.rect_of(lists.child(group)) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y
+}
+
+fn redrawn(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, entries: Vec<tailscale.Served>) {
+    s.serve.shares = .Ready(entries.clone())
+    w.invalidate()
+    let _ = ticked(mut w, mut s)
+}
+
+test "groups rise after a share has left, and make room for a new one at once" {
+    let all: Vec<tailscale.Served> = [shared(443, "/", false), shared(8443, "/", false), shared(10_000, "/", false)]
+    let s = showing(all, report_of([listening(22, "sshd", .Networks)]))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let low = top_of(w, "near")
+    assert low > 0.0
+    redrawn(mut w, mut s, [all[0].clone(), all[1].clone()])
+    let first = top_of(w, "near")
+    for _ in 0..200 { let _ = ticked(mut w, mut s) }
+    let high = top_of(w, "near")
+    assert std.f32.abs(low - high - 70.0) < 0.5
+    assert first > high + 20.0 && first <= low + 0.5
+    redrawn(mut w, mut s, all)
+    assert std.f32.abs(top_of(w, "near") - low) < 0.5
+}
+
+test "another step of the reach shows its list at once" {
+    let s = showing([shared(443, "/", false)], report_of([listening(22, "sshd", .Networks), listening(5432, "postgres", .ThisComputer)]))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    told(mut s, .Serve(.Within(.Step(.Networks))))
+    w.invalidate()
+    let _ = ticked(mut w, mut s)
+    assert top_of(w, "near") < 0.0
+    let page = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists Reach.Networks").child("near")
+    let first = (w.rect_of(page) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y
+    for _ in 0..200 { let _ = ticked(mut w, mut s) }
+    assert first > 0.0 && (w.rect_of(page) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y == first
+}

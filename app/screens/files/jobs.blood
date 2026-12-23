@@ -8,6 +8,7 @@ pub enum Job {
     Open { path: str }
     Remember { folder: str }
     Recall { folder: str }
+    KeepReceivers { words: str }
     Inspect { folder: str, home: str }
 }
 
@@ -27,6 +28,8 @@ pub enum Sort { Folder, File }
 @derive(Eq, Show)
 pub struct Entry { pub name: str, pub path: str, pub sort: Sort, pub size: u64 = 0, pub changed: i64 = 0 }
 
+pub const RECEIVERS: str = "send-devices"
+
 pub fn Job.perform(job: Job, settings: str) -> grayscale.Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
     match job {
         .ReadInbox => .Files(read_inbox())
@@ -40,6 +43,10 @@ pub fn Job.perform(job: Job, settings: str) -> grayscale.Answer needs { tailscal
         .Remember(folder) => remember_folder(settings, "save-folder", folder)
         .Recall(folder) => {
             if !settings.is_empty() { let _ = remember_folder(settings, "send-folder", folder) }
+            .Done
+        }
+        .KeepReceivers(words) => {
+            if !settings.is_empty() { let _ = remember_folder(settings, RECEIVERS, words) }
             .Done
         }
     }

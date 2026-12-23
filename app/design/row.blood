@@ -80,11 +80,6 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
     if live { holds(mut v, side, t.rolls) }
 }
 
-pub fn Theme.over<Msg>(t: Theme, mut v: ui.View<Msg>, key: str) -> bool {
-    let id = v.scope_id().child(key)
-    v.hover_within(id) || t.held == id.child("main").child("side")
-}
-
 priv fn Row.width_in(r: Row, t: Theme) -> f32 { if r.width > 0.0 { r.width } else { t.column } }
 
 pub fn Row.spoken(r: Row) -> str {

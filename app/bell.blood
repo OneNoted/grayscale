@@ -160,9 +160,9 @@ priv fn notice_of(finding: Finding, w: World) -> Notice {
     let topic = finding.fact.topic() ?? .Public
     let news = overview.news(w, finding)
     match finding.fact {
-        .Public { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}.", screen: "exposure" }
-        .RiskyFolder { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}. ${news.fact}.", screen: "exposure" }
-        .Tunnel(_) => Notice { topic, title: "A tunnel is running", body: "${news.title}. ${news.fact}.", screen: "exposure" }
+        .Public { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}.", screen: "services" }
+        .RiskyFolder { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}. ${news.fact}.", screen: "services" }
+        .Tunnel(_) => Notice { topic, title: "A tunnel is running", body: "${news.title}. ${news.fact}.", screen: "services" }
         .NewDevices(devices) => Notice { topic, title: news.title.clone(), body: "${news.fact}.", screen: if devices.len() == 1 { "devices/${devices[0].name}" } else { "devices" } }
         _ => Notice { topic, title: news.title.clone(), body: "${news.fact}." }
     }

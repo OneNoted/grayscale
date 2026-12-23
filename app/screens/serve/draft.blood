@@ -188,3 +188,19 @@ pub fn public_ports(w: grayscale.World) -> str {
     spans.truncate(spans.len() - 1)
     if spans.is_empty() { "Public sharing only works on port $last." } else { "Public sharing only works on ports ${std.text.join(spans, ", ")} and $last." }
 }
+
+priv const NOT_WEB: [str; 9] = ["postgres", "mysqld", "mariadbd", "mongod", "redis-server", "valkey-server", "memcached", "mosquitto", "sshd"]
+
+pub fn app_entry(number: u64, program: str, w: grayscale.World, entries: Vec<tailscale.Served>) -> tailscale.Served {
+    for name in NOT_WEB {
+        if name != program { continue }
+        let taken = taken_ports(w, entries)
+        let port = number
+        while taken.contains(port) { port += 1 }
+        return tailscale.Served { listener: .Tcp { port, tls_host: .None }, target: .Forward("localhost:$number"), funnel: false }
+    }
+    let place = free_place(w, entries, false, "")
+    tailscale.Served { listener: .Web { host: host(w), port: place.port, mount: place.mount, https: w.known.https }, target: .Proxy("http://localhost:$number"), funnel: false }
+}
+
+pub fn can_share(thing: exposure.Thing) -> bool { thing.tcp && thing.what is .Listening { .. } && thing.places.contains(.Loopback) }

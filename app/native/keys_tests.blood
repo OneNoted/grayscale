@@ -82,6 +82,10 @@ fn click(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, x: f32, y: f32)
     feed(mut w, mut s, .Up { x, y })
 }
 
+fn tile_of(s: grayscale.State, name: str) -> ui.Id { s.files.tile_id(name, s.world) }
+
+fn folder_menu_id() -> ui.Id { grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("header").child("title").child("save").child("folder") }
+
 fn received() -> grayscale.State {
     let s = sharing()
     s.screen = .Files
@@ -93,7 +97,7 @@ fn received() -> grayscale.State {
 test "the folder menu opens, walks and closes from the keyboard" {
     let s = received()
     let w = opened(mut s)
-    let folder = grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("body").child("received").child("head").child("folder")
+    let folder = folder_menu_id()
     focused(mut w, mut s, folder.child("button"))
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.theme.open == folder
@@ -108,7 +112,7 @@ test "the folder menu opens, walks and closes from the keyboard" {
 test "Escape closes a menu and gives the keyboard back" {
     let s = received()
     let w = opened(mut s)
-    let folder = grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("body").child("received").child("head").child("folder")
+    let folder = folder_menu_id()
     focused(mut w, mut s, folder.child("button"))
     press(mut w, mut s, .Down, ui.Mods {})
     wait(mut w, mut s)
@@ -117,37 +121,36 @@ test "Escape closes a menu and gives the keyboard back" {
     assert w.focused() == folder.child("button")
 }
 
-test "a row shows what else it can do to the keyboard, and Tab reaches it" {
+test "a received file shows what else it can do to the keyboard, and Tab reaches it" {
     let s = received()
     let w = opened(mut s)
-    let row = grayscale.files.waiting_row("a.txt")
+    let tile = tile_of(s, "a.txt")
     wait(mut w, mut s)
-    focused(mut w, mut s, row)
-    assert s.theme.held == row.child("main").child("side")
+    focused(mut w, mut s, tile)
+    assert s.theme.held == tile.child("signs").child("line")
     press(mut w, mut s, .Tab, ui.Mods {})
     press(mut w, mut s, .Tab, ui.Mods {})
-    assert w.focused() == row.child("main").child("side").child("delete").child("button")
+    assert w.focused() == tile.child("signs").child("line").child("delete")
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.overlay is .Confirm(_)
     assert s.files.saving("a.txt") is .None
 }
 
-test "a row stops offering its actions once the keyboard has left it" {
+test "a received file stops offering its actions once the keyboard has left it" {
     let s = received()
     let w = opened(mut s)
     wait(mut w, mut s)
-    let body = grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("body")
-    focused(mut w, mut s, body.child("received").child("file-a.txt"))
+    focused(mut w, mut s, tile_of(s, "a.txt"))
     assert !s.theme.held.is_none()
     focused(mut w, mut s, ui.Id.none())
     wait(mut w, mut s)
     assert s.theme.held.is_none()
 }
 
-test "clicking a received file opens it without saving it, and Escape returns to its row" {
+test "clicking a received file opens it without saving it, and Escape returns to its tile" {
     let s = received()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 344.0)
+    click(mut w, mut s, 340.0, 180.0)
     let .Some(viewer) = s.folders.viewer else { assert false; return }
     assert viewer.subject().name == "a.txt"
     assert s.files.saving("a.txt") is .None
@@ -156,14 +159,14 @@ test "clicking a received file opens it without saving it, and Escape returns to
     wait(mut w, mut s)
     wait(mut w, mut s)
     assert s.folders.viewer is .None
-    assert w.focused() == grayscale.files.waiting_row("a.txt")
+    assert w.focused() == tile_of(s, "a.txt")
 }
 
-test "a received file is saved from its row with the keyboard" {
+test "a received file is saved from its tile with the keyboard" {
     let s = received()
     let w = opened(mut s)
     wait(mut w, mut s)
-    focused(mut w, mut s, grayscale.files.waiting_row("a.txt"))
+    focused(mut w, mut s, tile_of(s, "a.txt"))
     press(mut w, mut s, .Tab, ui.Mods {})
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.files.saving("a.txt") is .Some(_)

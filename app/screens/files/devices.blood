@@ -59,15 +59,16 @@ pub fn Choice.current(c: Choice) -> Option<str> {
 priv fn named(w: grayscale.World, id: str) -> str { match w.device(id) { .Some(peer) => std.text.lower(peer.name), .None => "" } }
 
 priv fn by_reach(w: grayscale.World) -> (Vec<str>, Vec<str>) {
-    let open: Vec<str> = []
-    let closed: Vec<str> = []
+    let open: Vec<(str, str)> = []
+    let closed: Vec<(str, str)> = []
     for peer in w.devices() {
         if w.is_this(peer) { continue }
-        if reach(w, peer) is .Open { open.push(peer.id.clone()) } else { closed.push(peer.id.clone()) }
+        let one = (std.text.lower(peer.name), peer.id.clone())
+        if reach(w, peer) is .Open { open.push(move one) } else { closed.push(move one) }
     }
-    open.sort_by { (a: str, b: str) -> Ordering => named(w, a).cmp(named(w, b)) }
-    closed.sort_by { (a: str, b: str) -> Ordering => named(w, a).cmp(named(w, b)) }
-    (move open, move closed)
+    open.sort_by { (a: (str, str), b: (str, str)) -> Ordering => a.0.cmp(b.0) }
+    closed.sort_by { (a: (str, str), b: (str, str)) -> Ordering => a.0.cmp(b.0) }
+    ([one.1.clone() for one in open], [one.1.clone() for one in closed])
 }
 
 pub fn receivers(w: grayscale.World) -> Vec<str> {

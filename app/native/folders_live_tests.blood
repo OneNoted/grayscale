@@ -30,7 +30,7 @@ fn step_into(mut s: grayscale.State, name: str) needs { tailscale.Daemon, std.sy
 test "the second click of a double click doesn’t press what just opened" {
     let s = received()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 344.0)
+    click(mut w, mut s, 340.0, 180.0)
     assert s.folders.is_viewing() && s.folders.settling
     click(mut w, mut s, 1_021.0, 32.0)
     assert s.files.saving("a.txt") is .None
@@ -60,7 +60,7 @@ test "folders open from the front page down to a picture and a script" {
                 let s = at_home(den)?
                 s.folders.at = "127.0.0.1:${port.load(.Acquire)}"
                 told(mut s, .Ask(.Go(.Files)))
-                told(mut s, .Folders(.Show(true)))
+                told(mut s, .Folders(.Front))
                 look_on(mut s)
                 carry_on(mut s, den.path(".settings"))
                 let shares: Vec<tailscale.RemoteShare> = []

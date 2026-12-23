@@ -14,7 +14,7 @@ pub fn Theme.dot<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, lit: bool) {
 }
 
 @derive(Copy, Eq)
-pub enum Status { Talking { ink: Ink }, On, Off, Gone, Plain }
+pub enum Status { Talking { ink: Ink }, On, Off, Hollow { ink: Ink }, Gone, Plain }
 
 pub fn Theme.status<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, status: Status) {
     v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut c =>
@@ -26,6 +26,7 @@ pub fn Theme.status<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, status: Status
             }
             .On => c.line(at, at, ui.canvas.StrokeStyle { width: 7.5, ink: t.c.success, caps: ui.CAP_ROUND })
             .Off => c.arc(at, 3.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5, ink: t.c.edge })
+            .Hollow(ink) => c.arc(at, 3.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5, ink: t.ink(ink) })
             .Gone => t.glyphs.paint(mut c, .Key, ui.canvas.Pt.new(1.0, 1.0), 12.0, t.c.edge)
             .Plain => c.line(at, at, ui.canvas.StrokeStyle { width: 5.0, ink: t.c.track, caps: ui.CAP_ROUND })
         }

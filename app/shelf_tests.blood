@@ -1,0 +1,156 @@
+namespace grayscale.tests
+
+fn arrived_file(name: str, size: u64 = 400_000) -> tailscale.WaitingFile { tailscale.WaitingFile { name: name.clone(), size } }
+
+fn at_files(files: Vec<tailscale.WaitingFile>) -> grayscale.State {
+    let s = sharing()
+    s.folders.at = "127.0.0.1:9"
+    told(mut s, .Ask(.Go(.Files)))
+    answered(mut s, .Waiting(files.clone()))
+    move s
+}
+
+fn filling(s: grayscale.State) -> Vec<str> {
+    let names: Vec<str> = []
+    for glance in s.folders.running {
+        if glance.errand.fills() is .Some(source) && source is .Waiting(name) { names.push(name.clone()) }
+    }
+    move names
+}
+
+fn fill(mut s: grayscale.State, soft: bool = false) {
+    for glance in s.folders.running.clone() {
+        match glance.errand {
+            .Tile { .. } => told(mut s, .Peeked(.Hung { id: glance.id, image: image_of(glance.id), w: 170, h: 170, from_w: 4_000, from_h: 3_000, soft }))
+            .Excerpt { .. } => told(mut s, .Peeked(.Came { id: glance.id, sight: .Read(grayscale.folders.Words { text: "ok", whole: 2 }) }))
+            _ => {}
+        }
+    }
+}
+
+test "arrived files are looked into one after the other, and only those that can be shown" {
+    let s = at_files([arrived_file("a.jpg"), arrived_file("plan.pdf"), arrived_file("deploy.log"), arrived_file("b.png")])
+    assert filling(s) == ["a.jpg"]
+    fill(mut s)
+    assert filling(s) == ["deploy.log"]
+    fill(mut s)
+    assert filling(s) == ["b.png"]
+    fill(mut s)
+    assert filling(s).is_empty()
+    assert s.folders.album.shots.len() == 2 && s.folders.album.excerpts.len() == 1
+    assert s.files.commands.is_empty()
+}
+
+test "a small picture is sharpened only after every tile has something to show" {
+    let s = at_files([arrived_file("a.jpg"), arrived_file("b.jpg")])
+    fill(mut s, true)
+    assert filling(s) == ["b.jpg"]
+    fill(mut s, true)
+    assert s.folders.running.any { glance => glance.errand is .Tile { sharp, .. } && sharp }
+    assert filling(s) == ["a.jpg"]
+}
+
+test "only the files on the page are held, and turning the page gives the others back" {
+    let s = at_files([arrived_file("p${10 + i}.jpg") for i in 0..20])
+    let shelf = s.files.shelf(s.world)
+    let most = shelf.end - shelf.first
+    assert shelf.first == 0 && most == shelf.across
+    for _ in 0..30 { fill(mut s) }
+    assert s.folders.album.shots.len() == most && filling(s).is_empty()
+    told(mut s, .Files(.Leaf(1)))
+    assert s.folders.freed.len() == most && s.folders.album.shots.is_empty()
+    assert filling(s) == ["p${10 + most}.jpg"]
+    for _ in 0..30 { told(mut s, .Files(.Leaf(1))) }
+    let last = s.files.shelf(s.world)
+    assert last.end == 20 && last.first < 20
+    told(mut s, .Files(.Leaf(-100)))
+    assert s.files.shelf(s.world).first == 0
+}
+
+test "leaving Files gives back every picture and text, and stops what was on its way" {
+    let s = at_files([arrived_file("a.jpg"), arrived_file("notes.txt"), arrived_file("b.jpg")])
+    fill(mut s)
+    fill(mut s)
+    let late = s.folders.running[s.folders.running.len() - 1].id
+    told(mut s, .Ask(.Go(.Overview)))
+    assert s.folders.album.shots.is_empty() && s.folders.album.excerpts.is_empty() && s.folders.running.is_empty()
+    assert s.folders.freed.len() == 1 && s.folders.commands.contains(.Stop(late))
+    told(mut s, .Ask(.Go(.Files)))
+    assert filling(s) == ["a.jpg"]
+}
+
+test "a new file under an old name never wears the old picture" {
+    let s = at_files([arrived_file("a.jpg", 400_000)])
+    fill(mut s)
+    answered(mut s, .Waiting([arrived_file("a.jpg", 900_000)]))
+    assert s.folders.album.shots.is_empty() && s.folders.freed.len() == 1
+    assert filling(s) == ["a.jpg"]
+}
+
+test "a saved file keeps its picture, and is never read again" {
+    let s = at_files([arrived_file("a.jpg"), arrived_file("b.jpg")])
+    fill(mut s)
+    fill(mut s)
+    told(mut s, .Files(.Save("a.jpg")))
+    let id = s.files.transfers[0].load.id
+    news(mut s, .Ended { id, ending: .Saved("/home/mira/Downloads/a.jpg") })
+    let shelf = s.files.shelf(s.world)
+    assert [cell.name.clone() for cell in shelf.cells] == ["b.jpg", "a.jpg"]
+    assert shelf.cells[1].path == "/home/mira/Downloads/a.jpg"
+    assert s.folders.album.find("waiting/a.jpg") is .Some(_) && filling(s).is_empty()
+    told(mut s, .Files(.Forget(true)))
+    assert s.files.shelf(s.world).cells.len() == 1 && s.folders.album.find("waiting/a.jpg") is .None
+}
+
+test "a file that couldn't be shown is not asked for again" {
+    let s = at_files([arrived_file("a.jpg"), arrived_file("b.txt")])
+    told(mut s, .Peeked(.Came { id: s.folders.running[0].id, sight: .Heavy }))
+    assert filling(s) == ["b.txt"]
+    told(mut s, .Peeked(.Came { id: s.folders.running[0].id, sight: .Unclear }))
+    assert filling(s).is_empty()
+    told(mut s, .Files(.Leaf(0)))
+    assert filling(s).is_empty()
+}
+
+test "the devices someone sends to most come first, then their own, and it is remembered" {
+    let s = sharing()
+    assert s.files.ranked(s.world) == grayscale.files.receivers(s.world)
+    let account = s.world.account()
+    for device in ["n6", "n7", "n7"] { s.files.places.note_receiver(account, device) }
+    assert s.files.ranked(s.world)[0] == "n7" && s.files.ranked(s.world)[1] == "n6"
+    let kept = grayscale.files.read_receivers(grayscale.files.write_receivers(s.files.places.receivers))
+    assert kept == s.files.places.receivers
+    assert grayscale.files.read_receivers("a\tn1\tx\n\nnonsense\n\t\t1\na\tn2\t4\n") == [grayscale.files.Receiver { account: "a", device: "n2", count: 4 }]
+    s.files.places.receivers = [grayscale.files.Receiver { account: "someone else", device: "n7", count: 9 }]
+    assert s.files.ranked(s.world) == grayscale.files.receivers(s.world)
+}
+
+test "what is on the way says how far, how fast and how long" {
+    assert grayscale.files.part_of(1_200_000_000, 1_900_000_000) == "1.2 of 1.9 GB"
+    assert grayscale.files.part_of(640_000, 48_000_000) == "640 KB of 48 MB"
+    assert grayscale.files.part_of(5_000, 0) == "5.0 KB so far"
+    let load = grayscale.files.Load { id: 1, name: "a.zip", peer: "nas", errand: .Send { device: "n1", path: "/a.zip" } }
+    let x = grayscale.files.Transfer { load, size: 1_900_000_000, stage: .Moving(grayscale.files.Pace { bytes: 1_200_000_000, speed: 38_000_000.0 }) }
+    assert x.progress_words() == "1.2 of 1.9 GB, 38 MB/s, 18 seconds left"
+}
+
+test "the front page asks who shares folders once a minute at most" {
+    let s = at_files([])
+    s.world.known.may_open_folders = true
+    let finds = searches(s)
+    s.folders.running = []
+    told(mut s, .Ask(.Go(.Overview)))
+    told(mut s, .Ask(.Go(.Files)))
+    assert searches(s) <= std.num.max(finds, 1)
+    s.folders.others = .Ready { shares: [], silent: [] }
+    s.folders.running = []
+    told(mut s, .Ask(.Go(.Overview)))
+    told(mut s, .Ask(.Go(.Files)))
+    assert searches(s) == 0
+    told(mut s, .Ask(.Go(.Overview)))
+    s.world.now.ns += 61_000_000_000
+    told(mut s, .Ask(.Go(.Files)))
+    assert searches(s) == 1
+}
+
+fn searches(s: grayscale.State) -> u64 { [1u64 for glance in s.folders.running if glance.errand is .Find(_)].len() }

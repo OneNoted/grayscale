@@ -144,7 +144,7 @@ test "a pretend tailnet and computer fill the exposure list and the findings" {
     }
 }
 
-test "making a public page private moves it to the tailnet on Exposure" {
+test "making a public page private moves it to the tailnet on Services" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("grayscale")?
         defer std.r#test.TempDir.close_quiet(move folder)
@@ -156,14 +156,14 @@ test "making a public page private moves it to the tailnet on Exposure" {
             defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
-                let s = State { screen: .Exposure, proc: den.path("proc") }
+                let s = State { screen: .Serve, proc: den.path("proc") }
                 grayscale.tests.caught_up(mut s, look()?, 10)
                 grayscale.tests.carry_on(mut s, settings)
                 let before = s.world.watch.exposed.clone() ?? exposure.Report { things: [], unseen: [] }
                 assert before.within(.Internet).len() == 1
                 assert s.world.watch.findings.any { finding => finding.fact is .Public { .. } }
                 let open = s.world.watch.entries.find_index({ entry => entry.funnel }) ?? 0
-                grayscale.tests.told(mut s, .Exposed(.Ask(.Serve(.Unpublish(s.world.watch.entries[open].clone())))))
+                grayscale.tests.told(mut s, .Serve(.Ask(.Serve(.Unpublish(s.world.watch.entries[open].clone())))))
                 grayscale.tests.carry_on(mut s, settings)
                 let .Some(after) = s.world.watch.exposed else { assert false; return }
                 assert after.within(.Internet).is_empty()

@@ -16,7 +16,6 @@ pub struct State {
     pub at: str = ""
     pub account: str = ""
     pub tailnet: str = ""
-    pub open: bool = false
     pub others: Others = .Unread
     pub own: Own = .Unread
     pub rooms: Vec<Room> = []
@@ -27,7 +26,10 @@ pub struct State {
     pub commands: Vec<Command> = []
     pub freed: Vec<ui.ImageId> = []
     pub running: Vec<Glance> = []
+    pub tray: Vec<Laid> = []
+    side: u64 = 0
     stale: bool = false
+    found_at: i64 = 0
     away: bool = true
     pub settling: bool = false
     scale: f32 = 1.0
@@ -37,7 +39,7 @@ pub struct State {
 @derive(Eq)
 pub enum Msg {
     Ask { ask: grayscale.Ask }
-    Show { open: bool }
+    Front
     FindAgain
     Enter { path: Vec<str> }
     Back
@@ -83,18 +85,18 @@ pub fn State.call_off(mut s: State, unwanted: |Errand| -> bool) {
 pub fn State.rest(mut s: State) {
     s.away = true
     s.settling = false
-    if s.running.is_empty() && s.album.shots.is_empty() && s.viewer is .None { return }
+    s.stale = true
+    if s.running.is_empty() && s.album.shots.is_empty() && s.album.excerpts.is_empty() && s.album.fates.is_empty() && s.viewer is .None { return }
     s.call_off { _errand => true }
     s.freed.append_copy([shot.image for shot in s.album.shots])
     s.album = Album {}
     s.close_at_once()
-    s.stale = true
 }
 
 pub fn State.leave(mut s: State) {
     s.rest()
     s.rooms = []
-    s.open = false
+    s.tray = []
 }
 
 pub fn State.forget(mut s: State) {

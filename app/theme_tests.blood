@@ -37,6 +37,30 @@ test "text keeps its contrast at every step between grey and colour" {
     }
 }
 
+fn unreadable_tint(c: grayscale.Palette) -> bool {
+    for step in 0..11u64 {
+        for at in 0..8u64 {
+            let tint = c.tint(at, step.to_f32() / 10.0)
+            if grayscale.contrast(tint.ink, tint.ground) < 4.5 { return true }
+        }
+    }
+    false
+}
+
+test "every letter tile reads in light, dark, grey and the desktop's colours, and loses its colour with the rest" {
+    let all = [grayscale.Palette.of(.Dark), grayscale.Palette.of(.Light), grayscale.Palette.dressed(dusk())].to_vec()
+    for ground in [0x1B2420u32, 0xF4F0E8, 0x2C333E, 0xFFFFFF, 0x000000, 0x3A1020] { all.push(grayscale.Palette.dressed(grayscale.Tones { ground, text: if ground > 0x800000 { 0x202020 } else { 0xE0E0E0 }, accent: 0x5AA0E0 })) }
+    for c in all {
+        assert !unreadable_tint(c)
+        assert is_grey(c.tint(3, 0.0).ink) && is_grey(c.tint(3, 0.0).ground)
+    }
+}
+
+test "a tile's colour and letter belong to the name" {
+    assert grayscale.tint_of("Grafana") == 6 && grayscale.tint_of("Field notes") == 4
+    assert [grayscale.letter_of(name) for name in ["grafana", "“Back on Monday”", "(3) Inbox", "éclair", "…"]] == ["G", "B", "3", "É", "…"]
+}
+
 test "the colour follows the connection" {
     let s = connected()
     assert s.world.journey().has_colour()

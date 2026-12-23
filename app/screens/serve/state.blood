@@ -17,6 +17,9 @@ pub enum Dialog {
     Restore { removed: Vec<tailscale.Removed> }
 }
 
+@derive(Copy, Eq)
+pub enum Within { Everything, Step { reach: exposure.Reach }, Empty }
+
 pub struct State {
     pub shares: Shares = .Unread
     pub draft: Draft = Draft {}
@@ -25,6 +28,8 @@ pub struct State {
     pub shown: Vec<tailscale.Served> = []
     pub changing: bool = false
     pub home: str = ""
+    pub within: Within = .Everything
+    from_list: bool = false
     services_at: i64 = 0
 }
 
@@ -51,6 +56,9 @@ pub enum Msg {
     Unpublish { entry: tailscale.Served }
     Republish { entry: tailscale.Served, beside: Vec<str> }
     Close
+    Within { within: Within }
+    ShowEmpty
+    ShareApp { number: u64, program: str }
 }
 
 pub fn State.entries(s: State) -> Vec<tailscale.Served> { if s.shares is .Ready(entries) { entries.clone() } else { [] } }

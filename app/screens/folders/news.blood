@@ -28,7 +28,7 @@ priv fn State.hang(mut s: State, errand: Errand, image: ui.ImageId, wide: u64, t
             if s.viewer is .None { s.freed.push(image); return }
             s.hang_sheet(Sheet { key: key_of(source), image, w: wide, h: tall, from_w, from_h, full: size is .Whole }, w)
         }
-        .Find(_) | .List(_) | .Read { .. } => s.freed.push(image)
+        .Find(_) | .List(_) | .Read { .. } | .Excerpt { .. } => s.freed.push(image)
     }
 }
 
@@ -46,6 +46,7 @@ priv fn State.judge(mut s: State, errand: Errand, move fate: Fate) {
             }
         }
         .Read { source, .. } => { let key = key_of(source); s.with_viewer { mut v => v.fates.insert(key.clone(), fate.clone()) } }
+        .Excerpt { source, .. } => s.album.fates.insert(key_of(source), move fate)
         .Find(_) | .List(_) => {}
     }
 }
@@ -63,6 +64,7 @@ priv fn State.learn(mut s: State, errand: Errand, move sight: Sight, w: grayscal
         .Unclear => { s.judge(errand, .Unclear); s.arrange(w) }
         .Heavy => s.judge(errand, .Heavy)
         .Read(words) => {
+            if errand is .Excerpt { source, .. } { s.album.excerpts.insert(key_of(source), move words); return }
             s.with_viewer { mut v =>
                 if errand is .Read { source, .. } && key_of(source) == key_of(v.subject().source) {
                     v.words = .Some(words.clone())

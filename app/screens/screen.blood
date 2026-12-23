@@ -1,9 +1,9 @@
 namespace grayscale
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Overview, Devices, Exits, Files, Serve, Exposure, Network, Accounts, Settings }
+pub enum Screen { Overview, Devices, Exits, Files, Serve, Network, Accounts, Settings }
 
-priv const ALL: [Screen; 9] = [.Overview, .Devices, .Exits, .Files, .Serve, .Exposure, .Network, .Accounts, .Settings]
+priv const ALL: [Screen; 8] = [.Overview, .Devices, .Exits, .Files, .Serve, .Network, .Accounts, .Settings]
 
 pub fn screens() -> Vec<Screen> { [screen for screen in ALL if screen.is_built()] }
 
@@ -13,7 +13,6 @@ priv fn Screen.is_built(s: Screen) -> bool {
         .Exits => exits.BUILT
         .Files => files.BUILT
         .Serve => serve.BUILT
-        .Exposure => exposed.BUILT
         .Network => network.BUILT
         .Accounts => accounts.BUILT
         .Settings => settings.BUILT
@@ -27,7 +26,6 @@ pub fn Screen.title(s: Screen) -> str {
         .Exits => "Exit nodes"
         .Files => "Files"
         .Serve => "Services"
-        .Exposure => "Exposure"
         .Network => "Network"
         .Accounts => "Accounts"
         .Settings => "Settings"
@@ -41,7 +39,6 @@ pub fn Screen.icon(s: Screen) -> Icon {
         .Exits => .Exit
         .Files => .Files
         .Serve => .Serve
-        .Exposure => .Globe
         .Network => .Network
         .Accounts => .Person
         .Settings => .Settings
@@ -49,6 +46,7 @@ pub fn Screen.icon(s: Screen) -> Icon {
 }
 
 pub fn Screen.named(name: str) -> Option<Screen> {
+    if name == "exposure" { return .Some(.Serve) }
     for screen in screens() { if std.text.lower(screen.title()).replace(" ", "-") == name { return .Some(screen) } }
     .None
 }
@@ -57,7 +55,7 @@ pub fn Screen.works_during(s: Screen, j: Journey) -> bool {
     match s {
         .Accounts => j is .SignedOut | .Browser(_) | .Approval | .Stopped | .Starting | .Switching(_)
         .Settings => j is .Approval | .Stopped | .Starting
-        .Exposure => j is .SignedOut | .Browser(_) | .Approval | .Stopped | .Starting
-        .Overview | .Devices | .Exits | .Files | .Serve | .Network => false
+        .Serve => j is .SignedOut | .Browser(_) | .Approval | .Stopped | .Starting
+        .Overview | .Devices | .Exits | .Files | .Network => false
     }
 }
