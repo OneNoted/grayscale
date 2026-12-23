@@ -11,7 +11,7 @@ priv const CLOSEST: f32 = 4.0
 @derive(Eq, Show)
 pub struct Subject { pub source: Source, pub name: str, pub kind: Kind, pub size: u64 = 0, pub changed: i64 = 0, pub place: str = "" }
 
-pub struct Sheet { pub key: str, pub image: ui.ImageId, pub w: u64, pub h: u64, pub from_w: u64, pub from_h: u64, pub full: bool = false }
+pub struct Sheet { pub key: str, pub image: ui.ImageId, pub w: u64, pub h: u64, pub from_w: u64, pub from_h: u64, pub full: bool = false, pub dated: bool = false }
 
 pub struct Viewer {
     pub subjects: Vec<Subject>
@@ -196,7 +196,8 @@ pub fn State.look_closer(mut s: State, w: grayscale.World) {
         match subject.kind {
             .Picture => match viewer.sheet(key) {
                 .None => wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size })
-                .Some(sheet) => if viewer.zoom > 1.05 && !sheet.full && sheet.from_w > sheet.w + 2 { wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size: .Whole }) }
+                .Some(sheet) => if sheet.dated { wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size }) }
+                    else if viewer.zoom > 1.05 && !sheet.full && sheet.from_w > sheet.w + 2 { wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size: .Whole }) }
             }
             .Words => if viewer.words is .None { wants.push(.Read { source: subject.source.clone(), name: subject.name.clone() }) }
             .Folder | .Playable | .Other => {}
@@ -206,7 +207,7 @@ pub fn State.look_closer(mut s: State, w: grayscale.World) {
         for i in near {
             let other = viewer.subjects[i].clone()
             let its = key_of(other.source)
-            if i == at || other.size > EASY || !(other.kind is .Picture) || viewer.sheet(its) is .Some(_) || viewer.fates.contains(its) { continue }
+            if i == at || other.size > EASY || !(other.kind is .Picture) || (viewer.sheet(its) is .Some(known) && !known.dated) || viewer.fates.contains(its) { continue }
             wants.push(.Sheet { source: other.source.clone(), bytes: other.size, size })
         }
     }

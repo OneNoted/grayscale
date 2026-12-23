@@ -112,9 +112,12 @@ pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscal
 }
 
 pub fn State.arrange(mut s: State, w: grayscale.World) {
-    if std.mem.replace(mut s.scale, w.window.scale) != w.window.scale {
+    let sharper = std.mem.replace(mut s.scale, w.window.scale) != w.window.scale
+    if sharper {
         s.freed.append_copy([shot.image for shot in s.album.shots])
         s.album = Album {}
+        s.call_off { errand => errand is .Tile { .. } | .Sheet { .. } }
+        s.with_viewer { mut v => for sheet in mut v.sheets { sheet.dated = true } }
     }
     let unclear: Vec<str> = []
     s.album.fates.for_each { key, fate => if fate is .Unclear { unclear.push(key.clone()) } }
@@ -124,4 +127,5 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     }
     s.with_viewer { mut v => { v.wrap(w); v.clamp(w) } }
     s.plan(w)
+    if sharper { s.look_closer(w) }
 }

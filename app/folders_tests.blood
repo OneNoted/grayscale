@@ -388,3 +388,35 @@ test "pictures being opened at the same time share one budget, and a call-off en
     go.close()
     stop.close()
 }
+
+test "moving to a sharper display starts over with what was on its way, and with the open picture" {
+    let s = inside(pictures(8))
+    let old = [glance.id for glance in s.folders.running]
+    told(mut s, .Resized(ui.WindowInfo { w: s.world.window.w, h: s.world.window.h, scale: 2.0 }))
+    for id in old { assert s.folders.commands.contains(.Stop(id)) }
+    assert tiles(s).len() == grayscale.folders.HANDS
+    assert s.folders.running.any { glance => glance.errand is .Tile { side, .. } && side > 300 }
+    told(mut s, .Peeked(.Hung { id: old[0], image: image_of(old[0]), w: 170, h: 170, from_w: 400, from_h: 400, soft: false }))
+    assert s.folders.album.shots.is_empty() && s.folders.freed.len() == 1
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1003.jpg"))))
+    hang_all(mut s, 900)
+    while !sheets(s).is_empty() { hang_all(mut s, 900) }
+    told(mut s, .Resized(ui.WindowInfo { w: s.world.window.w, h: s.world.window.h, scale: 1.0 }))
+    assert sheets(s) == ["p1003.jpg"]
+    let .Some(viewer) = s.folders.viewer else { assert false; return }
+    assert viewer.sheets.len() == 3
+    while !sheets(s).is_empty() { hang_all(mut s, 900) }
+    let .Some(after) = s.folders.viewer else { assert false; return }
+    assert after.sheets.len() == 3 && !after.sheets.any({ sheet => sheet.dated })
+}
+
+test "closing the window right after something opened doesn’t eat the next click" {
+    let s = inside(pictures(2))
+    assert s.folders.settling
+    s.folders.rest()
+    assert !s.folders.settling
+    let idle = looking_at_folders()
+    idle.folders.settling = true
+    idle.folders.rest()
+    assert !idle.folders.settling
+}
