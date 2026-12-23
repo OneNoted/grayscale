@@ -7,7 +7,7 @@ priv const TILE_MS: u64 = 45_000
 pub const EXCERPT: u64 = 2_048
 
 @derive(Eq, Show)
-pub enum Source { Shared { path: Vec<str> }, Waiting { name: str } }
+pub enum Source { Shared { path: Vec<str> }, Waiting { name: str, turn: u64 = 0 } }
 
 @derive(Eq, Show)
 pub enum Errand {
@@ -51,7 +51,7 @@ pub fn Glance.perform(g: Glance, purse: Purse, stop: std.sync.WaitFlag) -> Sight
             .Sheet { source, bytes, size } => {
                 let limit = if bytes > EASY { MOST } else { EASY }
                 if bytes > limit { return .Heavy }
-                let .Some(start) = g.piece(source, 0, if source is .Waiting(_) { limit } else { std.num.max(bytes, START) }, .None, stop)? else { return .Stopped }
+                let .Some(start) = g.piece(source, 0, if source is .Waiting { .. } { limit } else { std.num.max(bytes, START) }, .None, stop)? else { return .Stopped }
                 if start.whole > limit { return .Heavy }
                 let .Some(whole) = g.finish(source, move start, .None, stop)? else { return .Stopped }
                 drawn(whole, size, preview.read_notes(whole).turn, purse, stop)
@@ -130,7 +130,7 @@ priv fn Glance.piece(g: Glance, source: Source, from: u64, length: u64, within_m
 {
     match source {
         .Shared(path) => tailscale.read_remote(g.at, path, from, length, within_ms, stop)?
-        .Waiting(name) => {
+        .Waiting { name, .. } => {
             if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }
             let .Some(bytes) = tailscale.read_waiting(name, from + length + 1, stop)? else { return .None }
             if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }

@@ -43,7 +43,8 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
         .Deleted => return [read_again()]
         .Waiting(files) => {
             let fresh: Vec<tailscale.WaitingFile> = []
-            if s.known is .Some(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
+            if s.known is .Some(known) { fresh = [file.clone() for file in files if !known.contains(file)] }
+            s.count_turns(files)
             s.known = .Some(files.clone())
             s.inbox = .Ready(move files)
             let asks = if shown { [] } else { announce(fresh) }
@@ -63,6 +64,14 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
         }
     }
     []
+}
+
+priv fn State.count_turns(mut s: State, files: Vec<tailscale.WaitingFile>) {
+    let known: Vec<tailscale.WaitingFile> = match s.known { .Some(known) => known.clone(), .None => [] }
+    let turns: Map<str, u64> = Map.new()
+    for x in s.transfers { if x.is_save() { turns.insert(x.load.name.clone(), s.turn_of(x.load.name)) } }
+    for file in files { turns.insert(file.name.clone(), if known.contains(file) || !s.turns.contains(file.name) { s.turn_of(file.name) } else { s.turn_of(file.name) + 1 }) }
+    s.turns = move turns
 }
 
 priv fn State.fill(mut s: State, folder: str, listing: Listing, w: grayscale.World) {

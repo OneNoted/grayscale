@@ -37,3 +37,15 @@ test "the button above a filtered list stops what the list shows, and nothing el
     let jobs = changes(s)
     assert jobs.len() == 1 && jobs[0] is .Serve(.Change { change: .Remove(gone), .. }) && gone == [shared(8443, "/", false), shared(10_000, "/", false)]
 }
+
+test "the viewer offers to save a new file, although one with its name was saved before" {
+    let s = saved_once(100_000)
+    answered(mut s, .Waiting([arrived_file("a.jpg", 100_000)]))
+    fill(mut s)
+    let w = opened(mut s)
+    told(mut s, .Files(.Look("a.jpg")))
+    w.invalidate()
+    wait(mut w, mut s)
+    let acts = grayscale.page_id().child("files-space").child("viewing").child("viewer").child("bar").child("acts")
+    assert w.rect_of(acts.child("save")) is .Some(_) && w.rect_of(acts.child("saved")) is .None
+}

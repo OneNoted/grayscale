@@ -17,7 +17,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             let .Some(at) = files.find_index { file => file.name == name } else { return [] }
             let series = [files[at].clone()].to_vec()
             if grayscale.folders.kind_of(name) is .Picture { series = [file.clone() for file in files if grayscale.folders.kind_of(file.name) is .Picture] }
-            let subjects = [grayscale.folders.Subject { source: .Waiting(file.name.clone()), name: file.name.clone(), kind: grayscale.folders.kind_of(file.name), size: file.size, place: "Received" } for file in series]
+            let subjects = [grayscale.folders.Subject { source: .Waiting { name: file.name.clone(), turn: s.turn_of(file.name) }, name: file.name.clone(), kind: grayscale.folders.kind_of(file.name), size: file.size, place: "Received" } for file in series]
             return [.Folders(.View { at: subjects.find_index({ subject => subject.name == name }) ?? 0, subjects, back: s.tile_id(name, w) })]
         }
         .Fetch { at, path, size } => {
@@ -203,6 +203,7 @@ priv fn State.size_of(s: State, name: str) -> u64 {
 priv fn State.save(mut s: State, name: str, size: u64, account: str) {
     if s.saving(name) is .Some(_) { return }
     s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves), account)
+    s.transfers[0].turn = s.turn_of(name)
 }
 
 priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str, account: str, group: u64 = 0) {

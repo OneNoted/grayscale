@@ -5,12 +5,12 @@ priv const PRINT: f32 = 8.5
 
 priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
     let name = cell.name.clone()
-    let key = "file-$name"
+    let key = cell.key()
     let tile = v.scope_id().child(key).child("tile")
     let id = tile.child("picture")
     let signs = id.child("signs").child("line")
     let saved = !cell.path.is_empty()
-    let x: Option<Transfer> = if saved { .None } else { match s.try_at(name) { .Some(x) => .Some(x.to_owned()), .None => .None } }
+    let x: Option<Transfer> = if saved { .None } else { match s.try_at(name, cell.turn) { .Some(x) => .Some(x.to_owned()), .None => .None } }
     let moving = x is .Some(going) && !going.is_over()
     let why = if x is .Some(failed) && failed.stage is .Over(.Refused(_)) { failed.fact(false) } else { "" }
     let over = v.hover_within(id) || t.held == signs || t.open == tile
@@ -26,7 +26,7 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
             v.stack("picture", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: frame }) { mut v =>
                 v.on_click(if saved { .Open(cell.path.clone()) } else { .Look(name.clone()) })
                 v.describe(0, "$name, ${if saved { "saved" } else { value }}")
-                draw_inside(name, f, t, size, mut v)
+                draw_inside(cell, f, t, size, mut v)
                 if x is .Some(going) && moving { draw_part(going, t, size, mut v) }
                 v.col("signs", ui.Box { pad: ui.Insets { top: 8.0, right: 8.0 } }) { mut v =>
                     v.row("line", ui.Box { h: .Fixed(30.0), gap: 4.0, justify: .End }) { mut v =>
@@ -61,8 +61,9 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
     }
 }
 
-priv fn draw_inside(name: str, f: grayscale.folders.State, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
-    let key = grayscale.folders.key_of(.Waiting(name.clone()))
+priv fn draw_inside(cell: Cell, f: grayscale.folders.State, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
+    let name = cell.name.clone()
+    let key = grayscale.folders.key_of(.Waiting { name: name.clone(), turn: cell.turn })
     if f.album.find(key) is .Some(shot) { grayscale.folders.draw_covering(shot.image, shot.w.to_f32(), shot.h.to_f32(), size.w, size.h, mut v); return }
     if f.album.excerpts.get_view(key) is .Some(words) && !words.text.trim().is_empty() {
         v.col("print", ui.Box { pad: ui.Insets { left: 13.0, right: 13.0, top: 12.0 }, style: v.style(ui.Style { opacity: 0.72 }) }) { mut v => grayscale.folders.draw_print(words, ui.Size { w: size.w - 26.0, h: size.h - 20.0 }, PRINT, LINE, t, mut v) }

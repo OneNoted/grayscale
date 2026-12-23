@@ -8,7 +8,11 @@ pub const TILE_GAP: f32 = 14.0
 priv const MOST_ACROSS: u64 = 6
 
 @derive(Eq, Show)
-pub struct Cell { pub name: str, pub size: u64, pub path: str = "" }
+pub struct Cell { pub name: str, pub turn: u64 = 0, pub size: u64, pub path: str = "" }
+
+pub fn told_apart(name: str, turn: u64) -> str { if turn == 0 { name.clone() } else { "$name/$turn" } }
+
+pub fn Cell.key(cell: Cell) -> str { "file-${told_apart(cell.name, cell.turn)}" }
 
 pub struct Shelf { pub cells: Vec<Cell>, pub across: u64, pub first: u64, pub end: u64, pub tile: ui.Size }
 
@@ -17,8 +21,8 @@ pub fn is_split(room: f32) -> bool { room - SIDE - BETWEEN >= LEAST }
 pub fn main_width(room: f32) -> f32 { if is_split(room) { room - SIDE - BETWEEN } else { room } }
 
 pub fn State.shelf(s: State, w: grayscale.World) -> Shelf {
-    let cells = [Cell { name: file.name.clone(), size: file.size } for file in s.waiting()]
-    for x in s.transfers { if x.is_save() && x.stage is .Over(.Saved(path)) { cells.push(Cell { name: x.load.name.clone(), size: x.size, path: path.clone() }) } }
+    let cells = [Cell { name: file.name.clone(), turn: s.turn_of(file.name), size: file.size } for file in s.waiting()]
+    for x in s.transfers { if x.is_save() && x.stage is .Over(.Saved(path)) { cells.push(Cell { name: x.load.name.clone(), turn: x.turn, size: x.size, path: path.clone() }) } }
     let width = main_width(w.room_width())
     let across = grayscale.columns(width, TILE_LEAST, TILE_GAP, MOST_ACROSS)
     let tile = grayscale.column_width(width, across, TILE_GAP)
@@ -29,7 +33,7 @@ pub fn State.shelf(s: State, w: grayscale.World) -> Shelf {
 }
 
 pub fn Shelf.laid(shelf: Shelf) -> Vec<grayscale.folders.Laid> {
-    [grayscale.folders.Laid { name: shelf.cells[i].name.clone(), size: shelf.cells[i].size, kind: grayscale.folders.kind_of(shelf.cells[i].name), saved: !shelf.cells[i].path.is_empty() } for i in shelf.first..shelf.end]
+    [grayscale.folders.Laid { name: shelf.cells[i].name.clone(), turn: shelf.cells[i].turn, size: shelf.cells[i].size, kind: grayscale.folders.kind_of(shelf.cells[i].name), saved: !shelf.cells[i].path.is_empty() } for i in shelf.first..shelf.end]
 }
 
 pub fn State.turn_leaf(mut s: State, by: i64, w: grayscale.World) {
@@ -44,7 +48,7 @@ priv fn left_id() -> ui.Id { grayscale.page_id().child("files-space").child("fil
 pub fn State.tile_id(s: State, name: str, w: grayscale.World) -> ui.Id {
     let shelf = s.shelf(w)
     let at = shelf.cells.find_index({ cell => cell.name == name && cell.path.is_empty() }) ?? shelf.first
-    left_id().child("arrived").index((at - std.num.min(at, shelf.first)) / shelf.across).child("file-$name").child("tile").child("picture")
+    left_id().child("arrived").index((at - std.num.min(at, shelf.first)) / shelf.across).child(Cell { name: name.clone(), turn: s.turn_of(name), size: 0 }.key()).child("tile").child("picture")
 }
 
 pub fn State.head(s: State) -> str {
