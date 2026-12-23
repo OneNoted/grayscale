@@ -3,44 +3,44 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 app="${APP:-$root/dist/grayscale-dev}"
+faked="$root/dist/faked"
 out="${1:-$root/.shots}"
 work=$(mktemp -d)
 unset DISPLAY WAYLAND_DISPLAY
-export XDG_CONFIG_HOME="$work/config" HOME="$work/home"
-port=$((20000 + $$ % 20000))
-mkdir -p "$out" "$HOME/Downloads" "$HOME/Documents"
-"$root/dist/faked" proc "$work/proc"
-"$root/dist/faked" --socket "$work/tailscale.sock" --folders "$port" --scene home --tick 60 >/dev/null 2>&1 &
-daemon=$!
-trap 'kill "$daemon" 2>/dev/null; rm -rf "$work"' EXIT
-while [ ! -S "$work/tailscale.sock" ]; do sleep 0.05; done
+mkdir -p "$out"
+trap 'kill $(cat "$work"/*/daemon 2>/dev/null) 2>/dev/null; rm -rf "$work"' EXIT
 
-while read -r name screen theme size frames play; do
-  timeout 40 "$app" --socket "$work/tailscale.sock" --netcheck "$root/dist/faked" --proc "$work/proc" --folders "127.0.0.1:$port" --every 60 \
+shoot() {
+  name=$1 screen=$2 theme=$3 size=$4 play=$5 port=$6
+  room="$work/$name"
+  export HOME="$room/home" XDG_CONFIG_HOME="$room/config"
+  mkdir -p "$HOME/Downloads" "$HOME/Documents"
+  "$faked" proc "$room/proc" --scene homelab
+  "$faked" --socket "$room/t.sock" --scene homelab --folders "$port" >/dev/null 2>&1 &
+  echo $! > "$room/daemon"
+  while [ ! -S "$room/t.sock" ]; do sleep 0.05; done
+  timeout 200 "$app" --socket "$room/t.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" --pages "127.0.0.1:$port" \
     --screen "$screen" --theme "$theme" --size "$size" \
-    --headless-render "$out/$name.png" --frames "$frames" --play "${play:-}" >/dev/null 2>&1 &
-  shots="${shots:-} $!"
-  count=$((${count:-0} + 1))
-  if [ $((count % 4)) -eq 0 ]; then for shot in $shots; do wait "$shot"; done; shots=; fi
+    --headless-render "$out/$name.png" --frames 100000 --play "$play" >/dev/null 2>&1 || true
+}
+
+port=$((20000 + $$ % 20000))
+while read -r name screen theme size play; do
+  port=$((port + 1))
+  shoot "$name" "$screen" "$theme" "$size" "$play" "$port" &
 done <<LIST
-overview overview dark 1280x800 3000
-overview-light overview light 1280x800 3000
-devices devices/attic-nas dark 1280x800 600
-exit-nodes exit-nodes light 1280x800 100000 wait:900
-files files dark 1280x800 100000 move:760,360 wait:300
-send files/pebble light 1280x800 100000 wait:400
-folders files/folders dark 1280x800 100000 wait:700
-gallery files/folders dark 1280x800 100000 wait:700 press:500,270 wait:700 press:500,246 wait:3000
-viewer files/folders dark 1280x800 100000 wait:700 press:500,270 wait:700 press:500,246 wait:1500 press:500,460 wait:2500
-reader files/folders light 1280x800 100000 wait:700 press:500,318 wait:700 press:500,150 wait:1200
-services services dark 1280x800 600
-exposure exposure dark 1280x800 600
-share services light 1280x800 100000 wait:600 press:640,118 type:~/Documents wait:500
-network network dark 1280x800 600
-accounts accounts light 1280x800 600
-settings settings dark 1280x800 600
-palette palette dark 1280x800 600
-small network light 720x480 600
+overview overview dark 1400x1230 move:4,4 wait:112000
+overview-light overview light 1400x1230 move:4,4 wait:112000
+devices devices/attic-nas dark 1400x960 move:4,4 wait:112000
+network network dark 1400x1230 move:4,4 wait:112000
+exit-nodes exit-nodes dark 1400x960 move:4,4 wait:3000
+services services dark 1400x960 move:4,4 wait:3000
+files files dark 1400x960 move:4,4 wait:3000
+folders files dark 1400x960 wait:1500 press:1100,265 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
+settings settings light 1400x960 move:4,4 wait:900
+accounts accounts light 1400x960 move:4,4 wait:900
+palette palette dark 1400x960 move:4,4 wait:900
+small network light 720x480 move:4,4 wait:900
 LIST
-for shot in ${shots:-}; do wait "$shot"; done
+wait
 ls "$out"

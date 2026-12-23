@@ -16,35 +16,36 @@ A native Tailscale app for Linux, written in [Blood](https://github.com/anomalyc
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/pictures/overview-light.png">
-  <img src="docs/pictures/overview.png" alt="The overview, with four things worth a look, live traffic, this device and the devices that are busy">
+  <img src="docs/pictures/overview.png" alt="The overview, with live traffic, the devices you are talking to, what is worth a look, what this computer shares and every device in the tailnet">
 </picture>
 
 Tailscale on Linux comes with a command line. Grayscale puts it in one calm window, tells you when something needs a look, and stays out of the way. It draws on the GPU, uses no browser engine and talks straight to the Tailscale service on your computer.
 
 ## What you can do
 
-- **Change where your internet goes** from any screen with <kbd>Ctrl</kbd> <kbd>E</kbd>. Your own exit nodes come first, then Mullvad by country and city. Automatic picks the closest.
-- **See what is open to the internet.** Exposure lists Funnel pages, tunnels, shared folders and open ports by who can reach them. Make a public page private with one click.
+- **See your tailnet at a glance.** Who you are talking to, how fast, how far away, and what needs a look. Every device is one click from its details.
+- **Change where your internet goes** on a map of the world, or from any screen with <kbd>Ctrl</kbd> <kbd>E</kbd>. Use your own exit nodes or any Mullvad city, and turn it off in one click.
+- **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. Shares with nothing behind them can be stopped all at once.
+- **Share an app, a folder or a note** by typing it, or a running app with one click. Making something public asks first and lists what else becomes public with it.
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.
-- **Send and receive files** with Taildrop. Look at a picture or a text before you save it. Saving never overwrites a file you already have.
+- **Send and receive files** with Taildrop. What arrives is shown as pictures before you save it, and saving never overwrites a file you already have.
 - **Open the folders your devices share** with Taildrive, with a photo grid, a viewer and coloured code. Share one of yours, with a warning if it holds something private.
-- **Share an app, a folder or a note** by typing it. Grayscale says what it understood and where it will open before you press Share. Making something public asks first and lists what else becomes public with it.
-- **Find a device** by name, owner or address. Copy its addresses, ping it, send it a file or open a terminal on it.
-- **Check your network** and read what each result means for your speed.
+- **Find a device** by name, tag, owner or address. Copy its addresses, send it a file, or open a terminal on it.
+- **See how your network connects,** as a map where closer is faster, with a plain answer about your router, relays and direct connections.
 - **Search for anything** with <kbd>Ctrl</kbd> <kbd>K</kbd>: a device, a place, a screen or an action. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/pictures/exit-nodes.png" alt="Exit nodes, with your own first and Mullvad by country"></td>
-    <td width="50%"><img src="docs/pictures/exposure.png" alt="Exposure, with everything this computer shares grouped by who can reach it"></td>
+    <td width="50%"><img src="docs/pictures/exit-nodes.png" alt="Exit nodes, with every Mullvad city on a map of the world and how far away it is"></td>
+    <td width="50%"><img src="docs/pictures/devices.png" alt="Devices in a table with their connection, delay and traffic, and the details of one beside it"></td>
   </tr>
   <tr>
-    <td><img src="docs/pictures/folders.png" alt="A shared folder on another device, with its pictures in a grid"></td>
-    <td><img src="docs/pictures/devices.png" alt="Devices, with the details of one device beside the list"></td>
+    <td><img src="docs/pictures/services.png" alt="Services, with four running shares, eight that lead nowhere and who can reach this computer"></td>
+    <td><img src="docs/pictures/files.png" alt="Files, with pictures of what arrived, devices to send to and shared folders"></td>
   </tr>
   <tr>
-    <td><img src="docs/pictures/services.png" alt="Services, with one field that understands a port, an address, a folder or text"></td>
-    <td><img src="docs/pictures/network.png" alt="The network check, with a verdict and each result in one line"></td>
+    <td><img src="docs/pictures/network.png" alt="The network as a map of how far away each device is, with checks and relays"></td>
+    <td><img src="docs/pictures/folders.png" alt="A shared folder on another device, with its photos in a grid"></td>
   </tr>
 </table>
 
@@ -125,8 +126,10 @@ dist/grayscale-dev --socket /tmp/pretend.sock --netcheck dist/faked
 
 ## What it touches
 
-- Grayscale talks to the Tailscale service through its local socket, `/var/run/tailscale/tailscaled.sock`. When you open shared folders it also asks Tailscale's folder server, at `100.100.100.100`. It makes no other network requests and collects nothing.
-- It reads `/proc` to list the ports and tunnels that are open on this computer. The list never leaves the app.
+- Grayscale talks to the Tailscale service through its local socket, `/var/run/tailscale/tailscaled.sock`. When you open shared folders it also asks Tailscale's folder server, at `100.100.100.100`. It makes no other network requests of its own and collects nothing.
+- While Overview, Devices or Network is open, it asks Tailscale to ping the devices that are online, to show how far away they are. Quiet phones and tablets are left to sleep.
+- It reads `/proc` to list the ports and tunnels that are open on this computer, and which program and folder is behind each. The list never leaves the app.
+- It reads the title of the pages you share from this computer, so a share can be called “Grafana” instead of a number. It only asks addresses on this computer that you already share, and never follows them elsewhere.
 - It keeps your choices in `~/.config/grayscale`. “Start when I log in” adds one file to `~/.config/autostart`. While it runs, a small socket in `$XDG_RUNTIME_DIR` keeps a second copy from starting.
 - It runs other programs when it needs them: `tailscale netcheck` for the network check, `systemctl` when you press Start Tailscale, `busctl` for notifications and to read your desktop's look, `gio` or `xdg-open` to open links and files, and your terminal with `ssh` when you ask for one.
 
@@ -136,7 +139,7 @@ dist/grayscale-dev --socket /tmp/pretend.sock --netcheck dist/faked
 - Screen readers can't read the app, because Blood's interface library doesn't support them on Linux yet.
 - You can't drop files on the window yet. Use the file picker.
 - Tab skips controls below the visible part of a long page until [anomalyco/blood#2242](https://github.com/anomalyco/blood/issues/2242) is solved. Scroll to them first.
-- Tailscale doesn't tell whether other devices share something with the internet, so Exposure only speaks for this one.
+- Tailscale doesn't tell whether other devices share something with the internet, so Services only speaks for this one.
 - Blood is pre-alpha. Grayscale pins the exact version of everything it builds with.
 
 ## How it's made
