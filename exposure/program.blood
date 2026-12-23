@@ -51,7 +51,7 @@ priv fn Computer.moment(c: Computer, start: Option<u64>) -> Option<std.time.Time
 
 fn Computer.describe(c: Computer, process: str, words: Vec<str>) -> Option<(str, Worker)> needs { std.sys.Fs } {
     let start = c.start_of(process)
-    let exe = std.sys.Fs.read_link("${c.proc}/$process/exe") catch { std.sys.IoError { .. } => "" }
+    let exe = (try std.sys.Fs.read_link("${c.proc}/$process/exe")).ok() ?? ""
     let keeper = keeper_in(small("${c.proc}/$process/cgroup"))
     let name = called(words, exe)
     let folder = if keeper.is_container() { "" } else { c.folder_of(process) }

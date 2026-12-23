@@ -177,3 +177,23 @@ test "the overview counts each device once and opens a fresh filter" {
     told(mut s, .Ask(.Devices(.Browse(.Offline))))
     assert names(s) == ["jonas-laptop"]
 }
+
+test "traffic is counted from the start of Tailscale, and from nowhere after contact was lost" {
+    let s = grayscale.State {}
+    synced(mut s, network(.Running))
+    finished(mut s, surveys(s)[0].clone(), .Surveyed(grayscale.Surveyed { findings: [], up_since: .Some(ago(49)) }))
+    assert s.world.up_since == .Some(ago(49)) && s.world.since_start() == " in 2 days"
+    let grown = network(.Running)
+    grown.peers.push(device("n6", "thinkpad", true))
+    synced(mut s, move grown)
+    let late = ticket_of(s, surveys(s)[1])
+    lost(mut s, .Offline)
+    assert s.world.up_since is .None
+    returned(mut s, late, .Surveyed(grayscale.Surveyed { findings: [], up_since: .Some(ago(49)) }))
+    assert s.world.up_since is .None
+    s.jobs.clear()
+    synced(mut s, network(.Running))
+    assert surveys(s).len() == 1
+    finished(mut s, surveys(s)[0].clone(), .Surveyed(grayscale.Surveyed { findings: [] }))
+    assert s.world.up_since is .None
+}

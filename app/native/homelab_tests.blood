@@ -54,6 +54,7 @@ test "the survey tells what runs behind each homelab share, and which shares lea
                 grayscale.tests.carry_on(mut s, den.path("settings"))
                 let .Some(report) = s.world.watch.exposed else { assert false; return }
                 let now = std.sys.Clock.wall()
+                assert s.world.up_since is .Some(up) && span((now.ns - up.ns) / 1_000_000_000) == "2 days"
                 let shares = [thing.clone() for thing in report.things if thing.what is .Offered { .. }]
                 assert [told(thing, now) for thing in shares if thing.about.life is .Running && !thing.about.program.is_empty()] == [
                     "grafana, ~/homelab/metrics, 6 days", "node, ~/code/field-notes, 2 hours", "vite, ~/code/atlas, 40 minutes", "syncthing, Systemd, 21 days"

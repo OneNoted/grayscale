@@ -31,7 +31,7 @@ fn take_pulse(of: Vec<Target>) -> Answer needs { tailscale.Daemon } {
     for target in of {
         let delay: Option<Delay> = try { .Some(.Took(tailscale.ping(target.address, .Disco, PATIENCE_MS)?.latency_ms)) } catch {
             tailscale.NoAnswer { .. } => .Some(.Silent)
-            _ => .None
+            tailscale.ApiError.Offline | tailscale.ApiError.TimedOut | tailscale.ApiError.Conflict | tailscale.ApiError.Forbidden { .. } | tailscale.ApiError.Refused { .. } | tailscale.ApiError.Garbled { .. } => .None
         }
         let .Some(delay) = delay else { break }
         heard.push(Heard { device: target.device.clone(), delay })

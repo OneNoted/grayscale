@@ -163,6 +163,9 @@ pub fn World.arrive(mut w: World, move look: Look, asked: u64, tick: u64) {
 
 pub fn World.lose(mut w: World, move error: tailscale.ApiError, now: std.time.Timestamp) {
     w.now = now
+    w.up_since = .None
+    w.watch.at = 0
+    w.forget_surveys()
     w.turn = .Settled
     w.moving = .Settled
     w.link = match w.link {

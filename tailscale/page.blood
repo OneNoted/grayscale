@@ -10,12 +10,12 @@ pub fn first_answer(at: str, words: str, most: u64, until: u64, enough: |[u8]| -
         let _ = wire.send(std.bytes.Bytes.from_vec(std.bytes.of_str(words)), never)?
         while wire.received.len() < most && std.sys.Clock.now() < until && !enough(wire.received.view_of()) {
             wire.patience_ms = .Some(left_ms(until))
-            let got = wire.receive(never) catch { _ => Received.End }
+            let got = wire.receive(never) catch { ApiError.Offline | ApiError.TimedOut => Received.End, _ => ? }
             if !(got is .More) { break }
         }
         wire.received.truncate(most)
         .Some(std.mem.replace(mut wire.received, std.bytes.Bytes.new()).into_vec())
-    } catch { _ => .None }
+    } catch { ApiError.Offline | ApiError.TimedOut | ApiError.Conflict | ApiError.Forbidden { .. } | ApiError.Refused { .. } | ApiError.Garbled { .. } => .None }
     move heard
 }
 

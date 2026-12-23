@@ -15,6 +15,7 @@ pub struct Surveyed {
     pub fresh: Vec<Finding> = []
     pub exposed: Option<exposure.Report> = .None
     pub entries: Option<Vec<tailscale.Served>> = .None
+    pub up_since: Option<std.time.Timestamp> = .None
 }
 
 pub struct Watch {
@@ -46,6 +47,7 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
         tunnels: match seen { .Some(seen) => seen.tunnels.clone(), .None => [] }, status: status.clone()
     }
     let noticed = notice(settings, s.account, sight)
+    let up_since: Option<std.time.Timestamp> = match seen { .Some(seen) => seen.daemon_since, .None => .None }
     let exposed: Option<exposure.Report> = .None
     if seen is .Some(seen) {
         let report = exposure.report(seen, on_tailnet(status, prefs, entries, shares ?? []))
@@ -54,7 +56,7 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
     }
     .Surveyed(Surveyed {
         findings: noticed.findings.clone(), fresh: noticed.fresh.clone(), entries: entries.clone()
-        exposed
+        exposed, up_since
     })
 }
 
@@ -120,6 +122,7 @@ fn State.see(mut s: State, surveyed: Surveyed) {
     s.world.watch.findings = surveyed.findings.clone()
     s.world.watch.failed = surveyed.exposed is .None
     s.world.watch.exposed = surveyed.exposed.clone()
+    s.world.up_since = surveyed.up_since
     s.drop_old_titles()
     s.name_pages()
     s.read_pages()
