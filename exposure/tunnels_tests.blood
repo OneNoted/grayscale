@@ -49,3 +49,10 @@ test "ssh counts only when it opens a port on the other side" {
     assert tunnel("ssh -vå shell.example.com") == ""
     assert tunnel("ssh -å -R 80:localhost:80 shell.example.com") == "SSH through shell.example.com"
 }
+
+test "the name of the other side can't turn letters around or break the line" {
+    let found = exposure.Tunnel.from_command(["ssh", "-R", "80:localhost:3000", "maya@shell\u{202e}.example\n.com\u{7}"])
+    assert found is .Some(tunnel) && tunnel.through == "shell.example .com"
+    let long = exposure.Tunnel.from_command(["ssh", "-R", "80:localhost:3000", std.text.repeat("a", 4_000)])
+    assert long is .Some(tunnel) && tunnel.through == "${std.text.repeat("a", 79)}…"
+}

@@ -88,6 +88,7 @@ priv fn funnel(words: [str]) -> Option<Tunnel> {
     if ends_at_once { .None } else { .Some(Tunnel { kind: .TailscaleFunnel }) }
 }
 
+priv const LONGEST_HOST: u64 = 80
 priv const SSH_TAKES_A_VALUE: str = "BbcDEeFIiJLlmOoPpQRSWw"
 
 priv fn ssh(words: [str]) -> Option<Tunnel> {
@@ -111,7 +112,7 @@ priv fn ssh(words: [str]) -> Option<Tunnel> {
             break
         }
     }
-    if shares { .Some(Tunnel { kind: .Ssh, through }) } else { .None }
+    if shares { .Some(Tunnel { kind: .Ssh, through: tidy(through, LONGEST_HOST) }) } else { .None }
 }
 
 priv fn host_of(destination: str) -> str {
