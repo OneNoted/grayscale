@@ -1,0 +1,15 @@
+namespace grayscale.tests
+
+test "page columns shrink to fit and leave an equal gap" {
+    assert grayscale.columns(604.0, 290.0, 24.0, 3) == 2
+    assert grayscale.columns(603.0, 290.0, 24.0, 3) == 1
+    assert grayscale.columns(1600.0, 290.0, 24.0, 3) == 3
+    assert grayscale.column_width(604.0, 2, 24.0) == 290.0
+}
+
+test "table columns disappear in priority order with their gaps" {
+    let cols = [grayscale.Column { width: 0.0 }, grayscale.Column { width: 100.0, from: 400.0 }, grayscale.Column { width: 60.0, from: 250.0 }]
+    assert grayscale.table_widths(400.0, cols) == [212.0, 100.0, 60.0]
+    assert grayscale.table_widths(350.0, cols) == [276.0, 0.0, 60.0]
+    assert grayscale.table_widths(200.0, cols) == [200.0, 0.0, 0.0]
+}

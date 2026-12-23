@@ -1,0 +1,120 @@
+namespace grayscale
+
+pub const WIDEST: f32 = 1600.0
+pub const TABLE_ROW: f32 = 38.0
+
+@derive(Copy)
+pub struct Room { pub width: f32, pub pad: f32, pub height: f32 }
+
+pub fn World.room<Msg>(w: World, mut v: ui.View<Msg>) -> Room {
+    let bar = w.eased(mut v, "sidebar-width", w.window.w - w.page_width())
+    let pad = w.eased(mut v, "page-margin", w.page_pad())
+    Room { width: std.f32.clamp(w.window.w - bar - 2.0 * pad, 1.0, WIDEST), pad, height: w.page_height() }
+}
+
+pub fn columns(width: f32, least: f32, gap: f32, most: u64) -> u64 {
+    std.num.clamp(((width + gap) / (least + gap)).to_u64(), 1, most)
+}
+
+pub fn column_width(width: f32, count: u64, gap: f32) -> f32 { (width + gap) / count.to_f32() - gap }
+
+@inline
+pub fn Theme.wide_page<Msg>(t: Theme, mut v: ui.View<Msg>, room: Room, title: str, lead: str, gap: f32, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+    v.scroll("scroll", ui.Box.fill()) { mut v =>
+        v.col("page", ui.Box { align: .Center, pad: ui.Insets.xy(0.0, room.pad) }) { mut v =>
+            v.col("content", ui.Box { w: .Fixed(room.width + EDGE * 2.0), gap }) { mut v =>
+                v.col("header", ui.Box {}) { mut v =>
+                    t.page_head(mut v, title) { mut v => aside(mut v) }
+                    if !lead.is_empty() {
+                        v.row("lead", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) }
+                    }
+                }
+                body(mut v)
+            }
+        }
+    }
+}
+
+pub fn Theme.panel_style(t: Theme) -> ui.Style {
+    ui.Style { bg: .Some(t.c.panel), radius: RADIUS_PANEL, corners: .Squircle }
+}
+
+@inline
+pub fn Theme.panel<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { style: v.style(t.panel_style()), pad: ui.Insets.xy(20.0 - EDGE, 16.0) }) { mut v => body(mut v) }
+}
+
+@inline
+pub fn Theme.heading<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, count: str, action: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
+        t.word(mut v, "title", title, .Name, .Text)
+        if !count.is_empty() { t.line(mut v, "count", count, .Fact, .Muted) } else { v.space() }
+        action(mut v)
+    }
+}
+
+pub fn Theme.group<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, count: str = "") {
+    v.row(key, ui.Box { h: .Fixed(TABLE_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: EDGE, top: 6.0 } }) { mut v =>
+        t.word(mut v, "title", title, .Part, .Muted)
+        if !count.is_empty() { t.line(mut v, "count", count, .Fact, .Muted) }
+    }
+}
+
+pub fn Theme.number<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, value: str, unit: str) {
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        t.word(mut v, "number", value, .Subject, .Text)
+        v.col("unit", ui.Box { w: .Hug, pad: ui.Insets { top: 6.0 } }) { mut v => t.word(mut v, "text", unit, .Small, .Secondary) }
+    }
+}
+
+pub fn Theme.fact_line<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, kind: Type = .Small, ink: Ink = .Secondary) {
+    if value.is_empty() { return }
+    v.row(key, ui.Box { min_h: 30.0, pad: ui.Insets.xy(EDGE, 5.0) }) { mut v =>
+        v.text_box("name", label, .Fixed(104.0), .Hug, v.style(t.type_style(.Small, .Muted)))
+        t.prose(mut v, "value", value, kind, ink)
+    }
+}
+
+@derive(Copy)
+pub struct Column { pub width: f32, pub from: f32 = 0.0 }
+
+pub fn table_widths(width: f32, cols: [Column]) -> Vec<f32> {
+    let cells: Vec<f32> = []
+    let left = width
+    let flexible: u64 = 0
+    for col in cols {
+        if width < col.from { cells.push(0.0); continue }
+        if col.width == 0.0 { flexible += 1 }
+        left -= col.width + GAP
+        cells.push(col.width)
+    }
+    if flexible > 0 {
+        for i in 0..cols.len() {
+            if cols[i].width == 0.0 && width >= cols[i].from { cells[i] = std.f32.max(1.0, (left + GAP) / flexible.to_f32()) }
+        }
+    }
+    move cells
+}
+
+@inline
+pub fn Theme.table_row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, spoken: str, picked: bool, move press: Msg, cells: |mut ui.View<Msg>| -> ()) {
+    let id = v.scope_id().child(key)
+    let side = id.child("main").child("side")
+    let style = v.style(ui.Style {
+        radius: RADIUS_ROW, corners: .Squircle, focus_for: id
+        bg: .Some(if picked { t.c.selected } else if t.held == side { t.c.hover } else { ui.Color.clear() })
+        hover_bg: .Some(if picked { t.c.selected } else { t.c.hover }), pressed_bg: .Some(t.c.pressed)
+    })
+    v.row(key, ui.Box { h: .Fixed(TABLE_ROW), align: .Center, gap: GAP, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>
+        v.on_click(move press)
+        v.describe(ui.SELECTABLE | (if picked { ui.SELECTED } else { 0 }), spoken)
+        cells(mut v)
+    }
+    holds(mut v, side, t.rolls)
+}
+
+pub fn Theme.cell<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, width: f32, words: str, kind: Type, ink: Ink, right: bool = false) {
+    if width <= 0.0 { return }
+    let style = ui.Style { text_align: if right { .Some(.Right) } else { .None }, ..t.type_style(kind, ink) }
+    v.text_box(key, words, .Fixed(width), .Fixed(kind.line()), v.style(style))
+}

@@ -1,0 +1,23 @@
+namespace grayscale
+
+pub fn Theme.trend<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, points: [f32], ink: Ink = .Accent) {
+    let colour = t.ink(ink)
+    let top: f32 = 0.0
+    for point in points { top = std.f32.max(top, point) }
+    v.canvas_static(key, size) { mut c =>
+        if points.len() < 2 || top <= 0.0 { return }
+        let step = size.w / (points.len() - 1).to_f32()
+        let fill = colour.with_alpha(0.13)
+        let stroke = ui.canvas.StrokeStyle { width: 1.5, ink: colour, caps: ui.CAP_ROUND }
+        let a = ui.canvas.Pt.new(0.0, height_at(points[0], top, size.h))
+        for i in 1..points.len() {
+            let b = ui.canvas.Pt.new(step * i.to_f32(), height_at(points[i], top, size.h))
+            let floor = ui.canvas.Pt.new(a.x, size.h)
+            c.tri(a, b, floor, fill, fill, fill, 0)
+            c.tri(b, ui.canvas.Pt.new(b.x, size.h), floor, fill, fill, fill, 0)
+            c.line(a, b, stroke)
+            a = b
+        }
+    }
+    v.decorative()
+}
