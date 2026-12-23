@@ -92,7 +92,7 @@ pub fn system_name(os: str) -> str {
 
 pub fn system_icon(peer: tailscale.Peer) -> Icon {
     match peer.os {
-        "linux" | "freebsd" => if peer.tags.is_empty() { .Desktop } else { .Server }
+        "linux" | "freebsd" => if peer.tags.is_empty() && peer.subnets.is_empty() && !peer.offers_exit { .Desktop } else { .Server }
         "windows" | "macOS" => .Laptop
         "iOS" => if peer.name.contains("ipad") { .Tablet } else { .Phone }
         "android" => .Phone
