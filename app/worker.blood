@@ -63,7 +63,7 @@ pub fn work(mailbox: Mailbox, tickets: std.sync.Channel<Ticket>, nudges: std.syn
         let ticket = tickets.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         if quit.is_set() { return }
         let answer = ticket.perform(settings)
-        let quiet = ticket.job is .Files(_) | .Serve(_) | .Network(_) && !(answer is .Elsewhere)
+        let quiet = ticket.job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) && !(answer is .Elsewhere)
         mailbox.post(.Finished { ticket: ticket.id, answer: move answer, at: std.sys.Clock.now() })
         if !quiet { let _ = nudges.try_send(true) }
     }

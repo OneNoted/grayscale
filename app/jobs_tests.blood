@@ -1,0 +1,7 @@
+namespace grayscale.tests
+
+test "nothing that waits for a device can hold up a change to the connection" {
+    let measure = grayscale.Job.Exits(.Measure { device: "n4", address: "100.64.0.4" })
+    for job in [move measure, .Exits(.Suggest), .Ping { device: "n4", address: "100.64.0.4" }, .Files(.ReadInbox), .OpenPage("https://example.com")] { assert job.is_aside() }
+    for job in [grayscale.Job.Connect(true), .UseExit { choice: .Direct, before: .Automatic }, .Change { edit: .AllowLan(true), undo: .None }] { assert !job.is_aside() }
+}

@@ -23,7 +23,7 @@ pub enum Job {
 @derive(Eq, Show)
 pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
 
-pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .OpenPage(_) | .StartService | .ReadDesktop }
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .StartService | .ReadDesktop }
 
 pub fn Job.is_tied(job: Job) -> bool {
     match job {
