@@ -13,5 +13,6 @@ Workspace {
         "pkg/ui/render_plan"
         "pkg/ui/tokens"
         "pkg/verify"
+        "pkg/xml"
     ]
 }

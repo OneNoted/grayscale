@@ -2,6 +2,7 @@
 set -eu
 
 blood_rev=d41fc1980a2e01a83e39ac9279c12173cf622c86
+blood_packages="abi fuzzy ui verify xml"
 wgpu_tag=v29.0.1.1
 case "$(uname -m)" in
   x86_64) wgpu_arch=x86_64 wgpu_sum=95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a ;;
@@ -10,7 +11,7 @@ case "$(uname -m)" in
 esac
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-stamp="$blood_rev $wgpu_tag $wgpu_arch without tests"
+stamp="$blood_rev $blood_packages $wgpu_tag $wgpu_arch without tests"
 if [ "$(cat "$root/pkg/.stamp" 2>/dev/null || true)" = "$stamp" ]; then
   exit 0
 fi
@@ -23,10 +24,13 @@ mkdir -p "$cache"
 if [ ! -f "$source/.complete" ]; then
   rm -rf "$source"
   git init -q "$source"
-  git -C "$source" sparse-checkout set --cone pkg/abi pkg/fuzzy pkg/ui pkg/verify
   git -C "$source" fetch -q --depth 1 --filter=blob:none https://github.com/anomalyco/blood "$blood_rev"
-  git -C "$source" checkout -q --detach FETCH_HEAD
-  touch "$source/.complete"
+fi
+
+if [ "$(cat "$source/.complete" 2>/dev/null || true)" != "$blood_packages" ]; then
+  git -C "$source" sparse-checkout set --cone $(printf 'pkg/%s ' $blood_packages)
+  git -C "$source" checkout -q --detach "$blood_rev"
+  echo "$blood_packages" > "$source/.complete"
 fi
 
 if [ ! -f "$wgpu/.complete" ]; then
@@ -40,7 +44,7 @@ fi
 
 rm -rf "$root/pkg" "$root/app/vendor"
 mkdir -p "$root/pkg" "$root/app/vendor/lib"
-tar -C "$source/pkg" --exclude='*_tests.blood' -cf - abi fuzzy ui verify | tar -C "$root/pkg" -xf -
+tar -C "$source/pkg" --exclude='*_tests.blood' -cf - $blood_packages | tar -C "$root/pkg" -xf -
 find "$root/pkg" -name package.blood -exec sed -i '/Batch { name: "tests"/d' {} +
 cp "$source/LICENSE" "$root/pkg/LICENSE"
 cp -R "$wgpu/include/webgpu" "$root/pkg/ui/linux/third_party/"
