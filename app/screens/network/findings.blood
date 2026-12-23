@@ -28,7 +28,7 @@ pub fn findings(r: tailscale.NetworkReport) -> Vec<Finding> {
         list.push(if r.ipv6.is_empty() { Finding { key: "ipv4", level: .Bad, name: "IPv4", fact: "No answer from the internet", words: "Check that this computer is online, then check again." } }
             else { Finding { key: "ipv4", level: .Plain, name: "IPv4", fact: "Not available", words: "Tailscale uses IPv6 instead." } })
     }
-    list.push(if r.ipv6.is_empty() { Finding { key: "ipv6", level: .Plain, name: "IPv6", fact: "Not available, and not needed", words: "It would give direct connections one more way through." } }
+    list.push(if r.ipv6.is_empty() { Finding { key: "ipv6", level: .Plain, name: "IPv6", fact: "Not available", words: "It would give direct connections one more way through. You don’t need it." } }
         else { Finding { key: "ipv6", level: .Good, name: "IPv6", fact: "Works", words: "It gives direct connections one more way through. Other devices see this one as ${r.ipv6}." } })
     list.push(match r.captive_portal {
         .Yes => Finding { key: "portal", level: .Bad, name: "Sign-in page", fact: "Waiting for you", words: "Nothing gets through until you sign in to this network. Open any page in your browser to see it." }
@@ -43,7 +43,7 @@ priv fn direct(r: tailscale.NetworkReport) -> Finding {
         return Finding { key: "udp", level: .Bad, name: "Direct connections", fact: "UDP is blocked", words: "Devices need UDP to talk straight to each other. Ask whoever runs this network to allow outgoing UDP." }
     }
     let seen = if r.ipv4.is_empty() { "" } else { " Other devices see this one as ${r.ipv4}." }
-    Finding { key: "udp", level: .Good, name: "Direct connections", fact: "UDP gets through", words: "Devices need UDP to talk straight to each other.$seen" }
+    Finding { key: "udp", level: .Good, name: "Direct connections", fact: "Work", words: "UDP gets through, and devices need it to talk straight to each other.$seen" }
 }
 
 priv fn router(r: tailscale.NetworkReport) -> Finding {
@@ -71,14 +71,12 @@ pub fn tally(w: grayscale.World) -> Tally {
     count
 }
 
-pub fn latency_words(ms: f64) -> str { "${std.text.fmt_f64_fixed(ms, if ms < 10.0 { 1 } else { 0 })} ms" }
-
 pub fn lock_finding(lock: tailscale.Lock) -> Finding {
     match lock {
         .Off => Finding { key: "lock", level: .Plain, name: "Tailnet lock", fact: "Off", words: "Tailscale decides which devices can join. With the lock on, your own devices have to approve each new one." }
         .On { signed, trusted, locked_out, .. } => {
             if !signed { return Finding { key: "lock", level: .Bad, name: "Tailnet lock", fact: "This device is locked out", words: "Nobody has approved it, so the others ignore it. Send its key to someone who can approve it." } }
-            if locked_out.is_empty() { return Finding { key: "lock", level: .Good, name: "Tailnet lock", fact: "On, and this device is approved", words: "${grayscale.amount(trusted.len(), "device", "devices")} can approve new ones." } }
+            if locked_out.is_empty() { return Finding { key: "lock", level: .Good, name: "Tailnet lock", fact: "On", words: "This device is approved. ${grayscale.amount(trusted.len(), "device", "devices")} can approve new ones." } }
             let names = std.text.join([grayscale.without_dot(name).split(".")[0].clone() for name in locked_out], ", ")
             Finding { key: "lock", level: .Slow, name: "Tailnet lock", fact: "${grayscale.amount(locked_out.len(), "device is", "devices are")} locked out", words: "Nobody has approved $names yet." }
         }

@@ -13,10 +13,13 @@ pub struct State {
     pub checked: std.time.Timestamp = std.time.Timestamp { ns: 0 }
     pub lock: LockState = .Unread
     pub all: bool = false
+    pub every: bool = false
+    pub spots: Vec<Spot> = []
+    pub pointed: str = ""
 }
 
 @derive(Eq)
-pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll }
+pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll, ToggleEvery, Point { device: str } }
 
 pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
     match move msg {
@@ -27,6 +30,8 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
             [.Go(.Network), .Run(.Network(.Check(s.program.clone()))), .Run(.Network(.ReadLock))]
         }
         .ToggleAll => { s.all = !s.all; [] }
+        .ToggleEvery => { s.every = !s.every; [] }
+        .Point(device) => { s.pointed = move device; [] }
     }
 }
 
@@ -35,6 +40,7 @@ pub enum Sight { Away, Glance, Open }
 
 pub fn State.look(mut s: State, w: grayscale.World, sight: Sight) -> Vec<grayscale.Ask> {
     if sight is .Away || !(w.journey() is .Connected) { return [] }
+    if sight is .Open { s.place(w) } else { s.pointed = "" }
     let asks: Vec<grayscale.Ask> = []
     if s.check is .Never {
         s.check = .Running

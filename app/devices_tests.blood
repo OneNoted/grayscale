@@ -157,7 +157,7 @@ test "a kind of connection finds the devices that have it, from any screen" {
     status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
     let s = grayscale.State {}
     synced(mut s, move status)
-    told(mut s, .Ask(.Devices(.Find("through Tailscale"))))
+    told(mut s, .Ask(.Devices(.Find("through a relay"))))
     assert s.screen is .Devices
     assert names(s) == ["lantern"]
 }

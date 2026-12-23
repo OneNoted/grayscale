@@ -278,6 +278,8 @@ priv fn State.forget(mut s: State) {
     s.folders.forget()
     s.serve = serve.State { home: s.serve.home.clone() }
     s.network.lock = .Unread
+    s.network.spots = []
+    s.network.pointed = ""
     s.titles = Map.new()
     s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked) }
     s.toast = .None

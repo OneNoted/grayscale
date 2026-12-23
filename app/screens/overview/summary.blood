@@ -127,6 +127,6 @@ priv fn connections(s: grayscale.network.State, w: grayscale.World, t: grayscale
         }
     }
     for finding in grayscale.network.findings(report) {
-        if finding.key == "router" || finding.key == "ipv6" { t.fact_line(mut v, finding.key, finding.name, finding.fact) }
+        if finding.key == "router" || finding.key == "ipv6" { t.fact_line(mut v, finding.key, finding.name, if finding.key == "ipv6" && finding.level is .Plain { "${finding.fact}, not needed" } else { finding.fact.clone() }) }
     }
 }
