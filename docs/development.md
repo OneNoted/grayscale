@@ -74,3 +74,5 @@ Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomal
 ## Releases
 
 Change `VERSION` in `app/version.blood`, commit, then push a tag with the same number, such as `v0.1.0`. The release workflow runs every test, builds for any x86-64 processor and publishes the archive with its SHA-256 digest.
+
+The same workflow then updates [grayscale-bin](https://aur.archlinux.org/packages/grayscale-bin) on the AUR. `packaging/aur/publish.sh` fills in the version and digest, builds the package to make sure it works, and pushes it with the `AUR_SSH_PRIVATE_KEY` secret. To change only the package, raise `pkgrel` in `packaging/aur/PKGBUILD` and run the AUR workflow by hand with the version that is already released.
