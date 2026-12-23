@@ -18,6 +18,7 @@ test "a daemon reply becomes a status with named devices" {
 }
 
 test "a truncated reply is refused" {
-    let refused = try { let _ = tailscale.parse_response(std.bytes.of_str("HTTP/1.0 200 OK\r\n"))?; false } catch { _ => true }
-    assert refused
+    let outcome = try tailscale.parse_response(std.bytes.of_str("HTTP/1.0 200 OK\r\n"))
+    let .Err(error) = move outcome else { assert false; return }
+    assert error is .Garbled(_)
 }

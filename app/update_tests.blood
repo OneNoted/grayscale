@@ -1,0 +1,11 @@
+namespace grayscale.tests
+
+test "losing the daemon keeps the last known devices on screen" {
+    let state = grayscale.State {}
+    let cmds = ui.Cmds.new<grayscale.Msg>()
+    grayscale.update(mut state, .Arrived(.Synced(tailscale.Status { tailnet: "example.com" })), mut cmds)
+    grayscale.update(mut state, .Arrived(.Lost(.Offline)), mut cmds)
+    let .Some(status) = state.status else { assert false; return }
+    assert status.tailnet == "example.com"
+    assert state.lost is .Some(_)
+}

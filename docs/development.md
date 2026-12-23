@@ -14,7 +14,7 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, 
 
 - `tailscale` speaks the LocalAPI over the daemon's Unix socket. Every call goes through the `tailscale.Daemon` service, so a test can answer in its place.
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
-- `app` holds the state, the background worker and the interface.
+- `app` holds the state, the background worker and the interface. Its tests run on Blood's virtual machine, because a native test can't find the vendored `wgpu-native`.
 
 The interface never waits for the daemon. A worker owns the connection, posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
 
