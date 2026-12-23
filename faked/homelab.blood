@@ -1,0 +1,146 @@
+namespace faked
+
+priv fn homelab(mut w: World) {
+    w.version = "1.108.2"
+    w.plot = Plot { key_days: 12, photo: false }
+    w.waiting = [
+        Waiting { name: "IMG_2041.jpg", size: 3_100_000 }
+        Waiting { name: "IMG_2044.jpg", size: 2_800_000 }
+        Waiting { name: "ferry-tickets.pdf", size: 184_320 }
+        Waiting { name: "deploy.log", size: 41_000 }
+    ]
+    homelab_account(mut w.accounts[0])
+}
+
+priv fn homelab_account(mut account: Account) {
+    account.suffix = "finch.ts.net"
+    account.share_with_peers = true
+    set(mut account.prefs, "RunSSH", .Bool(true))
+    account.serve = homelab_serve()
+    account.drive = .Some(homelab_drive())
+    account.services = HOMELAB_SERVICES
+    account.peers = homelab_devices()
+    account.has_mullvad = true
+    account.suggests = "se-got-wg-001"
+    account.peers.append_move(mullvad_servers(1999, .Homelab))
+}
+
+priv fn homelab_devices() -> Vec<Device> {
+    let maya: u64 = 1001
+    let theo: u64 = 1002
+    let tagged: u64 = 1999
+    let peers: Vec<Device> = [
+        Device {
+            name: "attic-nas", number: 13, os: "linux", owner: tagged, tags: ["tag:server"], ssh: true, subnets: ["192.168.10.0/24"]
+            latency_ms: 0.4, traffic: .Some(Traffic { down: 12_400_000, up: 210_000, endpoint: "192.168.10.5:41641" })
+            received: 148_000_000_000, sent: 9_000_000_000
+        }
+        Device {
+            name: "kettle", number: 21, os: "linux", model: "Laptop", owner: theo
+            latency_ms: 8.0, traffic: .Some(Traffic { down: 640_000, up: 38_000, endpoint: "203.0.113.23:41641" })
+            received: 21_000_000_000, sent: 2_000_000_000
+        }
+        Device {
+            name: "forge-1", number: 30, os: "linux", owner: tagged, tags: ["tag:server", "tag:build"], ssh: true
+            latency_ms: 14.0, traffic: .Some(Traffic { down: 88_000, up: 1_200_000, endpoint: "203.0.113.37:41641" })
+            received: 8_000_000_000, sent: 18_000_000_000
+        }
+        Device {
+            name: "gauge", number: 39, os: "linux", owner: tagged, tags: ["tag:server", "tag:metrics"]
+            latency_ms: 9.0, traffic: .Some(Traffic { down: 24_000, up: 61_000, endpoint: "203.0.113.41:41641" })
+            received: 4_000_000_000, sent: 1_400_000_000
+        }
+        Device {
+            name: "lantern", number: 17, os: "macOS", model: "Laptop", owner: maya, path: .Derp, home: 2
+            latency_ms: 46.0, traffic: .Some(Traffic { down: 12_000, up: 4_000 })
+            received: 2_000_000_000, sent: 500_000_000
+        }
+        Device {
+            name: "maya-phone", number: 18, os: "iOS", model: "Phone", owner: maya
+            latency_ms: 22.0, traffic: .Some(Traffic { down: 3_000, up: 1_000, endpoint: "203.0.113.67:41641" })
+            received: 1_000_000_000, sent: 100_000_000
+        }
+        Device { name: "beacon", number: 33, os: "linux", owner: tagged, tags: ["tag:exit"], offers_exit: true, latency_ms: 11.0 }
+        Device { name: "lighthouse", number: 34, os: "linux", owner: tagged, tags: ["tag:exit"], offers_exit: true, subnets: ["10.20.0.0/24"], latency_ms: 27.0 }
+        Device { name: "quill", number: 23, os: "linux", model: "Desktop", owner: theo, latency_ms: 8.0 }
+        Device { name: "theo-phone", number: 24, os: "android", model: "Phone", owner: theo, latency_ms: 38.0 }
+    ]
+    for i in 1..=3 {
+        peers.push(Device { name: "ci-runner-$i", number: 49 + i, os: "linux", owner: tagged, tags: ["tag:build"], latency_ms: if i == 3 { 16.0 } else { 15.0 } })
+    }
+    for i in 2..=3 {
+        peers.push(Device { name: "forge-$i", number: 29 + i, os: "linux", owner: tagged, tags: ["tag:server", "tag:build"], latency_ms: 14.0 })
+    }
+    for i in 1..=6 {
+        peers.push(Device { name: "harbour-$i", number: 59 + i, os: "linux", owner: tagged, tags: ["tag:cluster"], latency_ms: if i <= 3 { 9.0 } else { 10.0 } })
+    }
+    let servers: [(str, f64); 5] = [("loom", 3.0), ("orchard", 33.0), ("pantry", 0.6), ("tide", 34.0), ("vault", 28.0)]
+    for i in 0..servers.len() {
+        peers.push(Device { name: servers[i].0.clone(), number: 43 + i, os: "linux", owner: tagged, tags: ["tag:server"], latency_ms: servers[i].1 })
+    }
+    let day: u64 = 86_400
+    peers.append_move([
+        Device { name: "bramble", number: 69, os: "linux", owner: tagged, tags: ["tag:server"], online: false, away_seconds: 7_200 }
+        Device { name: "ci-runner-4", number: 70, os: "linux", owner: tagged, tags: ["tag:build"], online: false, away_seconds: day }
+        Device { name: "maya-tablet", number: 71, os: "android", model: "Tablet", owner: maya, online: false, away_seconds: 3 * day }
+        Device { name: "parlour-tv", number: 72, os: "linux", model: "Television", owner: maya, online: false, away_seconds: 6 * day }
+        Device { name: "press", number: 73, os: "linux", owner: tagged, tags: ["tag:server"], online: false, away_seconds: 14 * day }
+        Device { name: "spare-pi", number: 74, os: "linux", owner: tagged, tags: ["tag:server"], online: false, away_seconds: 32 * day }
+        Device { name: "wren", number: 75, os: "linux", model: "Laptop", owner: theo, online: false, away_seconds: 36 * day }
+    ])
+    let gone = ["old-forge-1", "old-forge-2", "old-forge-3", "pi-zero", "relay-test", "studio-1", "studio-2", "thinkpad", "tmp-vm"]
+    for i in 0..gone.len() {
+        peers.push(Device { name: gone[i].clone(), number: 89 + i, os: "linux", owner: tagged, tags: ["tag:server"], online: false, expired: true, away_seconds: (92 + i) * day })
+    }
+    move peers
+}
+
+priv fn homelab_serve() -> std.json.Value {
+    let tcp = std.json.object()
+    let web = std.json.object()
+    for port in [3000u64, 8443, 5173, 8384, 3001, 3333, 4000, 5174, 6006, 8000, 9090] {
+        let https = std.json.object()
+        https.push("HTTPS", .Bool(true))
+        tcp.push(std.text.show(port), https.finish())
+        let handlers = std.json.object()
+        handlers.push("/", proxy(if port == 8443 { 4321 } else { port }))
+        if port == 8443 { handlers.push("/api", proxy(8080)) }
+        let site = std.json.object()
+        site.push("Handlers", handlers.finish())
+        web.push("aurora.finch.ts.net:$port", site.finish())
+    }
+    let config = std.json.object()
+    config.push("TCP", tcp.finish())
+    config.push("Web", web.finish())
+    config.finish()
+}
+
+priv fn proxy(port: u64) -> std.json.Value {
+    let target = std.json.object()
+    target.push("Proxy", .Str("http://127.0.0.1:$port"))
+    target.finish()
+}
+
+priv const HOMELAB_SERVICES: str = """
+    {"svc:photos":{"Name":"svc:photos","Addrs":["100.64.8.1"],"Ports":["tcp:443"]},
+    "svc:git":{"Name":"svc:git","Addrs":["100.64.8.2"],"Ports":["tcp:443","tcp:22"]},
+    "svc:status":{"Name":"svc:status","Addrs":["100.64.8.3"],"Ports":["tcp:443"]},
+    "svc:wiki":{"Name":"svc:wiki","Addrs":["100.64.8.4"],"Ports":["tcp:443"]},
+    "svc:registry":{"Name":"svc:registry","Addrs":["100.64.8.5"],"Ports":["tcp:5000"]}}
+    """
+
+priv fn homelab_drive() -> Drive {
+    Drive {
+        shares: [
+            Share { name: "field-notes", path: "/home/maya/code/field-notes" }
+            Share { name: "music", path: "/home/maya/Music" }
+        ]
+        shelves: [
+            Shelf { device: "attic-nas", share: "photos", files: summer() }
+            Shelf { device: "attic-nas", share: "media", files: archive() }
+            Shelf { device: "attic-nas", share: "backups", files: [Item { path: "backup.sh", size: .Some(BACKUP.len()), inside: .Words(BACKUP) }] }
+            Shelf { device: "kettle", share: "projects", files: [Item { path: "atlas" }, Item { path: "atlas/deploy.log", size: .Some(41_000), inside: .Deploy }] }
+            Shelf { device: "lantern", share: "public", files: [picture("harbour.jpg", 1, true)] }
+        ]
+    }
+}

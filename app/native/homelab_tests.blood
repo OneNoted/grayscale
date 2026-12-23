@@ -1,0 +1,33 @@
+namespace grayscale
+
+test "only four of the twelve homelab proxies have a listener" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        let proc = den.path("proc")
+        faked.write_scene_proc(proc, .Homelab)?
+        scope {
+            let server = fork { den.host_as(.Homelab) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let (sight, report) = see_everything(proc, den.stop)?
+                assert sight.entries is .Some(entries) && entries.len() == 12
+                assert report.within(.Internet).is_empty() && report.within(.Unknown).is_empty()
+                assert report.within(.ThisComputer).len() == 14
+                let running: Vec<str> = []
+                let empty: Vec<str> = []
+                for item in report.within(.Tailnet) {
+                    let .Offered { entry, behind } = item.what else { continue }
+                    let .App(target) = entry.offer else { continue }
+                    if behind is .Some(.Named(name)) { running.push(name.clone()) }
+                    if behind is .None { empty.push(target.clone()) }
+                }
+                running.sort()
+                assert running == ["grafana", "node", "syncthing", "vite"]
+                assert empty.len() == 8 && empty.contains("http://127.0.0.1:8080")
+            }
+        }
+    }
+}

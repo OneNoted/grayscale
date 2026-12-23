@@ -18,13 +18,64 @@ test "a tailnet with Mullvad has hundreds of servers and still only its own devi
                 for server in status.servers {
                     assert server.offers_exit
                     let .Some(place) = server.location else { assert false; return }
+                    assert place.latitude != 0.0 && place.longitude != 0.0
                     if !countries.contains(place.country_code) { countries.push(place.country_code.clone()) }
                 }
                 assert countries.len() == 43
-                assert status.servers.any({ server => !server.online })
+                let .Some(asleep) = status.servers.find_index({ server => !server.online }) else { assert false; return }
                 assert tailscale.suggested_exit_node()? is .Some(best) && best.name == "fi-hel-wg-001"
-                let quiet: Option<tailscale.Pong> = try tailscale.ping(status.servers[0].ips[0], .Disco, 60)
+                let quiet: Option<tailscale.Pong> = try tailscale.ping(status.servers[asleep].ips[0], .Disco, 60)
                 assert quiet is .None
+            }
+        }
+    }
+}
+
+test "the homelab keeps quiet devices, expired keys and Mullvad servers separate" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let port = std.sync.Atomic.new<u64>(0)
+        scope {
+            let server = fork { den.host_folders(.Homelab, port) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let status = tailscale.status()?
+                assert status.this is .Some(this) && this.name == "aurora" && this.online && this.runs_ssh
+                assert status.peers.len() == 42
+                assert [p.id.clone() for p in status.peers if p.active].len() == 6
+                assert [p.id.clone() for p in status.peers if p.online && !p.active].len() == 20
+                assert [p.id.clone() for p in status.peers if !p.online && !p.expired && !p.last_seen.is_empty()].len() == 7
+                assert [p.id.clone() for p in status.peers if p.expired && !p.key_expiry.is_empty()].len() == 9
+                assert [p.name.clone() for p in status.peers if p.offers_exit] == ["beacon", "lighthouse"]
+                assert [p.name.clone() for p in status.peers if p.route is .Derp(_)] == ["lantern"]
+                assert [p.id.clone() for p in status.peers if p.route is .Direct(_)].len() == 5
+                let attic = tailscale.ping("100.64.0.14", .Disco, 1_000)?
+                assert attic.path == .Direct("192.168.10.5:41641") && attic.latency_ms > 0.35 && attic.latency_ms < 0.45
+                let lantern = tailscale.ping("100.64.0.18", .Disco, 1_000)?
+                assert lantern.path == .Derp("hel") && lantern.latency_ms > 45.5 && lantern.latency_ms < 46.5
+                let .Some(best) = tailscale.suggested_exit_node()? else { assert false; return }
+                assert best.name == "se-got-wg-001"
+                let cities: Set<str> = Set.new()
+                for s in status.servers {
+                    let .Some(place) = s.location else { assert false; return }
+                    assert place.latitude != 0.0 && place.longitude != 0.0
+                    let _ = cities.insert(place.city.clone())
+                    if s.id == best.id {
+                        assert place.latitude > 57.6 && place.latitude < 57.8 && place.longitude > 11.9 && place.longitude < 12.1
+                        let ping = tailscale.ping(s.ips[0], .Disco, 1_000)?
+                        assert ping.latency_ms > 5.5 && ping.latency_ms < 6.5
+                    }
+                }
+                assert cities.len() == 76 && cities.contains("Zürich") && cities.contains("Lagos")
+                assert [s.name.clone() for s in tailscale.services(status.dns_suffix)?] == ["git", "photos", "registry", "status", "wiki"]
+                assert [s.name.clone() for s in tailscale.shares()?] == ["field-notes", "music"]
+                let at = "127.0.0.1:${port.load(.Acquire)}"
+                let .Some(found) = tailscale.shared_folders(at, status, den.stop)? else { assert false; return }
+                assert found.shares.len() == 5 && found.silent.is_empty()
+                assert [f.name.clone() for f in tailscale.waiting_files()?] == ["IMG_2041.jpg", "IMG_2044.jpg", "ferry-tickets.pdf", "deploy.log"]
             }
         }
     }

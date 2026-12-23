@@ -90,8 +90,8 @@ priv fn status_json(w: World) -> str {
 
 priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Device, running: bool) {
     let is_self = d.number == account.this.number
-    let active = running && d.online && d.busy > 0 && !is_self
-    let address = "198.51.100.${d.number % 250 + 1}:41641"
+    let active = running && d.online && (d.busy > 0 || d.traffic.is_some()) && !is_self
+    let address = endpoint(d)
     j.object { mut j =>
         pair(mut j, "ID", id_of(d))
         pair_number(mut j, "NodeID", d.number)
@@ -148,7 +148,15 @@ priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Devic
     }
 }
 
-priv fn can_send_to(account: Account, d: Device) -> bool { d.owner == account.owner && d.os != "tvOS" }
+priv fn endpoint(d: Device) -> str {
+    if d.traffic is .Some(rate) && !rate.endpoint.is_empty() { return rate.endpoint.clone() }
+    "198.51.100.${d.number % 250 + 1}:41641"
+}
+
+priv fn can_send_to(account: Account, d: Device) -> bool {
+    if account.share_with_peers { return !d.vpn && d.online }
+    d.owner == account.owner && d.os != "tvOS"
+}
 
 priv fn location(mut j: std.json.Writer, place: Place) {
     j.key("Location")
@@ -187,6 +195,7 @@ priv fn node(account: Account, mut j: std.json.Writer, d: Device) {
         n.object { mut h =>
             pair(mut h, "OS", d.os)
             pair(mut h, "Hostname", d.name)
+            if !d.model.is_empty() { pair(mut h, "DeviceModel", d.model) }
             if d.place is .Some(place) { location(mut h, place) }
         }
         pair_bool(mut n, "Online", d.online)

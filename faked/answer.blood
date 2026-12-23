@@ -173,20 +173,27 @@ priv fn pong(w: World, ip: str, kind: str) -> Reply {
         else if found is .Some(device) {
             pair(mut j, "NodeIP", ip)
             pair(mut j, "NodeName", device.name)
-            silent = !device.online || device.vpn
+            silent = !device.online
             let is_self = w.current is .Some(index) && w.accounts[index].this.number == device.number
             pair(mut j, "Err", if is_self { "$ip is local Tailscale IP" } else { "" })
             j.key("LatencySeconds")
-            j.f64(0.0021 * (1 + device.home * device.home + w.tick % 4).to_f64())
+            j.f64(latency_seconds(device, w.tick))
             let plain = kind == "disco"
-            pair(mut j, "Endpoint", if plain && device.path is .Direct { "198.51.100.${device.number % 250 + 1}:41641" } else { "" })
-            pair(mut j, "PeerRelay", if plain && device.path is .PeerRelay { "198.51.100.${device.number % 250 + 1}:41641:vni:7" } else { "" })
+            pair(mut j, "Endpoint", if plain && device.path is .Direct { endpoint(device) } else { "" })
+            pair(mut j, "PeerRelay", if plain && device.path is .PeerRelay { "${endpoint(device)}:vni:7" } else { "" })
             let relayed = plain && device.path is .Derp
             pair_number(mut j, "DERPRegionID", if relayed { REGIONS[device.home % REGIONS.len()].id } else { 0 })
             pair(mut j, "DERPRegionCode", if relayed { REGIONS[device.home % REGIONS.len()].code } else { "" })
         } else { pair(mut j, "Err", "no matching peer") }
     }
     if silent { Reply { status: SILENCE } } else { json_reply(j.finish()) }
+}
+
+priv fn latency_seconds(device: Device, tick: u64) -> f64 {
+    if device.latency_ms == 0.0 { return 0.0021 * (1 + device.home * device.home + tick % 4).to_f64() }
+    let wave = WAVE[(tick + device.number) % WAVE.len()].to_f64()
+    let jitter = std.f64.min(0.03, device.latency_ms * 0.007)
+    (device.latency_ms + (wave - 8.0) * jitter) / 1000.0
 }
 
 priv const SILENCE: u64 = 0
