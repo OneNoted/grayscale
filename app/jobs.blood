@@ -29,7 +29,7 @@ pub enum Job {
     DropShare { share: tailscale.Share }
     AddShare { share: tailscale.Share }
     ReadTitle { address: str, mark: str, door: str }
-    TakePulse { of: Vec<Target>, sweep: bool }
+    TakePulse { of: Vec<Target>, watched: bool }
 }
 
 @derive(Eq, Show)

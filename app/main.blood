@@ -13,10 +13,10 @@ fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_change { info => .Resized(info) }
 }
 
-priv fn hand_over(mut state: State, lines: Lines, mut halts: Halts, options: Options) {
+priv fn hand_over(mut state: State, lines: Lines, mut halts: Halts, options: Options) needs { std.sys.Clock } {
     for ticket in std.mem.replace(mut state.jobs, []) { lines.send(ticket.clone()) }
     for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
-    if std.mem.replace(mut state.pulse.order, .None) is .Some(order) { let _ = lines.beats.try_send(order) }
+    if std.mem.replace(mut state.pulse.order, .None) is .Some(order) { lines.metronome.set(order) }
     lines.keep_pace(state.pace(options.every_ms))
     lines.keep_carrying(state.is_needed())
 }
@@ -111,11 +111,13 @@ priv shareable extern service Heap {
 
 priv const TRIM_THRESHOLD: i32 = -1
 priv const MMAP_THRESHOLD: i32 = -3
+priv const ARENAS: i32 = -8
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Wake, Heap, std.tasks.PoolTasks } {
         let _ = Heap.tune(MMAP_THRESHOLD, 1_048_576)
         let _ = Heap.tune(TRIM_THRESHOLD, 2_097_152)
+        let _ = Heap.tune(ARENAS, 2)
         let options = Options.parse(std.os.args())
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
         options.here = find_here()

@@ -177,7 +177,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.overview.refresh(s.world)
             if s.shows(.Overview) && s.overview.starts_sliding(s.world) { cmds.after(std.time.millis(overview.SLIDE_MS), .Overview(.Rest(s.world.traffic.count))) }
             s.look(mut cmds)
-            s.sweep()
+            s.ask_others()
             for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
             if s.signing_in && !s.world.known.auth_url.is_empty() {
                 s.signing_in = false
@@ -346,7 +346,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Titled(words) => s.keep_title(job, words)
         .Pulses(heard) => {
             for one in heard { s.world.hear(one.device, one.delay, false) }
-            s.sweep()
+            s.ask_others()
         }
         .Unseen => {}
     }

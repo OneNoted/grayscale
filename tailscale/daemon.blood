@@ -44,6 +44,7 @@ pub enum Ending { Finished, Stopped }
 
 pub service Daemon {
     fn call(request: Request) -> Response fails { ApiError };
+    fn call_together(requests: Vec<Request>) -> Vec<Result<Response, ApiError>> { [try Daemon.call(request) for request in requests] }
     fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { ApiError };
     fn upload(path: str, length: u64, stop: std.sync.WaitFlag, fill: |mut std.bytes.Bytes| -> bool) -> Ending fails { ApiError };
     fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> Ending fails { ApiError };

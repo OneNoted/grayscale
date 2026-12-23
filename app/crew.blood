@@ -1,9 +1,9 @@
 namespace grayscale
 
 @derive(Copy)
-enum Duty { Poll, Listen, Work, Assist, Measure, Carry, Peek, Heed, Ring, Beat }
+enum Duty { Poll, Listen, Work, Assist, Measure, Carry, Peek, Heed, Ring }
 
-const CREW: [Duty; 20] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Measure, .Measure, .Measure, .Measure, .Measure, .Carry, .Carry, .Carry, .Peek, .Peek, .Peek, .Heed, .Ring, .Beat]
+const CREW: [Duty; 16] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Measure, .Measure, .Carry, .Carry, .Carry, .Peek, .Peek, .Peek, .Heed, .Ring]
 priv const GRACE_NS: u64 = 250_000_000
 
 pub struct Lines {
@@ -11,7 +11,7 @@ pub struct Lines {
     jobs: std.sync.Channel<Ticket>
     aside: std.sync.Channel<Ticket>
     pulses: std.sync.Channel<Ticket>
-    beats: std.sync.Channel<Beat>
+    metronome: Metronome
     rings: std.sync.Channel<Ticket>
     orders: std.sync.Channel<Order>
     peeks: std.sync.Channel<Peek>
@@ -32,7 +32,7 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
         jobs: std.sync.Channel.unbounded<Ticket>()
         aside: std.sync.Channel.unbounded<Ticket>()
         pulses: std.sync.Channel.unbounded<Ticket>()
-        beats: std.sync.Channel.unbounded<Beat>()
+        metronome: Metronome.new()
         rings: std.sync.Channel.unbounded<Ticket>()
         orders: std.sync.Channel.unbounded<Order>()
         peeks: std.sync.Channel.unbounded<Peek>()
@@ -49,14 +49,13 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
 }
 
 pub fn Lines.close(move l: Lines) {
-    let Lines { inbox, jobs, aside, pulses, beats, rings, orders, peeks, nudges, window, stop, quit, idle, .. } = move l
+    let Lines { inbox, jobs, aside, pulses, rings, orders, peeks, nudges, window, stop, quit, idle, .. } = move l
     orders.close_drain { move order => Order.release(move order) }
     peeks.close_drain { move peek => Peek.release(move peek) }
     inbox.release()
     jobs.release()
     aside.release()
     pulses.release()
-    beats.release()
     rings.release()
     nudges.release()
     window.release_atomic()
@@ -89,12 +88,11 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str, hush: i32 
                 .Assist => work(mailbox, l.aside, l.nudges, l.quit, settings)
                 .Measure => work(mailbox, l.pulses, l.nudges, l.quit, settings)
                 .Peek => peek(mailbox, l.peeks, l.purse)
-                .Carry | .Poll | .Listen | .Heed | .Ring | .Beat => carry(mailbox, l.orders)
+                .Carry | .Poll | .Listen | .Heed | .Ring => carry(mailbox, l.orders)
             }
         }
-        .Heed => heed(mailbox, options.wardrobe, l.stop)
+        .Heed => heed(mailbox, options.wardrobe, l.metronome, l.stop)
         .Ring => mind_notices(mailbox, l.rings, l.stop)
-        .Beat => keep_beat(mailbox, l.beats, l.stop)
     }
     mailbox.close()
     l.sign_off()
@@ -113,7 +111,6 @@ pub fn Lines.dismiss(l: Lines, code: u8, door: str = "") needs { std.sys.Process
     l.jobs.close()
     l.aside.close()
     l.pulses.close()
-    l.beats.close()
     l.rings.close()
     l.orders.close()
     l.peeks.close()

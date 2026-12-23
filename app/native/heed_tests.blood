@@ -14,12 +14,13 @@ test "a broken theme is tried once and waited for, not read again and again" {
         defer inbox.release()
         let window = std.sync.Shared.new_atomic<u64>(1)
         defer window.release_atomic()
+        let metronome = Metronome.new()
         let stop = std.sync.WaitFlag.new()
         defer stop.close()
         scope {
             let heeding = fork {
                 let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                heed(mailbox, w, stop)
+                heed(mailbox, w, metronome, stop)
                 mailbox.close()
             }
             defer { stop.notify_all(); std.tasks.Task.join_ok(move heeding) }
@@ -30,6 +31,37 @@ test "a broken theme is tried once and waited for, not read again and again" {
             assert inbox.recv_timeout(1_600_000_000) is .Err(_)
             std.sys.write_text(colours, tests.FOREST)?
             assert inbox.recv_timeout(3_000_000_000) is .Ok(.Dressed(tones)) && tones is .Some(_)
+        }
+    }
+}
+
+test "the beat comes when it is due, once, and the last order counts" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let inbox = std.sync.Channel.unbounded<Event>()
+        defer inbox.release()
+        let window = std.sync.Shared.new_atomic<u64>(1)
+        defer window.release_atomic()
+        let metronome = Metronome.new()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        scope {
+            let heeding = fork {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                heed(mailbox, Wardrobe {}, metronome, stop)
+                mailbox.close()
+            }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move heeding) }
+            metronome.set(Beat { number: 1, ms: 5_000 })
+            metronome.set(Beat { number: 2, ms: 200 })
+            assert inbox.recv_timeout(1_500_000_000) is .Ok(.Beat(number)) && number == 2
+            for number in 3u64..6 {
+                let began = std.sys.Clock.now()
+                metronome.set(Beat { number, ms: 1_000 })
+                assert inbox.recv_timeout(3_000_000_000) is .Ok(.Beat(heard)) && heard == number
+                let took = (std.sys.Clock.now() - began) / 1_000_000
+                assert took >= 995 && took < 1_300
+            }
+            assert inbox.recv_timeout(1_200_000_000) is .Err(_)
         }
     }
 }

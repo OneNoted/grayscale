@@ -7,6 +7,12 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
         exchange(socket, request, never)?
     }
 
+    fn call_together(requests: Vec<Request>) -> Vec<Result<Response, ApiError>> {
+        let never = std.sync.WaitFlag.new()
+        defer never.close()
+        exchange_together(socket, requests, never)
+    }
+
     fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { ApiError } { follow_lines(socket, -1, path, stop) { line => on_line(line) }? }
 
     fn upload(path: str, length: u64, stop: std.sync.WaitFlag, fill: |mut std.bytes.Bytes| -> bool) -> Ending fails { ApiError } {
@@ -53,6 +59,7 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
 
 pub layer Daemon.Until(move socket: str, stop: view std.sync.WaitFlag): Daemon needs { Daemon, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     fn call(request: Request) -> Response fails { ApiError } { exchange(socket, request, stop)? }
+    fn call_together(requests: Vec<Request>) -> Vec<Result<Response, ApiError>> { exchange_together(socket, requests, stop) }
     ..
 }
 
@@ -98,6 +105,32 @@ priv fn exchange(socket: str, request: Request, stop: std.sync.WaitFlag) -> Resp
         }
     }
     accept(parse_response(wire.received.view_of())?)?
+}
+
+priv fn exchange_together(socket: str, requests: Vec<Request>, stop: std.sync.WaitFlag) -> Vec<Result<Response, ApiError>>
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+{
+    let began = std.sys.Clock.now()
+    let wires = Vec.new_linear<Wire>()
+    defer { wires.drain_with { move wire => wire.close() } }
+    let asked: Vec<Option<ApiError>> = []
+    for request in requests {
+        asked.push(try {
+            let wire = dial(socket)?
+            wires.push_linear(move wire)
+            let last = wires.len_linear() - 1
+            wires[last].patience_ms = .Some(request.patience_ms)
+            if wires[last].send(encode_request(request), stop)? is .Stopped { .Some(.TimedOut) } else { .None }
+        } catch { error => .Some(move error) })
+        if asked.len() > wires.len_linear() { break }
+    }
+    let answers: Vec<Result<Response, ApiError>> = []
+    for i in 0..requests.len() {
+        if i >= wires.len_linear() { answers.push(.Err(.Offline)); continue }
+        if asked[i] is .Some(error) { answers.push(.Err(error.clone())); continue }
+        answers.push(try wires[i].answer(began + requests[i].patience_ms * 1_000_000, stop))
+    }
+    move answers
 }
 
 priv fn refusal(mut wire: Wire, stop: std.sync.WaitFlag) -> Ending needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
