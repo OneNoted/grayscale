@@ -96,6 +96,13 @@ pub fn World.is_this(w: World, peer: tailscale.Peer) -> bool {
     this.id == peer.id
 }
 
+pub fn World.can_leave_through(w: World, peer: tailscale.Peer) -> bool { peer.offers_exit && !w.is_this(peer) }
+
+pub fn World.offers_exit(w: World) -> bool {
+    for peer in w.devices() { if w.can_leave_through(peer) { return true } }
+    false
+}
+
 pub fn World.exit_node(w: World) -> Option<view tailscale.Peer> {
     let devices = w.devices()
     if w.saved is .Some(prefs) {
@@ -105,6 +112,8 @@ pub fn World.exit_node(w: World) -> Option<view tailscale.Peer> {
     for i in 0..devices.len() { if devices[i].exit_node { return .Some(devices[i]) } }
     .None
 }
+
+pub fn World.uses(w: World, peer: tailscale.Peer) -> bool { w.exit_node() is .Some(node) && node.id == peer.id }
 
 pub fn World.owner(w: World, id: u64) -> Option<view tailscale.User> {
     for i in 0..w.known.users.len() { if w.known.users[i].id == id { return .Some(w.known.users[i]) } }

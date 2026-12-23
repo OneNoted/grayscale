@@ -112,22 +112,19 @@ priv fn draw_this(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_exit(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let node = w.exit_node()
-    let offers = w.devices().to_vec().any { peer => peer.offers_exit }
+    let now = grayscale.exits.now(w)
+    let offers = w.offers_exit()
     t.section(mut v, "exit", "Exit node") { mut v =>
         v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
             v.row("which", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                t.icon(mut v, "icon", .Exit, 24.0, if node is .Some(_) { t.c.accent } else { t.c.muted })
-                t.line(mut v, "name", match node { .Some(peer) => peer.name.clone(), .None => "None in use" }, .Strong, .Text)
+                t.icon(mut v, "icon", if now.ink is .Warning { .Warning } else { .Exit }, 24.0, t.ink(now.ink))
+                t.line(mut v, "name", now.title, .Strong, .Text)
             }
-            let words = if node is .Some(_) { "All your internet traffic goes through this device." }
-                else if offers { "Your internet traffic leaves from this device." }
-                else { "No device in your network offers to be an exit node yet." }
-            t.prose(mut v, "words", words, .Small, .Secondary)
-            if node is .Some(_) || offers {
+            t.prose(mut v, "words", if now.choice || offers { now.words.clone() } else { "No device in your network offers to be an exit node yet." }, .Small, .Secondary)
+            if now.choice || offers {
                 v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-                    if node is .Some(_) { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
-                    if offers { t.button(mut v, "choose", if node is .Some(_) { "Change" } else { "Choose exit node" }, grayscale.Button {}, .Ask(.BrowseExits)) }
+                    if now.choice { t.button(mut v, "stop", "Stop using", grayscale.Button { phase: w.exit_phase() }, .Ask(.UseExit(.Direct))) }
+                    if offers { t.button(mut v, "choose", if now.choice { "Change" } else { "Choose exit node" }, grayscale.Button {}, .Ask(.BrowseExits)) }
                 }
             }
         }

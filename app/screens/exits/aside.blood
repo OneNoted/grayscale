@@ -1,19 +1,21 @@
 namespace grayscale.exits
 
-struct Now { title: str, words: str, ink: grayscale.Ink, choice: bool }
+pub struct Now { pub title: str, pub words: str, pub ink: grayscale.Ink, pub choice: bool }
 
-priv fn now(w: grayscale.World) -> Now {
+pub fn now(w: grayscale.World) -> Now {
     let automatic = w.exit_choice() is .Automatic
     match w.exit_node() {
         .Some(node) => {
             let place = place_words(node)
-            let words = if !node.online { "${node.name} is offline, so this device can’t reach the internet. Stop using it or choose another." }
-                else if place.is_empty() { "Your internet traffic leaves from this device in your tailnet." }
+            let works = node.online && node.offers_exit
+            let words = if node.online && !works { "${node.name} stopped being an exit node, so this device can’t reach the internet. Stop using it or choose another." }
+                else if !works { "${node.name} is offline, so this device can’t reach the internet. Stop using it or choose another." }
+                else if place.is_empty() { "Your internet traffic leaves from ${node.name}, a device in your tailnet." }
                 else { "Your internet traffic leaves from ${place}." }
-            Now { title: node.name.clone(), words: if automatic && node.online { "${words} Tailscale chose it." } else { words }, ink: if node.online { .Accent } else { .Warning }, choice: true }
+            Now { title: node.name.clone(), words: if automatic && works { "${words} Tailscale chose it." } else { words }, ink: if works { .Accent } else { .Warning }, choice: true }
         }
         .None => match w.exit_choice() {
-            .Direct => Now { title: "None", words: "Your internet traffic leaves straight from this device.", ink: .Muted, choice: false }
+            .Direct => Now { title: "None in use", words: "Your internet traffic leaves straight from this device.", ink: .Muted, choice: false }
             .Automatic => Now { title: "Choosing", words: "Tailscale is looking for an exit node. Until it finds one, this device can’t reach the internet.", ink: .Warning, choice: true }
             .Device(_) | .Address(_) => Now { title: "Unknown exit node", words: "The chosen exit node is no longer in your tailnet, so this device can’t reach the internet. Stop using it or choose another.", ink: .Warning, choice: true }
         }
