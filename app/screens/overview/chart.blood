@@ -72,9 +72,9 @@ pub fn moment(seconds: u64) -> str {
 priv fn scale_words(speed: f32) -> str { grayscale.speed_words(speed).replace(".0 ", " ") }
 
 pub fn totals(w: grayscale.World) -> str {
-    let down: f64 = 0.0
-    let up: f64 = 0.0
-    for peer in w.devices() { if !w.is_this(peer) { down += peer.received.to_f64(); up += peer.sent.to_f64() } }
-    for server in w.servers() { down += server.received.to_f64(); up += server.sent.to_f64() }
-    "${grayscale.bytes(down)} down and ${grayscale.bytes(up)} up ${w.since_start()}"
+    let down: u64 = 0
+    let up: u64 = 0
+    for peer in w.devices() { if !w.is_this(peer) { down += peer.received; up += peer.sent } }
+    for server in w.servers() { down += server.received; up += server.sent }
+    "${grayscale.volume(down)} down and ${grayscale.volume(up)} up ${w.since_start()}"
 }

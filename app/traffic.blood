@@ -16,6 +16,8 @@ pub struct Traffic {
     tick: u64 = 0
     pub every_ns: u64 = 0
     pub count: u64 = 0
+    pub moved: u64 = 0
+    pub rested: u64 = 0
     pub total: Vec<Sample> = []
     meters: Map<str, Meter> = Map.new()
 }
@@ -33,6 +35,17 @@ pub fn Traffic.now(t: Traffic, device: str) -> Option<Sample> {
         .None => .None
     }
 }
+
+pub fn Traffic.starts_sliding(mut t: Traffic, seen: bool) -> bool {
+    if t.moved == t.count { return false }
+    t.moved = t.count
+    if !seen { t.rested = t.count }
+    seen
+}
+
+pub fn Traffic.slide_ms(t: Traffic) -> i64 { if t.span() > QUICK_FROM { 220 } else { 310 } }
+
+priv const QUICK_FROM: u64 = 100
 
 pub fn Traffic.span(t: Traffic) -> u64 {
     if t.every_ns == 0 { return HISTORY - 2 }

@@ -1,20 +1,22 @@
 namespace grayscale.devices
 
 @derive(Copy, Eq, Show)
-pub enum Filter { All, Online, Offline, SignedOut, Mine, Tagged }
+pub enum Filter { All, Online, Offline, SignedOut }
 
-pub const FILTERS: [Filter; 4] = [.All, .Online, .Mine, .Tagged]
+pub const FILTERS: [Filter; 4] = [.All, .Online, .Offline, .SignedOut]
 
 pub fn Filter.title(f: Filter) -> str {
-    match f {
-        .All => "All"
-        .Online => "Online"
-        .Offline => "Offline"
-        .SignedOut => "Signed out"
-        .Mine => "Mine"
-        .Tagged => "Tagged"
-    }
+    match f { .All => "All", .Online => "Online", .Offline => "Offline", .SignedOut => "Signed out" }
 }
+
+@derive(Eq, Show)
+pub enum Whose { Anyone, Mine, Tagged, Tag { tag: str } }
+
+pub fn Whose.title(o: Whose) -> str {
+    match o { .Anyone => "Every tag", .Mine => "Only mine", .Tagged => "Any tag", .Tag(tag) => bare(tag) }
+}
+
+pub fn bare(tag: str) -> str { tag.replace("tag:", "") }
 
 @derive(Copy, Eq, Show)
 pub enum Order { Name, Recent, Traffic, Owner }
@@ -22,22 +24,40 @@ pub enum Order { Name, Recent, Traffic, Owner }
 pub const ORDERS: [Order; 4] = [.Name, .Recent, .Traffic, .Owner]
 
 pub fn Order.title(o: Order) -> str {
-    match o {
-        .Name => "By name"
-        .Recent => "Last seen"
-        .Traffic => "Most traffic"
-        .Owner => "By owner"
-    }
+    match o { .Name => "By name", .Recent => "Last seen", .Traffic => "Most traffic", .Owner => "By owner" }
 }
+
+@derive(Copy, Eq, Show)
+pub enum Group { Talking, Online, Offline, SignedOut }
+
+pub fn group(peer: tailscale.Peer) -> Group {
+    if peer.expired { .SignedOut } else if !peer.online { .Offline } else if grayscale.talking(peer) { .Talking } else { .Online }
+}
+
+pub fn Group.title(g: Group) -> str {
+    match g { .Talking => "Talking now", .Online => "Online", .Offline => "Offline", .SignedOut => "Signed out" }
+}
+
+pub fn Group.rank(g: Group) -> u64 {
+    match g { .Talking => 0, .Online => 1, .Offline => 2, .SignedOut => 3 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Line { Heading { group: Group, count: u64 }, Device { index: u64 } }
 
 pub struct State {
     pub query: str = ""
-    pub searching: bool = false
     pub filter: Filter = .All
+    pub whose: Whose = .Anyone
     pub order: Order = .Name
+    pub unfolded: bool = false
     pub chosen: Option<str> = .None
     pub last: str = ""
+    pub tags: Vec<(str, u64)> = []
+    pub counts: Vec<u64> = []
+    pub lines: Vec<Line> = []
     pub rows: Vec<u64> = []
+    places: Vec<u64> = []
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
 }
 
@@ -51,6 +71,8 @@ pub enum Msg {
     Enter
     Browse { filter: Filter }
     Show { filter: Filter }
+    Narrow { whose: Whose }
+    Unfold
     Sort { order: Order }
     Choose { device: str }
     Close
@@ -58,4 +80,4 @@ pub enum Msg {
     Scroll { dy: f32 }
 }
 
-pub fn State.is_seeking(s: State) -> bool { s.searching || !s.query.is_empty() }
+pub fn State.is_folding(s: State) -> bool { !s.unfolded && s.filter is .All && s.whose is .Anyone && s.query.is_empty() }

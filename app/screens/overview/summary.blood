@@ -47,8 +47,8 @@ priv fn summaries(w: grayscale.World, network: grayscale.network.State, update: 
 
 priv fn computer(peer: tailscale.Peer, w: grayscale.World, update: grayscale.settings.Check, t: grayscale.Theme, mut v: ui.View<Msg>) {
     t.heading(mut v, "head", "This computer", peer.name) { _v => () }
-    if !peer.ips.is_empty() { copy("Address", peer.ips[0], w, t, mut v) }
-    if !peer.dns_name.is_empty() { copy("Name", grayscale.without_dot(peer.dns_name), w, t, mut v) }
+    if !peer.ips.is_empty() { t.copy_fact(mut v, "Address", peer.ips[0], w.copied) }
+    if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied) }
     let exit = grayscale.exits.now(w)
     t.fact_line(mut v, "exit", "Internet", if exit.choice { "Through ${exit.title}" } else { "Straight out, no exit node" })
     if w.prefs() is .Some(p) {
@@ -60,17 +60,6 @@ priv fn computer(peer: tailscale.Peer, w: grayscale.World, update: grayscale.set
 pub fn newer(update: grayscale.settings.Check) -> str {
     let .Answered(.Checked(news)) = update else { return "" }
     match news { .NoneKnown => ", up to date", .Available { version, .. } => ", $version is out" }
-}
-
-priv fn copy(name: str, value: str, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child(name)
-    v.row(name, ui.Box { style: v.style(t.pressable(id)) }) { mut v =>
-        v.on_click(.Ask(.Copy(value.clone())))
-        v.describe(0, "Copy $name, $value")
-        if w.copied == value { t.fact_line(mut v, "copy", name, "Copied", .Small, .Success) }
-        else { t.fact_line(mut v, "copy", name, value, .Code) }
-    }
-    grayscale.holds(mut v, id)
 }
 
 priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {

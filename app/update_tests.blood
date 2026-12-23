@@ -144,13 +144,11 @@ test "time on another screen fills the traffic graph with what was measured" {
 test "Grayscale asks often only while something live is on screen" {
     let s = connected()
     assert s.pace(2_000) == 2_000
-    for screen in [grayscale.Screen.Files, .Exits, .Network, .Accounts, .Settings, .Devices] {
+    for screen in [grayscale.Screen.Files, .Exits, .Accounts, .Settings] {
         s.screen = screen
         assert s.pace(2_000) == 10_000
     }
-    s.devices.chosen = .Some("n2")
-    assert s.pace(2_000) == 2_000
-    for screen in [grayscale.Screen.Serve, .Exposure] {
+    for screen in [grayscale.Screen.Devices, .Network, .Serve, .Exposure] {
         s.screen = screen
         assert s.pace(2_000) == 2_000
     }

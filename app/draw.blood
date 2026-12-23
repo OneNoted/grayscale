@@ -40,7 +40,7 @@ priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
     }
     match s.screen {
         .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, s.network, s.settings.update, t, mut v) }
-        .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, t, mut v) }
+        .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, s.folders, t, mut v) }
         .Exits => v.scope("exits", { move msg => Msg.Exits(move msg) }) { mut v => exits.draw(s.exits, s.world, t, mut v) }
         .Files => draw_files(s, t, mut v)
         .Serve => v.scope("serve", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw(s.serve, s.world, t, mut v) }

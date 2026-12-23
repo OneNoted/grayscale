@@ -30,6 +30,8 @@ pub fn bytes(count: f64) -> str {
     "${std.text.fmt_f64_fixed(value, decimals)} ${units[unit]}"
 }
 
+pub fn volume(count: u64) -> str { bytes(count.to_f64()).replace(".0 ", " ") }
+
 pub fn speed_words(per_second: f32) -> str { "${bytes(per_second.to_f64())}/s" }
 
 pub fn span(seconds: i64) -> str {
@@ -43,9 +45,7 @@ pub fn span(seconds: i64) -> str {
 }
 
 priv fn seconds_since(now: std.time.Timestamp, stamp: str) -> Option<i64> {
-    if stamp.is_empty() || stamp.starts_with("0001-") { return .None }
-    let at = std.time.parse_rfc3339(stamp) catch { std.Malformed { .. } => { return .None } }
-    .Some((now.ns - at.ns) / 1_000_000_000)
+    match moment_of(stamp) { .Some(at) => .Some((now.ns - at.ns) / 1_000_000_000), .None => .None }
 }
 
 pub fn since(now: std.time.Timestamp, then: std.time.Timestamp) -> str {
@@ -53,17 +53,18 @@ pub fn since(now: std.time.Timestamp, then: std.time.Timestamp) -> str {
     if seconds < 60 { "just now" } else { "${span(seconds)} ago" }
 }
 
+priv fn how_long(seconds: i64) -> str {
+    if seconds < 60 { "just now" } else if seconds >= 86400 && seconds < 86400 * 2 { "yesterday" } else { "${span(seconds)} ago" }
+}
+
 pub fn seen(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
     if peer.online { return "Online now" }
-    match seconds_since(now, peer.last_seen) {
-        .Some(seconds) => if seconds < 60 { "Last seen just now" } else { "Last seen ${span(seconds)} ago" }
-        .None => "Offline"
-    }
+    match seconds_since(now, peer.last_seen) { .Some(seconds) => "Last seen ${how_long(seconds)}", .None => "Offline" }
 }
 
 pub fn ago(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
     match seconds_since(now, peer.last_seen) {
-        .Some(seconds) => if seconds < 60 { "Just now" } else { "${span(seconds)} ago" }
+        .Some(seconds) => { let words = how_long(seconds); "${std.text.upper(words[0..1])}${words[1..words.len()]}" }
         .None => "Offline"
     }
 }

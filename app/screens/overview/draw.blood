@@ -4,7 +4,7 @@ pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, upda
     let room = w.room(mut v)
     let exit = grayscale.exits.now(w)
     let gap: f32 = if room.height < 800.0 { 16.0 } else { 24.0 }
-    let span = w.span(mut v, s.rested != w.traffic.count)
+    let span = w.span(mut v)
     t.wide_page(mut v, room, title(w), exit.words, gap, { mut v =>
         if w.exit_phase() is .Busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
         let items = [grayscale.Item { words: if exit.choice { "Change exit node…" } else { "Choose an exit node…" }, ask: .BrowseExits }].to_vec()

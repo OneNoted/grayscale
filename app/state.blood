@@ -71,6 +71,7 @@ pub enum Msg {
     Palette { msg: palette.Msg }
     Resized { info: ui.WindowInfo }
     Steady { w: f32, h: f32 }
+    Rest { count: u64 }
     Expire { toast: u64 }
     Uncopy { text: str }
     Lapse { hold: u64 }
@@ -98,9 +99,8 @@ priv const UNSEEN: u64 = 15
 pub fn State.pace(s: State, every_ms: u64) -> u64 {
     if s.unseen { return every_ms * (if s.bell.is_unsure() { CALM } else { UNSEEN }) }
     let live = match s.screen {
-        .Overview | .Serve | .Exposure => true
-        .Devices => s.devices.chosen is .Some(_)
-        .Exits | .Files | .Network | .Accounts | .Settings => false
+        .Overview | .Devices | .Network | .Serve | .Exposure => true
+        .Exits | .Files | .Accounts | .Settings => false
     }
     if live || s.signing_in || !(s.world.link is .Live) || !(s.world.known.backend is .Running | .Stopped) { every_ms } else { every_ms * CALM }
 }
@@ -135,6 +135,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
         .Steady { w, h } => if s.world.window.w == w && s.world.window.h == h { s.world.window.resized = false }
+        .Rest(count) => s.world.traffic.rested = count
         .OpenFirst => s.open_first(mut cmds)
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
@@ -174,7 +175,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
-            if s.shows(.Overview) && s.overview.starts_sliding(s.world) { cmds.after(std.time.millis(overview.SLIDE_MS), .Overview(.Rest(s.world.traffic.count))) }
+            if s.world.traffic.starts_sliding(s.shows(.Overview) || s.shows(.Network) || (s.shows(.Devices) && s.devices.chosen is .Some(_))) { cmds.after(std.time.millis(s.world.traffic.slide_ms()), .Rest(s.world.traffic.count)) }
             s.look(mut cmds)
             for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
             if s.signing_in && !s.world.known.auth_url.is_empty() {
@@ -446,7 +447,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
         .Folders(msg) => {
-            if msg is .Show(_) && !(s.screen is .Files) { s.visit(.Files, mut cmds) }
+            if msg is .Show(_) | .Enter(_) && !(s.screen is .Files) { s.visit(.Files, mut cmds) }
             s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
         }
         .Later { ms, ask: next } => cmds.after(std.time.millis(ms), .Ask(next.get()))

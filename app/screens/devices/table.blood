@@ -1,0 +1,110 @@
+namespace grayscale.devices
+
+priv const ICON: f32 = 32.0
+priv const GAP: f32 = 14.0
+priv const SPEED: f32 = 66.0
+priv const SIGNS: f32 = 60.0
+
+pub fn widths(width: f32) -> [f32; 9] {
+    let extra = std.f32.max(width - 744.0, 0.0)
+    let up = if width >= 980.0 { SPEED + GAP } else { 0.0 }
+    let down = if width >= 420.0 { SPEED } else { 0.0 }
+    let graph = if width >= 640.0 { std.f32.min(42.0 + extra * 0.22, 150.0) + 10.0 } else { 0.0 }
+    let offers = if width >= 700.0 { 116.0 + extra * 0.12 + GAP } else { 0.0 }
+    let delay = if width >= 360.0 { 50.0 + GAP } else { 0.0 }
+    let path = 110.0 + extra * 0.06 + GAP
+    let left = width - ICON - up - down - graph - offers - delay - path
+    let name = if width >= 560.0 { std.f32.clamp(left * 0.5, 120.0, 260.0) } else { left }
+    [ICON, name, left - name, path, delay, offers, graph, down, up]
+}
+
+priv fn between(from: [f32; 9], to: [f32; 9], part: f32) -> [f32; 9] {
+    let mixed = from
+    for i in 0..9u64 { mixed[i] = from[i] + (to[i] - from[i]) * part }
+    mixed
+}
+
+pub fn system(peer: tailscale.Peer, w: grayscale.World) -> str {
+    let words = [grayscale.system_name(peer.os)].to_vec()
+    if !peer.tags.is_empty() { for tag in peer.tags { words.push(bare(tag)) } }
+    else if w.owner(peer.user_id) is .Some(_) { words.push(w.owner_name(peer)) }
+    std.text.join(words, ", ")
+}
+
+priv fn offers(peer: tailscale.Peer, w: grayscale.World) -> (str, grayscale.Ink) {
+    if w.uses(peer) { return ("Exit node in use", .Accent) }
+    let words: Vec<str> = []
+    if peer.offers_exit { words.push("exit node") }
+    if peer.runs_ssh { words.push("SSH") }
+    if !peer.subnets.is_empty() { words.push("network") }
+    let all = std.text.join(words, ", ")
+    (if all.starts_with("exit") { "Exit${all[4..all.len()]}" } else if all.starts_with("network") { "Network" } else { all }, .Secondary)
+}
+
+priv fn path_of(peer: tailscale.Peer, w: grayscale.World) -> (str, grayscale.Ink) {
+    if w.is_this(peer) { return ("This computer", .Muted) }
+    if peer.expired || !peer.online { return (grayscale.ago(w.now, peer), .Muted) }
+    if grayscale.talking(peer) { grayscale.connection(peer) } else { ("", .Muted) }
+}
+
+priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: [f32], span: grayscale.TimeSpan, below: f32, mut v: ui.View<Msg>) {
+    let (path, ink) = path_of(peer, w)
+    let (offer, offer_ink) = offers(peer, w)
+    let about = system(peer, w)
+    let delay = w.delay(peer)
+    let now: Option<grayscale.Sample> = if grayscale.talking(peer) { w.traffic.now(peer.id) } else { .None }
+    let rate = match now { .Some(sample) => grayscale.speed_words(sample.down), .None => if s.order is .Traffic && peer.received + peer.sent > 0 { grayscale.bytes(peer.received.to_f64() + peer.sent.to_f64()) } else { "" } }
+    let id = v.scope_id().child(peer.id)
+    let side = id.child("main").child("side")
+    let over = v.hover_within(id) || t.held == side || t.open == side
+    let picked = s.chosen is .Some(chosen) && chosen == peer.id
+    let faint = !peer.online
+    let spoken = std.text.join([word.clone() for word in [peer.name.clone(), about.clone(), group(peer).title(), path.clone(), delay.clone(), offer.clone(), rate.clone()] if !word.is_empty()], ", ")
+    let entry = grayscale.TableRow { spoken, picked, menu: .Some(.Unfold { menu: side, first: 0, back: id }) }
+    t.table_entry(mut v, peer.id, entry, .Choose(peer.id.clone())) { mut v =>
+        v.row("icon", ui.Box { w: .Fixed(cells[0]) }) { mut v => t.icon(mut v, "sign", grayscale.system_icon(peer), 18.0, if faint { t.c.edge } else { t.c.muted }) }
+        cell("name", cells[1], peer.name, .Label, if faint { .Secondary } else { .Text }, t, mut v)
+        cell("system", cells[2], about, .Fact, .Muted, t, mut v)
+        cell("path", cells[3], path, .Fact, ink, t, mut v)
+        t.cell(mut v, "delay", std.f32.max(cells[4] - GAP, 0.0), delay, .Fact, .Secondary, true)
+        if cells[4] > GAP { v.spacer("air", .Fixed(GAP), .Fixed(1.0)) }
+        cell("offer", cells[5], offer, .Fact, offer_ink, t, mut v)
+        let tail = cells[6] + cells[7] + cells[8]
+        if tail < 1.0 { return }
+        v.stack("main", ui.Box.fixed(tail, grayscale.TABLE_ROW)) { mut v =>
+            let crowded = over && cells[6] < 40.0
+            v.row("rates", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
+                if now is .Some(sample) {
+                    if cells[6] > 24.0 && !over { t.trend(mut v, "trend", ui.Size { w: cells[6] - 10.0, h: 22.0 }, w.traffic, peer.id, span, grayscale.Trend { ink: if ink is .Warning { .Warning } else { .Accent } }) }
+                    v.space()
+                    if !crowded { t.cell(mut v, "down", cells[7], rate, .Fact, .Secondary, true) }
+                    if cells[8] > GAP { t.cell(mut v, "up", cells[8], grayscale.speed_words(sample.up), .Fact, .Muted, true) }
+                } else if !rate.is_empty() && !over { t.cell(mut v, "total", tail, rate, .Fact, .Secondary, true) }
+            }
+            if over { signs(peer, w, t, side, if now is .Some(_) && !crowded { cells[7] + cells[8] } else { 0.0 }, below, mut v) }
+        }
+    }
+}
+
+priv fn cell(key: str, width: f32, words: str, kind: grayscale.Type, ink: grayscale.Ink, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if width < 1.0 { return }
+    if width < GAP + 16.0 { v.spacer(key, .Fixed(width), .Fixed(1.0)); return }
+    v.row(key, ui.Box { w: .Fixed(width) }) { mut v => t.cell(mut v, "words", width - GAP, words, kind, ink) }
+}
+
+priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, side: ui.Id, after: f32, below: f32, mut v: ui.View<Msg>) {
+    let items = [grayscale.Item { words: "Show details", ask: .Reveal(peer.id.clone()) }].to_vec()
+    for deed in deeds(peer, w) { if deed.task.busy.is_empty() { items.push(grayscale.Item { words: deed.task.words.clone(), note: deed.task.keys.clone(), ask: deed.ask.clone() }) } }
+    items.append_move(more_items(peer, w))
+    let drop = std.f32.min(grayscale.TABLE_ROW, below - items.len().to_f32() * 36.0 - 24.0)
+    v.stack("side", ui.Box { h: .Fill }) { mut v =>
+        v.row("buttons", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: if after > 0.0 { after + 4.0 } else { 0.0 } } }) { mut v =>
+            if !peer.ips.is_empty() {
+                let done = w.copied == peer.ips[0]
+                t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy ${peer.ips[0]}" }, .Ask(.Copy(peer.ips[0].clone())))
+            }
+            t.sign(mut v, "more", .More, "What you can do", .Ask(.Unfold { menu: side, first: 0, back: ui.Id.none() }))
+        }
+        t.menu_from(mut v, side, .Right, 236.0, drop, items)
+    }
+}

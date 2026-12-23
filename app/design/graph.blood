@@ -16,13 +16,15 @@ pub fn headroom(peak: f32) -> f32 {
 priv fn height_at(value: f32, top: f32, h: f32) -> f32 { h - 1.0 - (h - 3.0) * ui.clamp01(value / top) }
 
 @derive(Copy)
-pub struct TimeSpan { pub samples: f32, pub whole: u64, pub slides: bool = false }
+pub struct TimeSpan { pub samples: f32, pub whole: u64, pub slides: bool = false, pub lasts: f32 = 0.26 }
 
-pub fn World.span<Msg>(w: World, mut v: ui.View<Msg>, slides: bool = false) -> TimeSpan {
+pub fn World.span<Msg>(w: World, mut v: ui.View<Msg>) -> TimeSpan {
     let whole = w.traffic.span()
     let samples = v.spring("traffic-span", whole.to_f32(), ui.motion.REFLOW)
-    TimeSpan { samples, whole, slides: slides && !w.window.resized && samples == whole.to_f32() }
+    TimeSpan { samples, whole, slides: w.traffic.rested != w.traffic.count && !w.window.resized && samples == whole.to_f32(), lasts: w.traffic.slide_ms().to_f32() / 1200.0 }
 }
+
+pub fn TimeSpan.motion(s: TimeSpan) -> ui.Style { if s.slides { ui.Style { animate: true, transition: .Curve(ui.motion.Spring { duration: s.lasts, bounce: 0.0 }) } } else { ui.Style {} } }
 
 pub fn TimeSpan.back(s: TimeSpan, at: f32) -> u64 { (s.whole.to_f32() * (1.0 - at) + 0.5).to_u64() }
 
@@ -50,7 +52,7 @@ priv fn Theme.blocks<Msg>(t: Theme, mut v: ui.View<Msg>, size: ui.Size, traffic:
     let waiting = (newest - 1) / BLOCK + 1
     let room = step * (BLOCK * 2).to_f32()
     let ahead = step * ((waiting + 1) * BLOCK - newest).to_f32()
-    let moves = v.style(ui.Style { animate: span.slides })
+    let moves = v.style(span.motion())
     let chords: u64 = if step >= 12.0 { 2 } else { 1 }
     let down = Brush { ink: t.c.accent, width: 2.0, top: t.depth(0.17), bottom: 0.0, chords }
     let up = Brush { ink: t.c.other, width: 2.0, top: t.depth(0.04), bottom: t.depth(0.04), chords }

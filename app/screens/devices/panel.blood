@@ -1,108 +1,143 @@
 namespace grayscale.devices
 
-priv const DISC: f32 = 64.0
-
-priv fn draw_alone(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let width = w.column()
-    v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
-        v.col("alone", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fill }) { mut v =>
-            v.row("back", ui.Box { h: .Fixed(44.0), align: .End, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.back(mut v, "list", "Devices", .Close) }
-            draw_panel(peer, w, t, width, mut v)
-        }
-    }
-}
-
-priv fn draw_panel(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child("about")
-    v.scroll("about", ui.Box.fill()) { mut v =>
-        v.col("inner", ui.Box { gap: 24.0, pad: ui.Insets { top: if w.is_narrow() && w.page_width() < 760.0 { 14.0 } else { 44.0 }, bottom: 32.0 } }) { mut v =>
-            v.col("who", ui.Box { gap: 16.0 }) { mut v =>
-                draw_who(peer, w, t, w.page_width() >= 760.0 && v.hover_within(id), mut v)
-                draw_actions(peer, w, t, width, mut v)
-            }
-            t.section(mut v, "addresses", "Addresses", { _v => () }) { mut v =>
-                if !peer.ips.is_empty() { t.copy_row(mut v, "ip", peer.ips[0], w.copied, width) }
-                if !peer.dns_name.is_empty() { t.copy_row(mut v, "dns", grayscale.without_dot(peer.dns_name), w.copied, width) }
-                for i in 1..peer.ips.len() { t.copy_row(mut v, "ip-${i}", peer.ips[i], w.copied, width) }
-            }
-            draw_facts(peer, w, t, mut v)
-            if !w.is_this(peer) && !w.wishes.presence {
-                let on = w.wishes.follows(peer.id)
-                t.switch(mut v, "follow", "Tell me when it comes online", "", on, .Ask(.Wish(.Device { id: peer.id.clone(), on: !on })))
-            }
-            if !w.is_this(peer) { draw_traffic(peer, w, t, width, mut v) }
-        }
-    }
-}
-
-priv fn state_words(peer: tailscale.Peer, w: grayscale.World) -> (str, grayscale.Ink) {
-    if w.ping is .Some(pong) && pong.device == peer.id && w.now.ns - pong.at.ns < FRESH_NS {
-        return if pong.reached { ("Answered in ${pong.words}", .Success) } else { (pong.words.clone(), .Danger) }
-    }
-    if w.is_this(peer) { return ("This device", .Muted) }
-    if !peer.online { return (grayscale.seen(w.now, peer), .Muted) }
-    (match peer.route {
-        .Idle => "Online"
-        .Direct(_) => "Online, connected directly"
-        .PeerRelay(_) => "Online, through your own relay"
-        .Derp(code) => if code.is_empty() { "Online, relayed" } else { "Online, relayed through ${grayscale.place(code)}" }
-    }, .Muted)
-}
-
+priv const DISC: f32 = 46.0
 priv const FRESH_NS: i64 = 20_000_000_000
 
-priv fn draw_who(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, closes: bool, mut v: ui.View<Msg>) {
-    v.row("name", ui.Box { min_h: DISC, gap: 18.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
-        let disc = v.style(ui.Style { corners: .Circle, bg: .Some(t.c.layer) })
-        v.row("disc", ui.Box { w: .Fixed(DISC), h: .Fixed(DISC), align: .Center, justify: .Center, style: disc }) { mut v => t.icon(mut v, "icon", grayscale.system_icon(peer), 28.0, t.c.text) }
-        v.col("words", ui.Box { w: .Fill }) { mut v =>
-            t.prose(mut v, "name", peer.name, .Subject, .Text)
-            let (words, ink) = state_words(peer, w)
-            t.prose(mut v, "state", words, .Small, ink)
+priv fn draw_alone(peer: tailscale.Peer, w: grayscale.World, folders: grayscale.folders.State, t: grayscale.Theme, room: grayscale.Room, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
+        v.col("alone", ui.Box { w: .Fixed(room.width + grayscale.EDGE * 2.0), h: .Fill }) { mut v =>
+            v.row("back", ui.Box { h: .Fixed(44.0), align: .End, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.back(mut v, "list", "Devices", .Close) }
+            draw_panel(peer, w, folders, t, room.width, span, false, mut v)
         }
-        if closes { t.sign(mut v, "close", .Close, "Close, Esc", .Close, .Below) }
     }
 }
 
-struct Deed { words: str, ask: grayscale.Ask, busy: str = "", spare: u64 }
-
-fn deeds(peer: tailscale.Peer, w: grayscale.World) -> Vec<Deed> {
-    if w.is_this(peer) { return [Deed { words: "Settings", ask: .Go(.Settings), spare: 0 }] }
-    let list: Vec<Deed> = []
-    if grayscale.files.reach(w, peer) is .Open { list.push(Deed { words: "Send files", ask: .Files(.Send(.Some(peer.id.clone()))), spare: 0 }) }
-    if peer.online && peer.runs_ssh && !w.host_of(peer).is_empty() { list.push(Deed { words: "Open a terminal", ask: .OpenTerminal(w.host_of(peer)), spare: 1 }) }
-    if peer.online && !peer.ips.is_empty() {
-        let busy = w.is_running(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() })
-        list.push(Deed { words: "Ping", ask: .Ping { device: peer.id.clone(), address: peer.ips[0].clone() }, busy: if busy { "Pinging…" } else { "" }, spare: 3 })
+priv fn draw_panel(peer: tailscale.Peer, w: grayscale.World, folders: grayscale.folders.State, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, beside: bool, mut v: ui.View<Msg>) {
+    v.scroll("about-${peer.id}", ui.Box.fill()) { mut v =>
+        v.col("inner", ui.Box { gap: 20.0, pad: ui.Insets { top: if beside { 22.0 } else { 14.0 }, bottom: 24.0 } }) { mut v =>
+            draw_who(peer, w, t, beside, mut v)
+            draw_problem(peer, w, t, mut v)
+            if peer.online && !w.is_this(peer) { draw_reach(peer, w, t, width, mut v) }
+            if !w.is_this(peer) { draw_flow(peer, w, t, width, span, mut v) }
+            v.col("deeds", ui.Box {}) { mut v =>
+                for deed in deeds(peer, w) { t.task(mut v, deed.key, deed.task, deed.ask.clone()) }
+                if peer.online { draw_folders(peer, folders, t, mut v) }
+                if !w.is_this(peer) && !w.wishes.presence { draw_follow(peer, w, t, mut v) }
+            }
+            draw_offers(peer, w, t, mut v)
+            draw_about(peer, w, t, mut v)
+        }
     }
+}
+
+pub fn state_words(peer: tailscale.Peer, w: grayscale.World) -> str {
+    if w.is_this(peer) { return "this computer" }
+    if peer.expired { return "signed out" }
+    if peer.online { "online" } else { std.text.lower(grayscale.seen(w.now, peer)) }
+}
+
+priv fn draw_who(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, beside: bool, mut v: ui.View<Msg>) {
+    v.row("who", ui.Box { min_h: DISC, gap: 14.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
+        let disc = v.style(ui.Style { corners: .Circle, bg: .Some(t.c.layer) })
+        v.row("disc", ui.Box { w: .Fixed(DISC), h: .Fixed(DISC), align: .Center, justify: .Center, style: disc }) { mut v => t.icon(mut v, "icon", grayscale.system_icon(peer), 22.0, t.c.text) }
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            t.prose(mut v, "name", peer.name, .Title, .Text)
+            t.prose(mut v, "state", "${grayscale.system_name(peer.os)}, ${state_words(peer, w)}", .Small, .Muted)
+        }
+        v.row("signs", ui.Box { w: .Hug, h: .Fixed(DISC), align: .Start }) { mut v =>
+            t.more(mut v, "more", "More", 236.0, more_items(peer, w))
+            if beside { t.sign(mut v, "close", .Close, "Close, Esc", .Close, .Below) }
+        }
+    }
+}
+
+priv fn draw_problem(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let (words, ink): (str, grayscale.Ink) = match grayscale.expiry(w.now, peer) {
+        .Past(words) => ("${words}. Sign in on that device to renew it, or remove it in the admin console.", .Secondary)
+        .Soon(words) => ("Its key expires ${std.text.lower(words)}. Sign in on that device to renew it.", .Warning)
+        .Never | .Later(_) => return
+    }
+    v.row("problem", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.prose(mut v, "words", words, .Fact, ink) }
+}
+
+priv fn draw_reach(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let (path, ink) = grayscale.connection(peer)
+    let near = peer.route is .Direct(endpoint) && grayscale.is_nearby(endpoint)
+    let words = if near { "$path, same network" } else if path.is_empty() { "No traffic right now" } else { path }
+    let pulse: Vec<f32> = w.pulses.lookup(peer.id) ?? []
+    v.col("reach", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        v.row("now", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
+            match w.delays.get_view(peer.id) {
+                .Some(.Took(ms)) => { let parts = grayscale.delay_words(ms).split(" "); t.number(mut v, "delay", parts[0], parts[1]) }
+                .Some(.Silent) => t.word(mut v, "silent", "No answer", .Label, .Warning)
+                .None => { t.word(mut v, "path", words, .Small, ink); return }
+            }
+            v.space()
+            t.word(mut v, "path", words, .Small, ink)
+        }
+        if pulse.len() > 1 {
+            v.spacer("air", .Fixed(1.0), .Fixed(6.0))
+            t.pulse(mut v, "pulse", ui.Size { w: width, h: 40.0 }, pulse, if ink is .Muted { .Accent } else { ink })
+            let (best, worst): (f32, f32) = (std.f32.MAX, 0.0)
+            for delay in pulse { best = std.f32.min(best, delay); worst = std.f32.max(worst, delay) }
+            v.row("range", ui.Box { h: .Fixed(20.0), align: .End }) { mut v =>
+                t.line(mut v, "when", "last minute", .Note, .Muted)
+                t.word(mut v, "best", "best ${plain_ms(best)}, worst ${plain_ms(worst)}", .Note, .Muted)
+            }
+        }
+        if w.ping is .Some(pong) && pong.device == peer.id && w.now.ns - pong.at.ns < FRESH_NS {
+            t.prose(mut v, "pong", if pong.reached { "Answered in ${pong.words}." } else { pong.words.clone() }, .Fact, if pong.reached { .Success } else { .Danger })
+        }
+        if peer.route is .Derp(_) { t.prose(mut v, "relayed", "They can’t reach each other directly, so it can be slower.", .Fact, .Muted) }
+    }
+}
+
+priv fn plain_ms(ms: f32) -> str { grayscale.delay_words(ms.to_f64()).replace(" ms", "") }
+
+priv fn draw_flow(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
+    if peer.received + peer.sent == 0 { return }
+    v.col("flow", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0), gap: 4.0 }) { mut v =>
+        if peer.online && w.traffic.now(peer.id) is .Some(sample) {
+            let parts = grayscale.speed_words(sample.down).split(" ")
+            v.row("now", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
+                t.number(mut v, "down", parts[0], "${parts[1]} from it")
+                v.space()
+                t.word(mut v, "up", "${grayscale.speed_words(sample.up)} to it", .Small, .Secondary)
+            }
+            t.trend(mut v, "trend", ui.Size { w: width, h: 52.0 }, w.traffic, peer.id, span, grayscale.Trend { both: true })
+        }
+        t.prose(mut v, "totals", "${grayscale.volume(peer.received)} received and ${grayscale.volume(peer.sent)} sent ${w.since_start()}", .Fact, .Muted)
+    }
+}
+
+pub struct Deed { pub key: str, pub task: grayscale.Task, pub ask: grayscale.Ask }
+
+pub fn can_open_terminal(peer: tailscale.Peer, w: grayscale.World) -> bool { peer.online && peer.runs_ssh && !w.is_this(peer) && !w.host_of(peer).is_empty() }
+
+pub fn deeds(peer: tailscale.Peer, w: grayscale.World) -> Vec<Deed> {
+    let list: Vec<Deed> = []
+    if can_open_terminal(peer, w) { list.push(Deed { key: "terminal", task: grayscale.Task { icon: .Terminal, words: "Open a terminal", keys: "Ctrl Enter" }, ask: .OpenTerminal(w.host_of(peer)) }) }
+    if !w.is_this(peer) && grayscale.files.reach(w, peer) is .Open { list.push(Deed { key: "send", task: grayscale.Task { icon: .Send, words: "Send files" }, ask: .Files(.Send(.Some(peer.id.clone()))) }) }
     let switching = if w.exit_phase() is .Busy { "Switching…" } else { "" }
-    if w.uses(peer) { list.push(Deed { words: "Stop using as exit node", ask: .Leave(.Straight), busy: switching, spare: 2 }) }
-    else if w.can_leave_through(peer) && peer.online { list.push(Deed { words: "Use as exit node", ask: .Leave(.Device(peer.id.clone())), busy: switching, spare: 2 }) }
+    if w.uses(peer) { list.push(Deed { key: "exit", task: grayscale.Task { icon: .Exit, words: "Stop using as exit node", busy: switching }, ask: .Leave(.Straight) }) }
+    else if w.can_leave_through(peer) && peer.online && !peer.expired { list.push(Deed { key: "exit", task: grayscale.Task { icon: .Exit, words: "Use as exit node", busy: switching }, ask: .Leave(.Device(peer.id.clone())) }) }
+    if !peer.ips.is_empty() {
+        let done = w.copied == peer.ips[0]
+        list.push(Deed { key: "copy", task: grayscale.Task { icon: if done { .Check } else { .Copy }, words: if done { "Copied" } else { "Copy address" }, keys: "Ctrl C" }, ask: .Copy(peer.ips[0].clone()) })
+    }
+    if w.is_this(peer) { list.push(Deed { key: "settings", task: grayscale.Task { icon: .Settings, words: "Settings for this computer" }, ask: .Go(.Settings) }) }
     move list
 }
 
-priv fn draw_actions(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let all = deeds(peer, w)
-    let order = [i for i in 0..all.len()]
-    order.sort_by { (a: u64, b: u64) -> Ordering => all[a].spare.cmp(all[b].spare) }
-    let left = width - 18.0
-    let fits = Vec.filled(all.len(), false)
-    for i in order {
-        let taken = v.measure_text(all[i].words, grayscale.Type.Label.font()) + 24.0
-        if taken <= left { fits[i] = true; left -= taken }
+pub fn more_items(peer: tailscale.Peer, w: grayscale.World) -> Vec<grayscale.Item> {
+    let items: Vec<grayscale.Item> = []
+    if !w.is_this(peer) && peer.online && !peer.ips.is_empty() {
+        let ping = grayscale.Ask.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }
+        items.push(grayscale.Item { words: if w.is_running(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }) { "Pinging…" } else { "Ping" }, ask: ping })
     }
-    let shown = [all[i].clone() for i in 0..all.len() if fits[i]]
-    let items = [grayscale.Item { words: all[i].words.clone(), ask: all[i].ask.clone() } for i in 0..all.len() if !fits[i]]
     if peer.runs_ssh && !w.is_this(peer) { items.push(grayscale.Item { words: "Copy the SSH command", ask: .Copy(grayscale.ssh_command(w.host_of(peer))) }) }
     items.push(grayscale.Item { words: "Open the admin console", ask: .OpenPage(admin_page(peer)) })
-    v.row("actions", ui.Box { h: .Fixed(28.0), gap: 24.0 - grayscale.REACH * 2.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE - grayscale.REACH, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
-        for deed in shown {
-            if deed.busy.is_empty() { t.act(mut v, deed.words, deed.words, .Label, .Ask(deed.ask.clone())) }
-            else { v.row(deed.words, ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.word(mut v, "words", deed.busy, .Label, .Muted) } }
-        }
-        v.space()
-        t.more(mut v, "more", "More", 220.0, items)
-    }
+    move items
 }
 
 pub fn admin_page(peer: tailscale.Peer) -> str {
@@ -110,35 +145,56 @@ pub fn admin_page(peer: tailscale.Peer) -> str {
     "${grayscale.ADMIN}/${peer.ips[0]}"
 }
 
-priv fn draw_facts(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.section(mut v, "facts", "About", { _v => () }) { mut v =>
-        if peer.tags.is_empty() { t.fact(mut v, "owner", "Owner", w.owner_name(peer), .Text) }
-        else { t.fact(mut v, "tags", "Tags", std.text.join([tag.replace("tag:", "") for tag in peer.tags], ", "), .Text) }
-        t.fact(mut v, "system", "System", grayscale.system_name(peer.os), .Text)
-        if !peer.subnets.is_empty() { t.fact(mut v, "routes", "Shares", std.text.join(peer.subnets, ", "), .Text) }
+priv fn draw_folders(peer: tailscale.Peer, folders: grayscale.folders.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let .Ready { shares, .. } = folders.others else { return }
+    let own = [share.clone() for share in shares if share.device == peer.name]
+    if own.is_empty() { return }
+    let whole: grayscale.Ask = if own.len() == 1 && folders.home_of(own[0]) is .Some(path) { .Folders(.Enter(path.clone())) } else { .Folders(.Show(true)) }
+    t.task(mut v, "folders", grayscale.Task { icon: .Files, words: if own.len() == 1 { "Browse “${own[0].name}”" } else { "Browse ${own.len()} shared folders" } }, whole)
+}
+
+priv fn draw_follow(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let on = w.wishes.follows(peer.id)
+    let id = v.scope_id().child("follow")
+    let slide = v.spring("follow-slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    let style = v.style(ui.Style { radius: grayscale.RADIUS_ROW, corners: .Squircle, focus_for: id, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.over_panel()), pressed_bg: .Some(t.c.pressed) })
+    v.row("follow", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, gap: 13.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style }) { mut v =>
+        v.on_click(.Ask(.Wish(.Device { id: peer.id.clone(), on: !on })))
+        v.describe(if on { ui.CHECKED } else { 0 }, "Tell me when it comes online, ${if on { "on" } else { "off" }}")
+        t.icon(mut v, "icon", .Bell, 18.0, t.c.secondary)
+        t.line(mut v, "words", "Tell me when it’s online", .Label, .Text)
+        t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none())
+    }
+    grayscale.takes_ring(mut v)
+}
+
+priv fn draw_offers(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if peer.subnets.is_empty() && !peer.offers_exit && !peer.runs_ssh { return }
+    v.col("offers", ui.Box {}) { mut v =>
+        part("Offers", t, mut v)
+        if !peer.subnets.is_empty() { t.fact_line(mut v, "network", "Network", std.text.join(peer.subnets, ", "), .Code) }
+        if peer.offers_exit { t.fact_line(mut v, "exit", "Exit node", if w.uses(peer) { "In use right now" } else { "Can carry your internet" }, .Small, if w.uses(peer) { .Accent } else { .Secondary }) }
+        if peer.runs_ssh { t.fact_line(mut v, "ssh", "SSH", "On, through Tailscale") }
+    }
+}
+
+priv fn draw_about(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("facts", ui.Box {}) { mut v =>
+        part("About", t, mut v)
+        for i in 0..peer.ips.len() { t.copy_fact(mut v, if peer.ips[i].contains(":") { "IPv6" } else { "Address" }, peer.ips[i], w.copied) }
+        if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied) }
+        if peer.online && peer.route is .Direct(endpoint) { t.fact_line(mut v, "endpoint", "Reached at", endpoint, .Code) }
+        if peer.tags.is_empty() { t.fact_line(mut v, "owner", "Owner", w.owner_name(peer)) }
+        else { t.fact_line(mut v, "tags", if peer.tags.len() == 1 { "Tag" } else { "Tags" }, std.text.join([bare(tag) for tag in peer.tags], ", ")) }
+        if grayscale.moment_of(peer.created) is .Some(at) { t.fact_line(mut v, "joined", "Joined", w.month(at)) }
         match grayscale.expiry(w.now, peer) {
-            .Never => t.fact(mut v, "key", "Key expires", "Never", .Text)
-            .Later(words) => t.fact(mut v, "key", "Key expires", words, .Text)
-            .Soon(words) => t.fact(mut v, "key", "Key expires", words, .Warning)
-            .Past(words) => t.fact(mut v, "key", "Key", "${words}. Sign in on that device to renew it.", .Danger)
-        }
-        if grayscale.created(w.now, peer) is .Some(words) { t.fact(mut v, "added", "Added", words, .Text) }
-        if !peer.online || w.is_this(peer) { return }
-        match peer.route {
-            .Direct(address) => t.fact(mut v, "path", "Reached at", address, .Text)
-            .Derp(_) => t.fact(mut v, "path", "Connection", "They can’t reach each other directly, so it can be slower.", .Text)
-            .Idle | .PeerRelay(_) => {}
+            .Never => t.fact_line(mut v, "key", "Key", "Never expires")
+            .Later(_) | .Soon(_) => if grayscale.moment_of(peer.key_expiry) is .Some(at) { t.fact_line(mut v, "key", "Key", "Expires on ${w.day(at)}") }
+            .Past(words) => t.fact_line(mut v, "key", "Key", words)
         }
     }
 }
 
-priv fn draw_traffic(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    if peer.received + peer.sent == 0 { return }
-    t.section(mut v, "traffic", "Traffic", { mut v =>
-        t.word(mut v, "totals", "${grayscale.bytes(peer.received.to_f64())} received, ${grayscale.bytes(peer.sent.to_f64())} sent", .Fact, .Muted)
-        v.spacer("air", .Fixed(grayscale.REACH), .Fixed(1.0))
-    }) { mut v =>
-        let span = w.span(mut v)
-        v.row("graph", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v => t.trend(mut v, "trend", ui.Size { w: width, h: 56.0 }, w.traffic, peer.id, span, grayscale.Trend { both: true }) }
-    }
+priv fn part(title: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("title", ui.Box { h: .Fixed(26.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.word(mut v, "words", title, .Part, .Muted) }
 }

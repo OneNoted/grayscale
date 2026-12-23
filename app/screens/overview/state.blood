@@ -3,15 +3,12 @@ namespace grayscale.overview
 pub struct State {
     pub scrub: Option<f32> = .None
     pub busy: Vec<str> = []
-    pub moved: u64 = 0
-    pub rested: u64 = 0
 }
 
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Scrub { at: f32 }
     Leave
-    Rest { count: u64 }
 }
 
 pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
@@ -19,17 +16,8 @@ pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
         .Ask(ask) => return .Some(move ask)
         .Scrub(at) => s.scrub = .Some(at)
         .Leave => s.scrub = .None
-        .Rest(count) => s.rested = count
     }
     .None
-}
-
-pub const SLIDE_MS: i64 = 480
-
-pub fn State.starts_sliding(mut s: State, w: grayscale.World) -> bool {
-    if s.moved == w.traffic.count { return false }
-    s.moved = w.traffic.count
-    true
 }
 
 pub const MOST_BUSY: u64 = 6

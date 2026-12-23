@@ -23,3 +23,14 @@ pub fn World.from_when(w: World, at: std.time.Timestamp) -> str {
     let days = day_number(w.civil(w.now)) - day_number(then)
     if days <= 0 { w.clock(at) } else if days == 1 { "yesterday" } else if days < 7 { std.time.weekday_long(std.time.weekday(then.date)) } else { w.day(at) }
 }
+
+pub fn moment_of(stamp: str) -> Option<std.time.Timestamp> {
+    if stamp.is_empty() || stamp.starts_with("0001-") { return .None }
+    let at = std.time.parse_rfc3339(stamp) catch { std.Malformed { .. } => { return .None } }
+    .Some(at)
+}
+
+pub fn World.month(w: World, at: std.time.Timestamp) -> str {
+    let then = w.civil(at)
+    "${std.time.month_long(then.date.month)} ${then.date.year}"
+}
