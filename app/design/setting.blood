@@ -1,31 +1,64 @@
 namespace grayscale
 
+pub struct Setting { pub name: str, pub words: str = "", pub ink: Ink = .Muted, pub here: bool = false, pub split: f32 = 0.0, pub tail: f32 = EDGE }
+
 @inline
-pub fn Theme.setting<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, control: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
-        v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-            t.line(mut v, "title", title, .Label, .Text)
-            if !words.is_empty() { t.prose(mut v, "detail", words, .Small, .Secondary) }
+pub fn Theme.setting<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, s: Setting, move press: Option<Msg>, control: |mut ui.View<Msg>| -> ()) {
+    let id = v.scope_id().child(key)
+    let live = press is .Some(_)
+    let over = s.here || (live && (v.hover_within(id) || t.held == id))
+    let lit = v.spring("${key}-lit", if over { 1.0 } else { 0.0 }, POINT)
+    let style = v.style(ui.Style { radius: RADIUS_ROW, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: if live { .Some(t.c.pressed) } else { .None } })
+    v.row(key, ui.Box { min_h: if s.words.is_empty() { ROW } else { TALL }, gap: 16.0, align: .Center, pad: ui.Insets { left: EDGE, right: s.tail, top: 9.0, bottom: 9.0 }, style }) { mut v =>
+        if move press is .Some(msg) { v.on_click(move msg) }
+        v.col("words", ui.Box { w: if s.split > 0.0 { .Fixed(s.split) } else { .Fill } }) { mut v =>
+            t.line(mut v, "name", s.name, .Name, .Text)
+            if !s.words.is_empty() { t.prose(mut v, "detail", s.words, .Fact, s.ink) }
         }
         control(mut v)
     }
+    if live { holds(mut v, id) }
 }
+
+pub fn Theme.switch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, on: bool, move msg: Msg) {
+    let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    t.setting(mut v, key, Setting { name: name.clone(), words: words.clone() }, .Some(move msg)) { mut v => t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none()) }
+    v.describe(if on { ui.CHECKED } else { 0 }, "${name}, ${if on { "on" } else { "off" }}")
+}
+
+pub fn Theme.choice<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, width: f32, items: Vec<Item>) {
+    let id = v.scope_id().child(key)
+    let menu = id.child("value")
+    let open = t.open == menu
+    let chosen = items.find_index({ item => item.chosen }) ?? 0
+    let value = items[chosen].words.clone()
+    let press: Ask = if open { .Shut } else { .Unfold { menu, first: chosen, back: if v.hover_within(id) { ui.Id.none() } else { id } } }
+    t.setting(mut v, key, Setting { name: name.clone(), words: words.clone(), here: open, tail: EDGE - REACH }, .Some(Msg.asking(move press))) { mut v =>
+        v.stack("value", ui.Box.hug()) { mut v =>
+            v.row("shown", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 3.0, align: .Center, pad: ui.Insets.xy(REACH, 0.0) }) { mut v =>
+                t.word(mut v, "words", value, .Fact, if open { .Text } else { .Secondary })
+                t.icon(mut v, "arrow", .ChevronDown, 14.0, if open { t.c.text } else { t.c.secondary })
+            }
+            t.menu_from(mut v, menu, .Right, width, 32.0, items)
+        }
+    }
+    v.describe(if open { ui.EXPANDED } else { 0 }, "${name}, ${value}")
+}
+
+pub struct Typing { pub value: str, pub sample: str = "", pub problem: str = "", pub changed: bool, pub busy: bool = false }
 
 @inline
-pub fn Theme.chapter<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, width: f32, body: |mut ui.View<Msg>| -> ()) {
-    let narrow = width < 760.0
-    let aside = std.f32.clamp(width * 0.28, 216.0, 320.0)
-    let shape = ui.Box { w: .Fixed(width), gap: if narrow { 8.0 } else { 32.0 } }
-    let group = if narrow { v.open_col(key, shape) } else { v.open_row(key, shape) }
-    defer v.end(move group)
-    let head = if narrow { ui.Box { gap: 4.0, pad: ui.Insets.xy(16.0, 0.0) } } else { ui.Box { w: .Fixed(aside), gap: 4.0, pad: ui.Insets { top: 16.0 } } }
-    v.col("head", head) { mut v =>
-        t.line(mut v, "title", title, .Strong, .Text)
-        if !words.is_empty() { t.prose(mut v, "words", words, .Small, .Secondary) }
+pub fn Theme.typed_setting<Msg: std.Clone + Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, typing: Typing, move save: Msg, move cancel: Msg, send: |move str| -> Msg) {
+    let wrong = !typing.problem.is_empty()
+    let about = if wrong { typing.problem.clone() } else { words.clone() }
+    let split = std.f32.min(std.f32.max(v.measure_text(name, Type.Name.font()), v.measure_text(about, Type.Fact.font())) + 2.0, t.column * 0.6)
+    t.setting(mut v, key, Setting { name: name.clone(), words: about, ink: if wrong { .Danger } else { .Muted }, here: true, split, tail: if typing.changed && !typing.busy { EDGE - REACH } else { EDGE } }, .None) { mut v =>
+        v.row("edit", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            let input = v.style(ui.Style { font: Type.Fact.font(), text_align: .Some(.Right), ..v.lookup_style(t.field_ink(mut v, typing.value.is_empty())) })
+            v.field("field", if typing.sample.is_empty() { name } else { typing.sample }, typing.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
+            v.on_key(.Enter, ui.Mods {}, save.clone())
+            v.on_key(.Escape, ui.Mods {}, move cancel)
+            if typing.busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else if typing.changed { t.act(mut v, "save", "Save", .Label, move save) }
+        }
     }
-    v.col("body", ui.Box { w: .Fixed(if narrow { width } else { std.f32.min(width - aside - 32.0, 720.0) }) }) { mut v => t.panel(mut v, "panel") { mut v => body(mut v) } }
-}
-
-pub fn Theme.hint<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str) {
-    v.row(key, ui.Box { pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 } }) { mut v => t.prose(mut v, "words", words, .Small, .Secondary) }
 }

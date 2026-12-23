@@ -214,18 +214,72 @@ test "Enter in the sign out dialog cancels, because Cancel has the focus" {
     assert asked(s).is_empty()
 }
 
-test "Enter saves a setting from its field" {
+fn configuring() -> grayscale.State {
     let s = connected()
-    prefer(mut s, tailscale.Prefs { host_name: "workbench" })
+    prefer(mut s, tailscale.Prefs { host_name: "workbench", operator: "mira" })
     s.screen = .Settings
+    move s
+}
+
+test "clicking a name makes it a field in place, Enter saves it and Escape leaves it as it was" {
+    let s = configuring()
     let w = opened(mut s)
-    feed(mut w, mut s, .Move { x: 620.0, y: 168.0 })
-    feed(mut w, mut s, .Down { x: 620.0, y: 168.0 })
-    feed(mut w, mut s, .Up { x: 620.0, y: 168.0 })
-    feed(mut w, mut s, .Commit { text: "2" })
+    click(mut w, mut s, 620.0, 140.0)
+    wait(mut w, mut s)
+    assert w.focused() == grayscale.settings.field_of(.Name)
+    typed_text(mut w, mut s, "2")
     assert s.settings.name is .Some(_)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.settings.typing is .Nothing && s.settings.name is .None && asked(s).is_empty()
+    click(mut w, mut s, 620.0, 140.0)
+    wait(mut w, mut s)
+    typed_text(mut w, mut s, "2")
     press(mut w, mut s, .Enter, ui.Mods {})
     assert asked(s).len() == 1
+}
+
+test "a choice in settings opens and is made from the keyboard" {
+    let s = configuring()
+    s.world.window.h = 1400.0
+    let w = opened(mut s)
+    let row = grayscale.settings.section_of("app").child("theme")
+    focused(mut w, mut s, row)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == row.child("value")
+    wait(mut w, mut s)
+    assert w.focused() == grayscale.menu_item_id(row.child("value"), 0)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.choice is .Dark && s.theme.open.is_none()
+}
+
+test "Space turns a switch with the keyboard on its row" {
+    let s = configuring()
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.settings.section_of("this").child("shields"))
+    press(mut w, mut s, .Space, ui.Mods {})
+    assert asked(s).any { job => job is .Change { edit, .. } && edit == tailscale.Edit.ShieldsUp(true) }
+}
+
+test "clicking an account switches to it, and removing one or signing out still asks" {
+    let s = member()
+    s.jobs.clear()
+    s.screen = .Accounts
+    let w = opened(mut s)
+    let sides = [("current", "sign-out"), ("b", "remove")]
+    for side in sides {
+        let row = grayscale.accounts.row_of(side.0)
+        focused(mut w, mut s, row)
+        let act = row.child("main").child("side").child(side.1)
+        focused(mut w, mut s, if side.1 == "remove" { act.child("button") } else { act })
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert s.overlay is .Confirm(_)
+        told(mut s, .Ask(.Dismiss))
+        assert asked(s).is_empty()
+    }
+    wait(mut w, mut s)
+    click(mut w, mut s, 600.0, 178.0)
+    assert asked(s) == [grayscale.Job.Accounts(grayscale.accounts.switching(s.world.others()[0]))]
 }
 
 test "typing works as soon as the palette is open" {

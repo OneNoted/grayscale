@@ -43,8 +43,10 @@ pub fn Theme.avatar<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, siz
 
 pub fn initials(name: str) -> str {
     let out = ""
+    let taken: u64 = 0
     for word in name.trim().split(" ") {
-        if word.is_empty() || out.len() >= 4 { continue }
+        if word.is_empty() || taken == 2 { continue }
+        taken += 1
         out.push(word[0..std.text.decode_char(word, 0).len])
         if name.contains("@") { break }
     }

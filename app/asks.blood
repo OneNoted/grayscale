@@ -23,6 +23,7 @@ pub enum Ask {
     ShowShortcuts
     Dismiss
     Focus { id: ui.Id }
+    FocusSoon { id: ui.Id }
     Hold { id: ui.Id }
     Release
     Unfold { menu: ui.Id, first: u64, back: ui.Id }

@@ -1,15 +1,14 @@
 namespace grayscale.accounts
 
 pub fn draw(_s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let pad = w.page_pad()
-    let room = std.f32.min(w.page_width() - pad * 2.0, 1200.0)
-    v.scroll("scroll", ui.Box.fill()) { mut v =>
-        v.col("page", ui.Box { align: .Center, pad: ui.Insets.all(pad) }) { mut v =>
-            v.col("content", ui.Box { w: .Fixed(room), gap: 32.0 }) { mut v =>
-                t.line(mut v, "title", "Accounts", .Heading, .Text)
-                draw_current(w, t, room, mut v)
-                if !(w.accounts is .Known { .. }) || w.me() is .Some(_) || !w.others().is_empty() { draw_others(w, t, room, mut v) }
-            }
+    t.page(mut v, "Accounts", { _v => () }) { mut v =>
+        v.col("list", ui.Box {}) { mut v =>
+            draw_current(w, t, mut v)
+            if w.accounts is .Barred { draw_barred(t, mut v); return }
+            let others = w.others()
+            for account in others { draw_other(account, w, t, mut v) }
+            if w.me() is .None && others.is_empty() && w.moving is .Settled { return }
+            t.row(mut v, "add", grayscale.Row { icon: .Some(.Add), tall: true, name: "Add an account", tint: .Secondary, phase: w.busy_or(.Add) }, .Some(.Ask(.Accounts(.Add)))) { _v => () }
         }
     }
 }
@@ -19,76 +18,38 @@ priv fn grayscale.World.busy_or(w: grayscale.World, move job: Job) -> grayscale.
     if w.moving is .Switching { .. } || w.running.any({ ticket => ticket.job is .Accounts(_) }) { .Off } else { .Ready }
 }
 
-priv fn draw_current(w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.chapter(mut v, "current", "In use now", "This device is connected to one tailnet at a time.", room) { mut v =>
-        if w.moving is .Switching { to, .. } { draw_switching(to, t, mut v); return }
-        let .Some(me) = w.me() else { draw_signed_out(w, t, mut v); return }
-        v.row("who", ui.Box { gap: 16.0, align: .Center, pad: ui.Insets.all(8.0) }) { mut v =>
-            t.avatar(mut v, "avatar", me.name, 48.0)
-            v.col("words", ui.Box { w: .Fill }) { mut v =>
-                t.prose(mut v, "tailnet", w.tailnet_name(), .Title, .Text)
-                t.line(mut v, "name", me.name, .Small, .Secondary)
-                t.prose(mut v, "login", me.login, .Small, .Secondary)
-            }
-        }
-        let server = w.control_server()
-        if !server.is_empty() { t.fact(mut v, "server", "Server", server, .Text) }
-        v.row("actions", ui.Box { gap: 8.0, pad: ui.Insets.all(8.0) }) { mut v =>
-            t.button(mut v, "sign-out", "Sign out", grayscale.Button { phase: w.busy_or(.SignOut) }, .Ask(ask_to_sign_out(w)))
-            t.button(mut v, "admin", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(grayscale.ADMIN)))
-        }
+priv fn draw_current(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.moving is .Switching { to, .. } {
+        t.row(mut v, "current", grayscale.Row { avatar: to.clone(), tall: true, name: to.clone(), fact: "Switching…", phase: .Busy, still: true }, .None) { _v => () }
+        return
+    }
+    let .Some(me) = w.me() else {
+        t.row(mut v, "current", grayscale.Row { icon: .Some(.Person), tall: true, name: "Sign in", fact: "Nobody is signed in on this device", phase: w.phase(.SignIn) }, .Some(.Ask(.SignIn))) { _v => () }
+        return
+    }
+    let server = w.control_server()
+    let fact = if server.is_empty() { me.login.clone() } else { "${me.login}, on ${server}" }
+    t.row(mut v, "current", grayscale.Row { avatar: w.tailnet_name(), tall: true, name: w.tailnet_name(), fact, chosen: true, acts: .Pointed, phase: w.busy_or(.SignOut) }, .None) { mut v =>
+        t.act(mut v, "admin", "Admin console", .Label, .Ask(.OpenPage(grayscale.ADMIN)))
+        t.act(mut v, "sign-out", "Sign out", .Label, .Ask(ask_to_sign_out(w)))
     }
 }
 
 priv fn grayscale.World.control_server(w: grayscale.World) -> str {
     let .Some(prefs) = w.saved else { return "" }
-    if prefs.control_url.contains("tailscale.com") { "" } else { prefs.control_url.clone() }
+    if prefs.control_url.contains("tailscale.com") { "" } else { prefs.control_url.replace("https://", "") }
 }
 
-priv fn draw_switching(to: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.row("moving", ui.Box { gap: 16.0, align: .Center, pad: ui.Insets.all(8.0) }) { mut v =>
-        v.row("sign", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v => t.spinner(mut v, "busy", 24.0, t.c.accent) }
-        v.col("words", ui.Box { w: .Fill }) { mut v =>
-            t.prose(mut v, "to", "Switching to ${to}", .Title, .Text)
-            t.prose(mut v, "detail", "Your devices show up as soon as this account is connected.", .Small, .Secondary)
-        }
+priv fn draw_other(account: tailscale.Account, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let switch = switching(account)
+    t.row(mut v, account.id, grayscale.Row { avatar: title(account), tall: true, name: title(account), fact: account.user.login.clone(), acts: .Pointed, phase: w.busy_or(switch.clone()) }, .Some(.Ask(.Accounts(switch.clone())))) { mut v =>
+        t.act(mut v, "switch", "Switch", .Label, .Ask(.Accounts(switch.clone())))
+        t.sign(mut v, "remove", .Trash, "Remove", .Ask(ask_to_remove(account)))
     }
 }
 
-priv fn draw_signed_out(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.row("nobody", ui.Box { gap: 16.0, align: .Center, pad: ui.Insets.all(8.0) }) { mut v =>
-        t.icon(mut v, "icon", .Person, 24.0, t.c.muted)
-        v.col("words", ui.Box { w: .Fill }) { mut v =>
-            t.line(mut v, "title", "Nobody is signed in", .Strong, .Text)
-            t.prose(mut v, "detail", if w.others().is_empty() { "Sign in to connect this device." } else { "Sign in, or switch to an account below." }, .Small, .Secondary)
-        }
-        t.button(mut v, "sign-in", "Sign in", grayscale.Button { tone: .Primary, icon: .Some(.External), phase: w.phase(.SignIn) }, .Ask(.SignIn))
-    }
-}
-
-priv fn draw_others(w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    if w.accounts is .Barred {
-        t.chapter(mut v, "barred", "Other accounts", "", room) { mut v =>
-            t.setting(mut v, "why", "Grayscale can’t see your other accounts", "Only the operator of this device can see and switch accounts.") { mut v => t.button(mut v, "how", "Become the operator", grayscale.Button {}, .Ask(.ShowOperator)) }
-        }
-        return
-    }
-    let others = w.others()
-    t.chapter(mut v, "others", "Other accounts", "Signed in on this device, but not connected.", room) { mut v =>
-        if others.is_empty() {
-            t.setting(mut v, "none", "No other accounts", "Add another account, such as one from work, to switch between tailnets.") { _v => () }
-        }
-        for account in others {
-            v.row(account.id, ui.Box { min_h: 56.0, gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
-                t.avatar(mut v, "avatar", if account.user.name.is_empty() { account.user.login } else { account.user.name }, 32.0)
-                v.col("words", ui.Box { w: .Fill }) { mut v =>
-                    t.line(mut v, "tailnet", title(account), .Label, .Text)
-                    t.line(mut v, "login", account.user.login, .Caption, .Muted)
-                }
-                t.button(mut v, "switch", "Switch", grayscale.Button { phase: w.busy_or(switching(account)) }, .Ask(.Accounts(switching(account))))
-                t.icon_button(mut v, "remove", grayscale.IconButton { icon: .Close, name: "Remove", phase: if w.moving is .Settled { .Ready } else { .Off }, tip: .Above }, .Ask(ask_to_remove(account)))
-            }
-        }
-        v.row("more", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => t.button(mut v, "add", "Add account", grayscale.Button { icon: .Some(.Add), phase: w.busy_or(.Add) }, .Ask(.Accounts(.Add))) }
+priv fn draw_barred(t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.row(mut v, "barred", grayscale.Row { icon: .Some(.Lock), tall: true, name: "Other accounts", tint: .Secondary, fact: "Only the operator of this device can see them", acts: .Pointed }, .Some(.Ask(.ShowOperator))) { mut v =>
+        t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator))
     }
 }

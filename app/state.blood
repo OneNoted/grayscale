@@ -95,7 +95,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Arrived(event) => s.receive(move event, mut cmds)
         .Ask(ask) => {
-            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .Hold(_) | .Release | .Unfold { .. } | .Shut | .Roll(_)) { s.overlay = .None }
+            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .FocusSoon(_) | .Hold(_) | .Release | .Unfold { .. } | .Shut | .Roll(_)) { s.overlay = .None }
             s.grant(move ask, mut cmds)
         }
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -328,6 +328,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.overlay = .None
         }
         .Focus(id) => cmds.focus(id)
+        .FocusSoon(id) => focus_when_shown(id, mut cmds)
         .Hold(id) => { s.holds += 1; s.theme.held = id }
         .Release => cmds.after(std.time.millis(30), .Lapse(s.holds))
         .Unfold { menu, first, back } => {
@@ -421,6 +422,7 @@ priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
     if screen is .Exits { s.exits.visit(s.world, s.habits) }
+    if !(screen is .Settings) { s.settings.typing = .Nothing }
     s.look(mut cmds)
     if screen is .Exits && !(s.world.journey().has_page()) {
         s.start_job(.Exits(.Suggest))

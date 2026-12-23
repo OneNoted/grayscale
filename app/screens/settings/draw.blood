@@ -1,58 +1,62 @@
 namespace grayscale.settings
 
 pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let pad = w.page_pad()
-    let room = std.f32.min(w.page_width() - pad * 2.0, 1200.0)
-    v.scroll("scroll", ui.Box.fill()) { mut v =>
-        v.col("page", ui.Box { align: .Center, pad: ui.Insets.all(pad) }) { mut v =>
-            v.col("content", ui.Box { w: .Fixed(room), gap: 32.0 }) { mut v =>
-                t.line(mut v, "title", "Settings", .Heading, .Text)
-                if w.prefs() is .Some(prefs) { draw_device(s, prefs, w, t, room, mut v) } else { draw_waiting(t, room, mut v) }
-                draw_updates(s, w, t, room, mut v)
-                draw_app(choice, motion, t, room, mut v)
-            }
+    t.page(mut v, "Settings", { _v => () }) { mut v =>
+        if w.prefs() is .Some(prefs) {
+            draw_this(s, prefs, w, t, mut v)
+            draw_network(prefs, w, t, mut v)
+            draw_routes(s, prefs, w, t, mut v)
+            draw_remote(prefs, w, t, mut v)
+        } else { draw_waiting(t, mut v) }
+        draw_tailscale(s, w, t, mut v)
+        draw_app(choice, motion, t, mut v)
+    }
+}
+
+priv fn draw_waiting(t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "waiting", "This device", { _v => () }) { mut v =>
+        for width in [72.0f32, 196.0, 152.0] {
+            v.row("wait-$width", ui.Box { h: .Fixed(grayscale.ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.skeleton(mut v, "words", width, 12.0) }
         }
     }
 }
 
-priv fn draw_waiting(t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.chapter(mut v, "waiting", "This device", "Reading the settings from Tailscale.", room) { mut v =>
-        v.col("lines", ui.Box { gap: 16.0, pad: ui.Insets.all(8.0) }) { mut v =>
-            t.skeleton(mut v, "a", 160.0, 12.0)
-            t.skeleton(mut v, "b", 280.0, 12.0)
-            t.skeleton(mut v, "c", 220.0, 12.0)
-        }
+priv fn draw_switch(key: str, name: str, words: str, on: bool, edit: tailscale.Edit, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.switch(mut v, key, name, words, on, .Ask(.Change(edit.clone())))
+}
+
+priv fn draw_value(key: str, about: grayscale.Setting, value: str, what: Typed, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.setting(mut v, key, about.clone(), .Some(.Type(what))) { mut v => t.word(mut v, "value", value, .Fact, .Secondary) }
+}
+
+priv fn draw_this(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "this", "This device", { _v => () }) { mut v =>
+        if s.typing is .Name {
+            let name = s.name.clone() ?? prefs.host_name.clone()
+            let typing = grayscale.Typing { value: name, sample: "This computer’s own name", problem: s.name_error.clone(), changed: name.trim() != prefs.host_name, busy: w.is_changing(.HostName("")) }
+            t.typed_setting(mut v, "name", "Name", "A name an admin chose in the admin console stays.", typing, .SaveName, .Type(.Nothing)) { move text => .Name(move text) }
+        } else { draw_value("name", grayscale.Setting { name: "Name" }, if prefs.host_name.is_empty() { "This computer’s own name" } else { prefs.host_name }, .Name, t, mut v) }
+        if s.typing is .Operator {
+            let user = s.operator.clone() ?? prefs.operator.clone()
+            let typing = grayscale.Typing { value: user, sample: "User name on this computer", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
+            t.typed_setting(mut v, "operator", "Operator", "Can change Tailscale here without sudo.", typing, .SaveOperator, .Type(.Nothing)) { move text => .Operator(move text) }
+        } else { draw_value("operator", grayscale.Setting { name: "Operator", words: "Can change Tailscale here without sudo." }, if prefs.operator.is_empty() { "Nobody, only root" } else { prefs.operator }, .Operator, t, mut v) }
+        draw_switch("shields", "Block incoming connections", "Others can’t reach this device. It can still reach them.", prefs.shields_up, .ShieldsUp(!prefs.shields_up), t, mut v)
     }
 }
 
-priv fn draw_switch(key: str, title: str, words: str, on: bool, edit: tailscale.Edit, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.setting(mut v, key, title, words) { mut v => t.toggle(mut v, "switch", title, on, .Ready, .Ask(.Change(edit.clone()))) }
-}
-
-priv fn draw_device(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.chapter(mut v, "this", "This device", "How other devices see and reach this one.", room) { mut v =>
-        let name = s.name.clone() ?? prefs.host_name.clone()
-        let phase = if w.is_changing(.HostName("")) { grayscale.Phase.Busy } else if name.trim() == prefs.host_name { grayscale.Phase.Off } else { grayscale.Phase.Ready }
-        t.entry(mut v, "name", grayscale.Entry { label: "Name", value: name, placeholder: "This computer’s own name", error: s.name_error.clone(), verb: "Rename", phase }, .SaveName) { move text => .Name(move text) }
-        t.hint(mut v, "name-hint", "If an admin chose a name in the admin console, that name stays.")
-        draw_switch("shields", "Block incoming connections", "Nothing in your tailnet can connect to this device, not even to ping it. Tailscale SSH and Serve stop working for others. This device can still connect to them.", prefs.shields_up, .ShieldsUp(!prefs.shields_up), t, mut v)
-    }
-    t.chapter(mut v, "network", "Network", "What this device takes from your tailnet.", room) { mut v =>
-        draw_switch("dns", "Use Tailscale DNS", "Reach devices by name${example(w)}, and use the DNS servers your admin chose.", prefs.magic_dns, .MagicDns(!prefs.magic_dns), t, mut v)
+priv fn draw_network(prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "network", "Network", { _v => () }) { mut v =>
+        draw_switch("dns", "Use Tailscale DNS", "Reach devices by name${example(w)}.", prefs.magic_dns, .MagicDns(!prefs.magic_dns), t, mut v)
         draw_switch("routes", "Use shared networks", shared_words(w), prefs.accept_routes, .AcceptRoutes(!prefs.accept_routes), t, mut v)
     }
-    draw_routes(s, prefs, w, t, room, mut v)
-    t.chapter(mut v, "remote", "Remote access", "Your tailnet’s access rules decide who can use these.", room) { mut v =>
-        draw_switch("ssh", "Tailscale SSH", "Sign in to this device over SSH from your tailnet, without managing SSH keys.", prefs.ssh, .Ssh(!prefs.ssh), t, mut v)
-        draw_switch("web", "Web interface", "Manage this device from a browser on another device in your tailnet.", prefs.web_client, .WebClient(!prefs.web_client), t, mut v)
-        if prefs.web_client && w.known.this is .Some(this) && !this.ips.is_empty() {
-            t.copyable(mut v, "address", "http://${this.ips[0]}:5252", w.copied) { what => .Ask(.Copy(what.clone())) }
-        }
-    }
-    t.chapter(mut v, "operator", "Operator", "The person who can change Tailscale on this computer without sudo.", room) { mut v =>
-        let user = s.operator.clone() ?? prefs.operator.clone()
-        let phase = if w.is_changing(.Operator("")) { grayscale.Phase.Busy } else if user.trim() == prefs.operator { grayscale.Phase.Off } else { grayscale.Phase.Ready }
-        t.entry(mut v, "user", grayscale.Entry { label: "User name on this computer", value: user, placeholder: "Nobody, only root", verb: "Change", phase }, .SaveOperator) { move text => .Operator(move text) }
+}
+
+priv fn draw_remote(prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "remote", "Remote access", { _v => () }) { mut v =>
+        draw_switch("ssh", "Tailscale SSH", "Sign in from your tailnet without managing keys.", prefs.ssh, .Ssh(!prefs.ssh), t, mut v)
+        draw_switch("web", "Web interface", "Manage this device from a browser in your tailnet.", prefs.web_client, .WebClient(!prefs.web_client), t, mut v)
+        if prefs.web_client && w.known.this is .Some(this) && !this.ips.is_empty() { t.copy_row(mut v, "address", "http://${this.ips[0]}:5252", w.copied, t.column) }
     }
 }
 
@@ -61,53 +65,67 @@ priv fn example(w: grayscale.World) -> str {
     ""
 }
 
-priv fn shared_words(w: grayscale.World) -> str {
+pub fn shared_words(w: grayscale.World) -> str {
     let routes: Vec<str> = []
     for peer in w.devices() { if !w.is_this(peer) { for route in peer.subnets { if !routes.contains(route) { routes.push(route.clone()) } } } }
-    if routes.is_empty() { return "Reach networks behind other devices, such as a home or an office. Nobody shares one right now." }
-    let named = std.text.join([routes[i].clone() for i in 0..std.num.min(routes.len(), 3)], ", ")
-    let rest = if routes.len() > 3 { " and ${routes.len() - 3} more" } else { "" }
-    "Reach networks behind other devices, such as a home or an office. Shared now: ${named}${rest}."
-}
-
-priv fn draw_routes(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    let live = match w.known.this { .Some(this) => this.subnets.clone(), .None => [] }
-    let waiting = prefs.subnets.any { route => !live.contains(route) }
-    t.chapter(mut v, "routes", "Subnet routes", "Share a network this device can reach, such as your home network, with your tailnet.", room) { mut v =>
-        for route in prefs.subnets {
-            v.row(route, ui.Box { h: .Fixed(40.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 4.0 } }) { mut v =>
-                t.icon(mut v, "icon", .Route, 20.0, t.c.secondary)
-                t.line(mut v, "route", route, .Code, .Text)
-                if live.contains(route) { t.badge(mut v, "live", "In use", .Success) } else { t.badge(mut v, "waiting", "Not in use yet", .Warning) }
-                t.icon_button(mut v, "drop", grayscale.IconButton { icon: .Close, name: "Stop sharing", tip: .Above }, .DropRoute(route.clone()))
-            }
-        }
-        if waiting {
-            t.setting(mut v, "approval", "Needs approval", "An admin must approve each new route in the admin console before others can use it.") { mut v =>
-                t.button(mut v, "open", "Admin console", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage(match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN })))
-            }
-        }
-        let phase = if w.is_changing(.DropSubnet("")) { grayscale.Phase.Busy } else { grayscale.Phase.Ready }
-        t.entry(mut v, "add", grayscale.Entry { label: "Add a network", value: s.route.clone(), placeholder: "192.168.1.0/24", error: s.route_error.clone(), verb: "Add", phase }, .AddRoute) { move text => .Route(move text) }
+    match routes.len() {
+        0 => "Reach networks other devices share. Nobody shares one now."
+        1 => "Reach ${routes[0]} through another device."
+        2 => "Reach ${routes[0]} and ${routes[1]} through other devices."
+        _ => "Reach ${routes[0]}, ${routes[1]} and ${routes.len() - 2} more through other devices."
     }
 }
 
-priv const MODES: [tailscale.AutoUpdate; 3] = [.Off, .Notify, .Install]
-
-priv fn draw_updates(s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.chapter(mut v, "updates", "Updates", "Keep Tailscale itself up to date.", room) { mut v =>
-        if w.prefs() is .Some(prefs) {
-            let chosen: u64 = 0
-            for i in 0..MODES.len() { if MODES[i] == prefs.auto_update { chosen = i } }
-            let words = match prefs.auto_update { .Off => "Tailscale doesn’t look for updates.", .Notify => "Tailscale tells you about updates. You install them.", .Install => "Tailscale installs updates by itself." }
-            t.setting(mut v, "mode", "Automatic updates", words) { mut v =>
-                t.segmented(mut v, "modes", ["Off", "Notify", "Install"], chosen) { i => .Ask(.Change(.AutoUpdate(MODES[i]))) }
+priv fn draw_routes(s: State, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let live = match w.known.this { .Some(this) => this.subnets.clone(), .None => [] }
+    let console = match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN }
+    t.section(mut v, "routes", "Networks you share", { mut v => if !(s.typing is .Route) { t.act(mut v, "add", "Add", .Part, .Type(.Route)) } }) { mut v =>
+        for route in prefs.subnets {
+            let waits = !live.contains(route)
+            t.row(mut v, route, grayscale.Row { name: route.clone(), name_type: .Code, fact: if waits { "Waiting for an admin" } else { "" }, fact_ink: .Warning, acts: .Pointed, moves: true },
+                if waits { .Some(.Ask(.OpenPage(console.clone()))) } else { .None }) { mut v =>
+                if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(console.clone()))) }
+                t.sign(mut v, "drop", .Close, "Stop sharing", .DropRoute(route.clone()))
             }
         }
+        if s.typing is .Route { draw_new_route(s, w, t, mut v) }
+        else if prefs.subnets.is_empty() { t.remark(mut v, "none", "Let your tailnet reach a network behind this device, such as your home.") }
+    }
+}
+
+priv fn draw_new_route(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let wrong = !s.route_error.is_empty()
+    let style = v.style(ui.Style { bg: .Some(t.c.hover), radius: grayscale.RADIUS_ROW, corners: .Squircle })
+    v.col("new", ui.Box { style, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 10.0, bottom: 10.0 } }) { mut v =>
+        v.row("edit", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            let input = v.style(ui.Style { font: grayscale.Type.Code.font(), ..v.lookup_style(t.field_ink(mut v, s.route.is_empty())) })
+            v.field("field", "192.168.1.0/24", s.route, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => .Route(move text) }
+            v.on_key(.Enter, ui.Mods {}, .AddRoute)
+            v.on_key(.Escape, ui.Mods {}, .Type(.Nothing))
+            if w.is_changing(.DropSubnet("")) { t.spinner(mut v, "busy", 16.0, t.c.muted) } else if !s.route.trim().is_empty() { t.act(mut v, "save", "Add", .Label, .AddRoute) }
+            t.sign(mut v, "cancel", .Close, "Cancel", .Type(.Nothing))
+        }
+        if wrong { t.prose(mut v, "problem", s.route_error, .Fact, .Danger) }
+    }
+}
+
+priv const MODES: [(tailscale.AutoUpdate, str, str); 3] = [
+    (.Off, "Off", "Tailscale doesn’t look for updates."), (.Notify, "Tell me", "Tailscale tells you, and you install them."), (.Install, "Install them", "Tailscale installs them by itself.")
+]
+
+priv fn draw_tailscale(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "tailscale", "Tailscale", { _v => () }) { mut v =>
+        if w.prefs() is .Some(prefs) {
+            let words = ""
+            for mode in MODES { if mode.0 == prefs.auto_update { words = mode.2.clone() } }
+            t.choice(mut v, "updates", "Updates", words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
+        }
         let known = s.update is .Answered(answer) && answer is .Checked(update) && update is .Available { .. }
-        t.setting(mut v, "check", if w.known.version.is_empty() { "Tailscale" } else { "Tailscale ${w.known.version}" }, check_words(s.update)) { mut v =>
-            if known { t.button(mut v, "news", "See what’s new", grayscale.Button { icon: .Some(.External) }, .Ask(.OpenPage("https://tailscale.com/changelog"))) }
-            else { t.button(mut v, "again", "Check again", grayscale.Button { icon: .Some(.Refresh), phase: if s.update is .Asking { .Busy } else { .Ready } }, .Ask(.Settings(.Check))) }
+        let asking = s.update is .Asking
+        let press: grayscale.Ask = if known { .OpenPage("https://tailscale.com/changelog") } else { .Settings(.Check) }
+        let about = grayscale.Setting { name: if w.known.version.is_empty() { "Version" } else { "Version ${w.known.version}" }, words: check_words(s.update), tail: if asking { grayscale.EDGE } else { grayscale.EDGE - grayscale.REACH } }
+        t.setting(mut v, "version", about, if asking { .None } else { .Some(.Ask(press.clone())) }) { mut v =>
+            if asking { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.act(mut v, "again", if known { "See what’s new" } else { "Check again" }, .Label, .Ask(press.clone())) }
         }
     }
 }
@@ -126,17 +144,13 @@ pub fn check_words(update: Check) -> str {
     }
 }
 
-priv const CHOICES: [grayscale.Choice; 3] = [.Desktop, .Dark, .Light]
+priv const LOOKS: [(grayscale.Choice, str); 3] = [(.Desktop, "Same as the desktop"), (.Dark, "Dark"), (.Light, "Light")]
+priv const MOVES: [(Motion, str); 2] = [(.Desktop, "Same as the desktop"), (.Reduced, "Reduced")]
 
-priv fn draw_app(choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    t.chapter(mut v, "app", "Grayscale", "How this app looks and moves. Version ${grayscale.VERSION}.", room) { mut v =>
-        let theme: u64 = 0
-        for i in 0..CHOICES.len() { if CHOICES[i] == choice { theme = i } }
-        t.setting(mut v, "theme", "Theme", "") { mut v =>
-            t.segmented(mut v, "themes", ["Desktop", "Dark", "Light"], theme) { i => .Ask(.Paint(CHOICES[i])) }
-        }
-        t.setting(mut v, "motion", "Motion", "") { mut v =>
-            t.segmented(mut v, "motions", ["Desktop", "Reduced"], if motion is .Reduced { 1 } else { 0 }) { i => .Ask(.Move(MOTIONS[i])) }
-        }
+priv fn draw_app(choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    t.section(mut v, "app", "Grayscale", { _v => () }) { mut v =>
+        t.choice(mut v, "theme", "Theme", "", 216.0, [grayscale.Item { words: look.1.clone(), chosen: look.0 == choice, ask: .Paint(look.0) } for look in LOOKS])
+        t.choice(mut v, "motion", "Motion", "", 216.0, [grayscale.Item { words: move_.1.clone(), chosen: move_.0 == motion, ask: .Move(move_.0) } for move_ in MOVES])
+        t.setting(mut v, "version", grayscale.Setting { name: "Version" }, .None) { mut v => t.word(mut v, "value", grayscale.VERSION, .Fact, .Secondary) }
     }
 }

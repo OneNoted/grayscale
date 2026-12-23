@@ -147,3 +147,20 @@ test "giving away the operator offers no Undo, because it would be refused" {
     finished(mut s, job, .Changed(tailscale.Prefs { operator: "theo" }))
     assert s.toast is .Some(toast) && toast.undo is .None && toast.words == "theo can now change Tailscale without sudo."
 }
+
+test "one thing is typed at a time, and saving or leaving closes the field" {
+    let s = configured()
+    told(mut s, .Settings(.Type(.Name)))
+    told(mut s, .Settings(.Name("north-star")))
+    told(mut s, .Settings(.Type(.Route)))
+    assert s.settings.name is .None
+    told(mut s, .Settings(.Route("192.168.1.0/24")))
+    told(mut s, .Settings(.AddRoute))
+    assert s.settings.typing is .Route
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Changed(tailscale.Prefs { subnets: ["10.1.0.0/16", "192.168.1.0/24"] }))
+    assert s.settings.typing is .Nothing
+    told(mut s, .Settings(.Type(.Name)))
+    told(mut s, .Ask(.Go(.Files)))
+    assert s.settings.typing is .Nothing
+}

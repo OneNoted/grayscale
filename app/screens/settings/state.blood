@@ -2,7 +2,11 @@ namespace grayscale.settings
 
 pub const BUILT: bool = true
 
+@derive(Copy, Eq, Show)
+pub enum Typed { Nothing, Name, Operator, Route }
+
 pub struct State {
+    pub typing: Typed = .Nothing
     pub name: Option<str> = .None
     pub name_error: str = ""
     pub operator: Option<str> = .None
@@ -13,6 +17,7 @@ pub struct State {
 
 pub enum Msg {
     Ask { ask: grayscale.Ask }
+    Type { what: Typed }
     Name { text: str }
     SaveName
     Operator { text: str }
@@ -26,17 +31,26 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
     let .Some(prefs) = w.prefs() else { return if msg is .Ask(ask) { .Some(ask.clone()) } else { .None } }
     match move msg {
         .Ask(ask) => return .Some(move ask)
+        .Type(what) => {
+            s.typing = what
+            s.name = .None
+            s.name_error = ""
+            s.operator = .None
+            s.route = ""
+            s.route_error = ""
+            if !(what is .Nothing) { return .Some(.FocusSoon(field_of(what))) }
+        }
         .Name(text) => { s.name = .Some(move text); s.name_error = "" }
         .SaveName => {
             let name = (s.name ?? prefs.host_name.clone()).trim().clone()
-            if name == prefs.host_name { s.name = .None; return .None }
+            if name == prefs.host_name { s.name = .None; s.typing = .Nothing; return .None }
             s.name_error = name_problem(name)
-            return .Some(if s.name_error.is_empty() { .Change(.HostName(name)) } else { .Focus(field_of("this", "name")) })
+            return .Some(if s.name_error.is_empty() { .Change(.HostName(name)) } else { .Focus(field_of(.Name)) })
         }
         .Operator(text) => s.operator = .Some(move text)
         .SaveOperator => {
             let user = (s.operator ?? prefs.operator.clone()).trim().clone()
-            if user == prefs.operator { s.operator = .None; return .None }
+            if user == prefs.operator { s.operator = .None; s.typing = .Nothing; return .None }
             return .Some(.Confirm(operator_question(user)))
         }
         .Route(text) => { s.route = move text; s.route_error = "" }
@@ -44,7 +58,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
             .Fine(route) => {
                 return .Some(.Change(.ShareSubnet(route.clone())))
             }
-            .Wrong(why) => { s.route_error = why.clone(); return .Some(.Focus(field_of("routes", "add"))) }
+            .Wrong(why) => { s.route_error = why.clone(); return .Some(.Focus(field_of(.Route))) }
         }
         .DropRoute(route) => return .Some(.Change(.DropSubnet(move route)))
     }
@@ -53,12 +67,14 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
 
 pub fn State.saved(mut s: State, edit: tailscale.Edit) {
     match edit {
-        .HostName(_) => s.name = .None
-        .Operator(_) => s.operator = .None
-        .ShareSubnet(shared) => if Route.read(s.route, []) is .Fine(route) && shared == route { s.route = ""; s.route_error = "" }
+        .HostName(_) => { s.name = .None; s.rest(.Name) }
+        .Operator(_) => { s.operator = .None; s.rest(.Operator) }
+        .ShareSubnet(shared) => if Route.read(s.route, []) is .Fine(route) && shared == route { s.route = ""; s.route_error = ""; s.rest(.Route) }
         _ => {}
     }
 }
+
+priv fn State.rest(mut s: State, what: Typed) { if s.typing == what { s.typing = .Nothing } }
 
 pub fn name_problem(name: str) -> str {
     if name.len() > 63 { return "Use 63 characters or fewer." }
@@ -70,8 +86,15 @@ pub fn name_problem(name: str) -> str {
     ""
 }
 
-pub fn field_of(group: str, entry: str) -> ui.Id {
-    grayscale.page_id().child("settings").child("scroll").child("page").child("content").child(group).child("body").child("panel").child(entry).child("line").child("frame").child("slot").child("field")
+pub fn section_of(name: str) -> ui.Id { grayscale.page_id().child("settings").child("scroll").child("page").child("content").child("body").child(name) }
+
+pub fn field_of(what: Typed) -> ui.Id {
+    let row = match what {
+        .Name | .Nothing => section_of("this").child("name")
+        .Operator => section_of("this").child("operator")
+        .Route => section_of("routes").child("new")
+    }
+    row.child("edit").child("field")
 }
 
 priv fn operator_question(user: str) -> grayscale.Question {
@@ -81,6 +104,6 @@ priv fn operator_question(user: str) -> grayscale.Question {
         title: if user.is_empty() { "Remove the operator?" } else { "Make ${user} the operator?" }, words
         verb: if user.is_empty() { "Remove operator" } else { "Change operator" }
         ask: Box.new(grayscale.Ask.Change(.Operator(user.clone())))
-        back: field_of("operator", "user")
+        back: field_of(.Operator)
     }
 }
