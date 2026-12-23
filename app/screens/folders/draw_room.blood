@@ -18,7 +18,7 @@ priv fn draw_room(room: Room, s: State, f: grayscale.files.State, w: grayscale.W
     let t = theme.rolling()
     let height = list_height(w)
     let whole = w.room_width()
-    let left = std.f32.max((w.page_width() - whole) * 0.5 - grayscale.EDGE, 0.0)
+    let left = std.f32.max((w.resting_width() - whole) * 0.5 - grayscale.EDGE, 0.0)
     let shown = room.shown_beside(w)
     let open = if room.has_beside(w) { ui.clamp01(w.eased(mut v, "pane", if shown is .Some(_) { 1.0 } else { 0.0 })) } else { 0.0 }
     let width = whole - (PANE + BESIDE) * open

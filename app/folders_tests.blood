@@ -502,3 +502,17 @@ test "arrows walk folders side by side, and every kind of file has a plain name"
     }
     assert [grayscale.folders.kind_name(name) for name in ["a.PDF", "b.jpg", "c.tar", "d.key", "Makefile", "e.sh", "f.verylongending"]] == ["PDF", "Picture", "Archive", "KEY file", "File", "Code", "File"]
 }
+
+test "the grid stays as it was behind an open picture, and a small preview grows straight to full size" {
+    let s = inside(pictures(12))
+    let before = s.folders.room() ?? grayscale.folders.Room { path: [] }
+    let (across, tile) = (before.across, before.tile)
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1003.jpg"))))
+    assert s.world.is_folded() && s.folders.is_viewing()
+    assert s.folders.room() is .Some(room) && room.across == across && room.tile == tile
+    let (w, h) = grayscale.folders.whole_of(160, 107, 2_800_000)
+    let (wide, tall) = grayscale.folders.fitted(s.world, w, h)
+    let (room_w, room_h) = grayscale.folders.frame(s.world)
+    assert std.f32.abs(wide - room_w) < 1.0 || std.f32.abs(tall - room_h) < 1.0
+    assert grayscale.folders.whole_of(64, 64, 900) == (64, 64)
+}
