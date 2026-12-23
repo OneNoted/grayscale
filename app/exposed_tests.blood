@@ -105,3 +105,12 @@ test "Services and Exposure look again after four seconds, other pages after a m
         assert asked(s).any { job => job is .Survey(survey) && survey.owners.is_empty() }
     }
 }
+
+test "a survey brings along the tailnet that is already known, without this device or the VPN servers" {
+    let status = network(.Running)
+    status.servers = [tailscale.Peer { dns_name: "se-got-wg-001.mullvad.ts.net.", ..device("v1", "se-got-wg-001", true) }]
+    let s = grayscale.State {}
+    synced(mut s, status.clone())
+    let .Survey(survey) = surveys(s)[0] else { assert false; return }
+    assert survey.status == .Some(tailscale.Status { servers: [], ..status })
+}
