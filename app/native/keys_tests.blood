@@ -308,19 +308,18 @@ test "clicking an account switches to it, and removing one or signing out still 
     s.jobs.clear()
     s.screen = .Accounts
     let w = opened(mut s)
-    let sides = [("current", "sign-out"), ("b", "remove")]
-    for side in sides {
-        let row = grayscale.accounts.row_of(side.0)
+    let other = grayscale.accounts.row_of("b")
+    for (row, act) in [(grayscale.accounts.sign_out_id(), grayscale.accounts.sign_out_id()), (other, other.child("main").child("side").child("remove").child("button"))] {
         focused(mut w, mut s, row)
-        let act = row.child("main").child("side").child(side.1)
-        focused(mut w, mut s, if side.1 == "remove" { act.child("button") } else { act })
+        focused(mut w, mut s, act)
         press(mut w, mut s, .Enter, ui.Mods {})
         assert s.overlay is .Confirm(_)
         told(mut s, .Ask(.Dismiss))
         assert asked(s).is_empty()
     }
     wait(mut w, mut s)
-    click(mut w, mut s, 600.0, 178.0)
+    let spot = w.rect_of(other) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    click(mut w, mut s, spot.x + 100.0, spot.y + 30.0)
     assert asked(s) == [grayscale.Job.Accounts(grayscale.accounts.switching(s.world.others()[0]))]
 }
 
@@ -653,7 +652,7 @@ test "the actions of a device are reached with the keyboard, and Escape goes bac
 }
 
 test "the first frame after the window changes size is already laid out for it" {
-    for screen in [grayscale.Screen.Overview, .Devices, .Exits, .Network, .Settings] {
+    for screen in [grayscale.Screen.Overview, .Devices, .Exits, .Network, .Settings, .Accounts] {
         let s = crowd()
         told(mut s, .Ask(.Go(screen)))
         let w = opened(mut s)

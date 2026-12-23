@@ -1,15 +1,27 @@
 namespace grayscale.accounts
 
+priv const LEAST: f32 = 360.0
+priv const BETWEEN: f32 = 48.0
+
 pub fn draw(_s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.page(mut v, "Accounts", { _v => () }) { mut v =>
-        v.col("list", ui.Box {}) { mut v =>
-            draw_current(w, t, mut v)
-            if w.accounts is .Barred { draw_barred(t, mut v); return }
-            let others = w.others()
-            for account in others { draw_other(account, w, t, mut v) }
-            if w.me() is .None && others.is_empty() && w.moving is .Settled { return }
-            t.row(mut v, "add", grayscale.Row { icon: .Some(.Add), tall: true, name: "Add an account", tint: .Secondary, phase: w.busy_or(.Add) }, .Some(.Ask(.Accounts(.Add)))) { _v => () }
-        }
+    let room = w.room(mut v)
+    let count = grayscale.columns(room.width, LEAST, BETWEEN, 2)
+    let width = grayscale.column_width(room.width, count, BETWEEN)
+    t.wide_page(mut v, room, "Accounts", lead(w), 20.0, { _v => () }) { mut v =>
+        if count == 1 { v.col("columns", ui.Box { gap: 26.0 }) { mut v => draw_both(w, t, width, mut v) } }
+        else { v.row("columns", ui.Box { gap: BETWEEN - grayscale.EDGE * 2.0, align: .Start }) { mut v => draw_both(w, t, width, mut v) } }
+    }
+}
+
+priv fn lead(w: grayscale.World) -> str {
+    if w.moving is .Switching { to, .. } { return "Switching to $to…" }
+    match w.me() { .Some(_) => "This computer is in one tailnet at a time. Switch whenever you like.", .None => "Nobody is signed in on this computer." }
+}
+
+priv fn draw_both(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    v.col("left", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.panel(mut v, "current") { mut v => draw_current(w, t, width - 40.0, mut v) } }
+    v.col("right", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0) }) { mut v =>
+        v.col("list", ui.Box {}) { mut v => draw_others(w, t, width, mut v) }
     }
 }
 
@@ -18,21 +30,33 @@ priv fn grayscale.World.busy_or(w: grayscale.World, move job: Job) -> grayscale.
     if w.moving is .Switching { .. } || w.running.any({ ticket => ticket.job is .Accounts(_) }) { .Off } else { .Ready }
 }
 
-priv fn draw_current(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    if w.moving is .Switching { to, .. } {
-        t.row(mut v, "current", grayscale.Row { avatar: to.clone(), tall: true, name: to.clone(), fact: "Switching…", phase: .Busy, still: true }, .None) { _v => () }
-        return
+priv fn draw_who(name: str, busy: bool, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    v.row("who", ui.Box { h: .Fixed(48.0), gap: grayscale.GAP, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        t.avatar(mut v, "avatar", name, 36.0)
+        t.short_name(mut v, "name", name, .Title, .Text, width - 36.0 - grayscale.GAP - 30.0)
+        if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
     }
+}
+
+priv fn draw_current(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    if w.moving is .Switching { to, .. } { draw_who(to, true, t, width, mut v); return }
     let .Some(me) = w.me() else {
-        t.row(mut v, "current", grayscale.Row { icon: .Some(.Person), tall: true, name: "Sign in", fact: "Nobody is signed in on this device", phase: w.phase(.SignIn) }, .Some(.Ask(.SignIn))) { _v => () }
+        t.task(mut v, "sign-in", grayscale.Task { icon: .Person, words: "Sign in with your browser", busy: if w.is_running(.SignIn) { "Opening your browser…" } else { "" } }, .SignIn)
         return
     }
-    let server = w.control_server()
-    let fact = if server.is_empty() { me.login.clone() } else { "${me.login}, on ${server}" }
-    t.row(mut v, "current", grayscale.Row { avatar: w.tailnet_name(), tall: true, name: w.tailnet_name(), fact, chosen: true, acts: .Pointed, phase: w.busy_or(.SignOut) }, .None) { mut v =>
-        t.act(mut v, "admin", "Admin console", .Label, .Ask(.OpenPage(grayscale.ADMIN)))
-        t.act(mut v, "sign-out", "Sign out", .Label, .Ask(ask_to_sign_out(w)))
+    draw_who(w.tailnet_name(), !(w.busy_or(.SignOut) is .Ready), t, width, mut v)
+    v.spacer("air", .Fixed(1.0), .Fixed(6.0))
+    if me.name != me.login { t.fact_line(mut v, "person", "Name", me.name) }
+    t.fact_line(mut v, "login", "Signed in as", me.login)
+    if !w.known.dns_suffix.is_empty() { t.copy_fact(mut v, "Tailnet", grayscale.without_dot(w.known.dns_suffix), w.copied, width) }
+    t.fact_line(mut v, "server", "Server", w.control_server())
+    if w.known.this is .Some(this) {
+        let until = match grayscale.expiry(w.now, this) { .Soon(_) | .Later(_) => match grayscale.moment_of(this.key_expiry) { .Some(at) => ", signs out on ${w.day(at)}", .None => "" }, .Past(_) => ", signed out", .Never => "" }
+        t.fact_line(mut v, "computer", "Computer", "${this.name}$until")
     }
+    v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
+    t.task(mut v, "admin", grayscale.Task { icon: .External, words: "Open the admin console" }, .OpenPage(grayscale.ADMIN))
+    t.task(mut v, "sign-out", grayscale.Task { icon: .Exit, words: "Sign out", busy: if w.is_running(.Accounts(.SignOut)) { "Signing out…" } else { "" } }, ask_to_sign_out(w))
 }
 
 priv fn grayscale.World.control_server(w: grayscale.World) -> str {
@@ -40,16 +64,24 @@ priv fn grayscale.World.control_server(w: grayscale.World) -> str {
     if prefs.control_url.contains("tailscale.com") { "" } else { prefs.control_url.replace("https://", "") }
 }
 
-priv fn draw_other(account: tailscale.Account, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let switch = switching(account)
-    t.row(mut v, account.id, grayscale.Row { avatar: title(account), tall: true, name: title(account), fact: account.user.login.clone(), acts: .Pointed, phase: w.busy_or(switch.clone()) }, .Some(.Ask(.Accounts(switch.clone())))) { mut v =>
-        t.act(mut v, "switch", "Switch", .Label, .Ask(.Accounts(switch.clone())))
-        t.sign(mut v, "remove", .Trash, "Remove", .Ask(ask_to_remove(account)))
+priv fn draw_others(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let others = w.others()
+    t.heading(mut v, "head", if w.me() is .None { "Your accounts" } else { "Other accounts" }, "") { _v => () }
+    if w.accounts is .Barred {
+        t.row(mut v, "barred", grayscale.Row { icon: .Some(.Lock), tall: true, name: "Not for you to see", tint: .Secondary, fact: "Only the operator can", acts: .Always, room: 180.0, width }, .Some(.Ask(.ShowOperator))) { mut v =>
+            t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator))
+        }
+        return
     }
+    for account in others { draw_other(account, w, t, width, mut v) }
+    if w.me() is .None && others.is_empty() && w.moving is .Settled { t.remark(mut v, "none", "Accounts you sign in to stay here, so you can switch between them."); return }
+    t.row(mut v, "add", grayscale.Row { icon: .Some(.Add), tall: true, name: "Add an account", tint: .Secondary, phase: w.busy_or(.Add), width }, .Some(.Ask(.Accounts(.Add)))) { _v => () }
 }
 
-priv fn draw_barred(t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.row(mut v, "barred", grayscale.Row { icon: .Some(.Lock), tall: true, name: "Other accounts", tint: .Secondary, fact: "Only the operator of this device can see them", acts: .Pointed }, .Some(.Ask(.ShowOperator))) { mut v =>
-        t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator))
+priv fn draw_other(account: tailscale.Account, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let switch = switching(account)
+    t.row(mut v, account.id, grayscale.Row { avatar: title(account), tall: true, name: title(account), fact: account.user.login.clone(), acts: .Pointed, phase: w.busy_or(switch.clone()), width, room: 90.0 }, .Some(.Ask(.Accounts(switch.clone())))) { mut v =>
+        t.act(mut v, "switch", "Switch", .Label, .Ask(.Accounts(switch.clone())))
+        t.sign(mut v, "remove", .Trash, "Remove", .Ask(ask_to_remove(account)))
     }
 }
