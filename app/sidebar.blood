@@ -80,6 +80,39 @@ priv fn Theme.count(t: Theme, mut v: ui.View<Msg>, b: Bar, count: u64) {
 
 priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning { .. } || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
 
+pub fn via_menu() -> ui.Id { ui.key("root").child("body").child("sidebar").child("top").child("connection").child("hook").child("via") }
+
+priv fn via_button() -> ui.Id { ui.key("root").child("body").child("sidebar").child("top").child("connection").child("reach").child("button") }
+
+pub fn World.can_switch_way(w: World) -> bool { w.journey() is .Connected | .Lost && (w.offers_exit() || !(w.picked() is .Direct)) }
+
+pub fn State.ways_out(s: State) -> Vec<Item> {
+    let w = s.world
+    let items = [Item { words: w.way_title(.Straight), chosen: w.takes(.Straight), ask: .Leave(.Straight) }].to_vec()
+    if !w.takes(.Straight) {
+        let way = w.way_in_use(s.habits)
+        items.push(Item { words: w.way_title(way), note: if way is .Automatic && w.exit_node() is .Some(node) { w.short_name_of(node) } else { "" }, chosen: true, ask: .Leave(move way) })
+    }
+    let recent = w.recent(s.habits)
+    for way in recent {
+        let delay = if way is .Device(id) && w.delays.get_view(id) is .Some(delay) && delay is .Took(ms) { delay_words(ms) } else { "" }
+        items.push(Item { words: w.way_title(way), note: delay, ask: .Leave(way.clone()) })
+    }
+    if !w.takes(.Automatic) && !recent.contains(.Automatic) && exits.chooses_by_itself(w.known.version) && w.suggestion() is .Some(best) {
+        items.push(Item { words: "Automatic", note: w.short_name_of(best), ask: .Leave(.Automatic) })
+    }
+    if items.len() < 3 { items.push(Item { words: "Choose an exit node…", ask: .Go(.Exits) }) }
+    move items
+}
+
+pub fn State.open_ways(s: State) -> Ask {
+    if !s.world.can_switch_way() { return .Go(.Exits) }
+    .Unfold { menu: via_menu(), first: s.ways_out().find_index({ item => item.chosen }) ?? 0, back: via_button() }
+}
+
+priv const NAMES: f32 = 52.0
+priv const ROOM: f32 = WIDE - NAMES - 56.0
+
 priv fn draw_connection(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     let w = s.world
     let on = w.is_on()
@@ -87,28 +120,92 @@ priv fn draw_connection(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     let size = between(b.open, 28.0, 30.0)
     let lead = between(b.open, (SLIM - 28.0) * 0.5, 10.0)
     let id = v.scope_id().child("connection").child("place").child("mark")
+    let switches = w.can_switch_way()
     v.stack("connection", ui.Box { w: .Fixed(b.w), h: .Fixed(TOP) }) { mut v =>
         if b.open > 0.02 {
             v.row("names", ui.Box { w: .Fixed(b.w), h: .Fill, style: v.style(ui.Style { clip_children: b.open < 0.99, opacity: b.open }) }) { mut v =>
-                v.row("line", ui.Box { w: .Fixed(WIDE), h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets { left: 52.0, right: 8.0 } }) { mut v =>
+                v.row("line", ui.Box { w: .Fixed(WIDE), h: .Fill, align: .Center, pad: ui.Insets { left: NAMES, right: 8.0 } }) { mut v =>
                     v.col("words", ui.Box { w: .Fill }) { mut v =>
-                        v.text_box("tailnet", w.tailnet_name(), .Fill, .Fixed(18.0), v.style(t.type_style(.Label, .Text)))
-                        t.line(mut v, "state", w.journey().short(), .Note, .Muted)
+                        v.text_box("tailnet", w.tailnet_name(), .Fixed(ROOM), .Fixed(18.0), v.style(t.type_style(.Label, .Text)))
+                        draw_way(s, t, switches, mut v)
                     }
                     if !b.folded { t.toggle(mut v, "switch", if on { "Disconnect Tailscale" } else { "Connect Tailscale" }, on, phase, .Ask(.Connect(!on))) }
                 }
             }
         }
-        let style = v.style(ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id, hover_bg: .Some(if b.folded { t.c.hover } else { ui.Color.clear() }), bg: .Some(ui.Color.clear()), pressed_bg: .Some(if b.folded { t.c.hover } else { ui.Color.clear() }) })
-        v.col("place", ui.Box { h: .Fill, justify: .Center }) { mut v =>
-            v.row("mark", ui.Box { w: .Fixed(size + lead * 2.0), h: .Fixed(size + 12.0), align: .Center, pad: ui.Insets { left: lead }, style }) { mut v =>
+        let hover = if b.folded { t.c.hover } else { ui.Color.clear() }
+        let style = v.style(ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id, bg: .Some(ui.Color.clear()), hover_bg: .Some(hover), pressed_bg: .Some(hover) })
+        let lift = if switches { 18.0 * (1.0 - b.open) } else { 0.0 }
+        v.col("place", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets { bottom: lift } }) { mut v =>
+            v.row("mark", ui.Box { w: .Fixed(size + lead * 2.0), h: .Fixed(size + between(b.open, 10.0, 12.0)), align: .Center, pad: ui.Insets { left: lead }, style }) { mut v =>
                 if b.folded && phase is .Ready { v.on_click(.Ask(.Connect(!on))) }
                 if b.folded { v.describe(if on { ui.CHECKED } else { 0 }, if on { "Disconnect Tailscale" } else { "Connect Tailscale" }) }
                 t.mark(mut v, "disc", size, w.journey().glow())
             }
             if b.folded && phase is .Ready { takes_ring(mut v) }
         }
-        if b.folded && v.is_hovered(id) { t.tip(mut v, if on { "Disconnect" } else { "Connect" }, .Beside, b.w, TOP) }
+        draw_way_button(s, t, b, switches, mut v)
+        if switches {
+            let items = s.ways_out()
+            let hook = ui.Insets { left: if b.folded { SLIM + PAD + 14.0 } else { NAMES - REACH }, top: if b.folded { 0.0 } else { TOP - 5.0 } }
+            v.col("hook", ui.Box { pad: hook }) { mut v =>
+                v.stack("via", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) { mut v => t.menu_from(mut v, via_menu(), .Left, 236.0, 0.0, items) }
+            }
+        }
+        if b.folded && v.is_hovered(id) { t.tip(mut v, if on { "Disconnect" } else { "Connect" }, .Beside, b.w, if switches { TOP - 18.0 } else { TOP }) }
+    }
+}
+
+priv fn World.way_ink(w: World) -> Ink { if w.picked() is .Direct { .Muted } else if w.trouble() is .Some(_) { .Warning } else { .Accent } }
+
+priv fn draw_way(s: State, t: Theme, switches: bool, mut v: ui.View<Msg>) {
+    let w = s.world
+    let straight = w.picked() is .Direct || !(w.journey() is .Connected | .Lost)
+    let words = if straight { w.journey().short() } else { "via ${w.via()}" }
+    let over = switches && (v.is_hovered(via_button()) || t.open == via_menu())
+    let ink = if over { t.c.text } else if straight { t.c.muted } else { t.ink(w.way_ink()) }
+    let width = std.f32.min(v.measure_text(words, Type.Note.font()) + 1.0, if switches { ROOM - 16.0 } else { ROOM })
+    v.row("way", ui.Box { h: .Fixed(16.0), gap: 3.0, align: .Center }) { mut v =>
+        v.text_box("words", words, .Fixed(width), .Fixed(16.0), v.style(ui.Style { font: Type.Note.font(), color: .Some(ink) }))
+        if switches { t.icon(mut v, "arrow", .ChevronDown, 12.0, ink) }
+    }
+}
+
+priv fn draw_way_button(s: State, t: Theme, b: Bar, switches: bool, mut v: ui.View<Msg>) {
+    let w = s.world
+    let id = via_button()
+    let open = t.open == via_menu()
+    let over = v.is_hovered(id)
+    let way = if w.picked() is .Direct { "" } else { "via ${w.via()}" }
+    let first = s.ways_out().find_index({ item => item.chosen }) ?? 0
+    let press: Ask = if !switches { .Go(.Exits) } else if open { .Shut } else { .Unfold { menu: via_menu(), first, back: if over { ui.Id.none() } else { id } } }
+    if b.folded && !switches { return }
+    let pad = if b.folded { ui.Insets { top: TOP - 18.0 } } else { ui.Insets { left: NAMES - REACH, top: 7.0 } }
+    v.col("reach", ui.Box { pad }) { mut v =>
+        let style = v.style(ui.Style { pad: ui.Insets.zero(), ..t.bare(id) })
+        v.row("button", ui.Box { w: .Fixed(if b.folded { SLIM } else { ROOM + REACH * 2.0 }), h: .Fixed(if b.folded { 18.0 } else { TOP - 14.0 }), style }) { mut v =>
+            v.on_click(.Ask(move press))
+            v.on_key(.Down, ui.Mods {}, .Ask(s.open_ways()))
+            v.describe(if open { ui.EXPANDED } else { 0 }, if way.is_empty() { "${w.tailnet_name()}, choose an exit node" } else { "${w.tailnet_name()}, ${way}" })
+            if b.folded { draw_badge(w, t, over || open, mut v) }
+        }
+        takes_ring(mut v)
+    }
+    if !over || open { return }
+    if b.folded { t.tip(mut v, if way.is_empty() { "Choose an exit node" } else { way }, .Beside, b.w, TOP * 2.0 - 18.0); return }
+    let long_name = v.measure_text(w.tailnet_name(), Type.Label.font()) > ROOM
+    let long_way = v.measure_text(way, Type.Note.font()) > ROOM - 16.0
+    let whole = if long_name && long_way { "${w.tailnet_name()}, ${way}" } else if long_name { w.tailnet_name() } else if long_way { way } else { "" }
+    if !whole.is_empty() { t.tip(mut v, whole, .Beside, b.w, TOP) }
+}
+
+priv fn draw_badge(w: World, t: Theme, over: bool, mut v: ui.View<Msg>) {
+    let ink = if over { t.c.text } else { t.ink(w.way_ink()) }
+    let code = if w.picked_node() is .Some(node) && w.uses_vpn() && node.location is .Some(place) { country_key(place) } else { "" }
+    v.row("badge", ui.Box { h: .Fixed(18.0), gap: 1.0, align: .Center, justify: .Center }) { mut v =>
+        if code.is_empty() { t.icon(mut v, "icon", .Exit, 13.0, ink) }
+        else { v.text_box("code", code, .Hug, .Fixed(16.0), v.style(ui.Style { font: Type.Caption.font(), color: .Some(ink) })) }
+        t.icon(mut v, "arrow", .ChevronDown, 11.0, ink)
     }
 }
 

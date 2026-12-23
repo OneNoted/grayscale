@@ -7,7 +7,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme.shown(colour, s.world.column(), s.screen is .Exits)
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: canvas }) { mut v =>
-        shortcuts(mut v)
+        shortcuts(s, mut v)
         v.row("body", ui.Box.fill()) { mut v =>
             draw_sidebar(s, t, mut v)
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -20,11 +20,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn shortcuts(mut v: ui.View<Msg>) {
+priv fn shortcuts(s: State, mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
     v.key(.Char { ch: 'k' }, ctrl, .Ask(.OpenPalette))
     v.key(.Char { ch: 'f' }, ctrl, .Ask(.FindDevice))
     v.key(.Char { ch: 'b' }, ctrl, .Ask(.Fold))
+    v.key(.Char { ch: 'e' }, ctrl, .Ask(s.open_ways()))
     v.key(.Char { ch: '/' }, ctrl, .Ask(.ShowShortcuts))
     let screens = screens()
     for i in 0..screens.len() { v.key(.Char { ch: '1' + i.to_u32() }, ctrl, .Ask(.Go(screens[i]))) }
@@ -87,8 +88,8 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv const KEYS: [(str, str); 8] = [
-    ("Search or run a command", "Ctrl K"), ("Find a device", "Ctrl F"), ("Go to a screen", "Ctrl 1, 2, …"), ("Fold or open the sidebar", "Ctrl B")
+priv const KEYS: [(str, str); 9] = [
+    ("Search or run a command", "Ctrl K"), ("Find a device", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …"), ("Fold or open the sidebar", "Ctrl B")
     ("Next or previous device", "Down or Up"), ("Close what’s open", "Esc"), ("Move between controls", "Tab"), ("Show this list", "Ctrl /")
 ]
 

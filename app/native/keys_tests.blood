@@ -262,6 +262,24 @@ test "clicking an exit node uses it, and typing still searches afterwards" {
     assert s.exits.query == "s"
 }
 
+test "Ctrl E switches exit node from any screen, open or folded" {
+    for folded in [false, true] {
+        let s = vpn()
+        s.screen = .Files
+        s.world.suggested = "fi-hel-wg-001"
+        s.world.window.folded = folded
+        let w = opened(mut s)
+        press(mut w, mut s, .Char { ch: 'e' }, ui.Mods { cmd: true })
+        assert s.theme.open == grayscale.via_menu()
+        wait(mut w, mut s)
+        assert w.focused() == grayscale.menu_item_id(grayscale.via_menu(), 0)
+        press(mut w, mut s, .Down, ui.Mods {})
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert asked(s).contains(.UseExit { choice: .Automatic, before: .Direct })
+        assert s.theme.open.is_none()
+    }
+}
+
 test "the control with the keyboard has a ring around it" {
     let s = connected()
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })

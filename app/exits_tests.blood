@@ -339,6 +339,20 @@ test "the places used last come before the long list, and stay put while choosin
     assert lines(s) == before
 }
 
+test "the quick switch offers what is in use, what was used and what is closest" {
+    let s = vpn()
+    s.world.suggested = "fi-hel-wg-001"
+    assert [item.words.clone() for item in s.ways_out()] == ["Straight to the internet", "Automatic", "Choose an exit node…"]
+    for way in [grayscale.Way.Device("n4"), .Country("SE")] {
+        choose(mut s, way.clone())
+        let .Some(choice) = s.world.choice_for(way) else { assert false; return }
+        settled(mut s, choice)
+    }
+    let items = s.ways_out()
+    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Automatic"]
+    assert [item.words.clone() for item in items if item.chosen] == ["Sweden"]
+}
+
 test "Mullvad’s servers are in no list of devices" {
     let s = vpn()
     assert s.world.devices().len() == 5
