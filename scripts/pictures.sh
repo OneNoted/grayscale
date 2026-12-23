@@ -23,7 +23,7 @@ while read -r name screen theme size frames; do
 done <<LIST
 overview overview dark 1280x800 3000
 devices devices/attic-nas dark 1280x800 600
-exit-nodes exits light 1280x800 600
+exit-nodes exit-nodes light 1280x800 600
 files files dark 1280x800 600
 send files/send light 1280x800 600
 serve serve dark 1280x800 600

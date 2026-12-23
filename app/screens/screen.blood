@@ -46,7 +46,7 @@ pub fn Screen.icon(s: Screen) -> Icon {
 }
 
 pub fn Screen.named(name: str) -> Option<Screen> {
-    for screen in screens() { if std.text.lower(screen.title()) == name { return .Some(screen) } }
+    for screen in screens() { if std.text.lower(screen.title()).replace(" ", "-") == name { return .Some(screen) } }
     .None
 }
 
