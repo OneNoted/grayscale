@@ -1,0 +1,64 @@
+namespace grayscale.overview
+
+priv const SCALE: f32 = 68.0
+
+priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
+    let at = s.scrub ?? 1.0
+    let known = grayscale.samples_back(at) < w.traffic.total.len()
+    let shown = grayscale.sample_at(w.traffic.total, at)
+    let size = ui.Size { w: room.width - SCALE, h: std.f32.clamp(room.height * 0.18, 88.0, 214.0) }
+    let top = grayscale.headroom(grayscale.peak(w.traffic.total))
+    v.col("traffic", ui.Box { gap: 8.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        v.row("speeds", ui.Box { h: .Fixed(32.0), gap: 28.0, align: .Center }) { mut v =>
+            if known {
+                t.rate(mut v, "down", shown.down, "down", .Accent)
+                t.rate(mut v, "up", shown.up, "up", .Success)
+            } else { t.word(mut v, "waiting", if s.scrub.is_some() { "No sample yet" } else { "Measuring traffic…" }, .Small, .Muted) }
+            v.space()
+            if s.scrub.is_some() { t.word(mut v, "when", moment(w, at), .Small, .Muted) }
+            else if room.width >= 680.0 { t.word(mut v, "total", totals(w), .Small, .Muted) }
+        }
+        v.row("chart", ui.Box { h: .Fixed(size.h) }) { mut v =>
+            v.stack("graph", ui.Box.fixed(size.w, size.h)) { mut v =>
+                v.canvas_static("grid", size) { mut c =>
+                    for y in [1.0f32, size.h * 0.5, size.h - 1.0] {
+                        c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(size.w, y), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.line })
+                    }
+                }
+                t.live_graph(mut v, "live", size, w.traffic, !w.window.resized && s.rested != w.traffic.count, s.scrub)
+            }
+            v.on_input { move e => match e.kind {
+                .Move => .Send(.Scrub(ui.clamp01(e.x / size.w)))
+                .Leave => .Send(.Leave)
+                _ => .Pass
+            } }
+            v.col("scale", ui.Box { w: .Fixed(SCALE), gap: size.h * 0.5 - 24.0 }) { mut v =>
+                t.cell(mut v, "max", SCALE, grayscale.speed_words(top), .Note, .Muted, true)
+                t.cell(mut v, "middle", SCALE, grayscale.speed_words(top / 2.0), .Note, .Muted, true)
+            }
+        }
+        if w.traffic.every_ns > 0 {
+            v.row("time", ui.Box { w: .Fixed(size.w), h: .Fixed(16.0) }) { mut v =>
+                let span = grayscale.samples_back(0.0) * w.traffic.every_ns / 1_000_000_000
+                t.cell(mut v, "from", size.w * 0.25 - 26.0, "${span} s ago", .Note, .Muted)
+                for i in 1..4u64 {
+                    t.cell(mut v, "tick$i", size.w * 0.25, "${span * (4 - i) / 4} s", .Note, .Muted)
+                }
+                t.word(mut v, "now", "now", .Note, .Muted)
+            }
+        }
+    }
+}
+
+priv fn moment(w: grayscale.World, at: f32) -> str {
+    let seconds = grayscale.samples_back(at) * w.traffic.every_ns / 1_000_000_000
+    if seconds == 0 { "Now" } else { "${grayscale.amount(seconds, "second", "seconds")} ago" }
+}
+
+pub fn totals(w: grayscale.World) -> str {
+    let down: f64 = 0.0
+    let up: f64 = 0.0
+    for peer in w.devices() { if !w.is_this(peer) { down += peer.received.to_f64(); up += peer.sent.to_f64() } }
+    for server in w.servers() { down += server.received.to_f64(); up += server.sent.to_f64() }
+    "${grayscale.bytes(down)} down and ${grayscale.bytes(up)} up${w.since_start()}"
+}

@@ -64,6 +64,8 @@ priv fn draw_none(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
         ("No results for “${s.query}”", if s.filter is .All { "Try a name, an owner, a tag or an IP address." } else { "Only looking at “${s.filter.title()}”." })
     } else {
         match s.filter {
+            .Offline => ("No offline devices", "All your signed-in devices are online.")
+            .SignedOut => ("No signed-out devices", "Devices appear here when their key expires.")
             .Tagged => ("No tagged devices", "Admins tag servers and other shared devices in the admin console.")
             .Online => ("Nothing is online", "Devices show up here when they connect.")
             .All | .Mine => ("No devices yet", "Install Tailscale on another device and sign in with the same account.")

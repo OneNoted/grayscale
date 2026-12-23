@@ -1,7 +1,7 @@
 namespace grayscale.devices
 
 @derive(Copy, Eq, Show)
-pub enum Filter { All, Online, Mine, Tagged }
+pub enum Filter { All, Online, Offline, SignedOut, Mine, Tagged }
 
 pub const FILTERS: [Filter; 4] = [.All, .Online, .Mine, .Tagged]
 
@@ -9,6 +9,8 @@ pub fn Filter.title(f: Filter) -> str {
     match f {
         .All => "All"
         .Online => "Online"
+        .Offline => "Offline"
+        .SignedOut => "Signed out"
         .Mine => "Mine"
         .Tagged => "Tagged"
     }
@@ -47,6 +49,7 @@ pub enum Msg {
     Seek
     EndSearch
     Enter
+    Browse { filter: Filter }
     Show { filter: Filter }
     Sort { order: Order }
     Choose { device: str }

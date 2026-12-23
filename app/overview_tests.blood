@@ -152,7 +152,7 @@ test "an update is asked for once a day, and an hour after a failure" {
 
 test "the title is the news" {
     let s = connected()
-    assert grayscale.overview.title(s.world) == "3 devices online"
+    assert grayscale.overview.title(s.world) == "3 of 5 devices are online"
     told(mut s, .Arrived(.Warned([tailscale.Warning { code: "relay", title: "Relay server unavailable", text: "…", blocks_traffic: true }])))
     assert grayscale.overview.title(s.world) == "Relay server unavailable"
     lost(mut s, .Offline)
@@ -160,4 +160,20 @@ test "the title is the news" {
     let alone = grayscale.State {}
     synced(mut alone, tailscale.Status { peers: [], ..network(.Running) })
     assert grayscale.overview.title(alone.world) == "Only this device so far"
+}
+
+test "the overview counts each device once and opens a fresh filter" {
+    let s = connected()
+    let status = network(.Running)
+    status.peers[0].active = true
+    status.peers[3].expired = true
+    synced(mut s, move status)
+    assert s.overview.busy == ["n2"]
+    assert grayscale.overview.totals(s.world) == "500 B down and 0 B up since Tailscale started"
+    told(mut s, .Devices(.Search("nas")))
+    told(mut s, .Ask(.Devices(.Browse(.SignedOut))))
+    assert s.screen is .Devices
+    assert names(s) == ["ipad"]
+    told(mut s, .Ask(.Devices(.Browse(.Offline))))
+    assert names(s) == ["jonas-laptop"]
 }
