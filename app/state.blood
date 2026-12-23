@@ -45,6 +45,9 @@ pub struct State {
     pub outdated: bool = false
     meant: Option<Way> = .None
     pub proc: str = ""
+    pub pages: str = ""
+    titles: Map<str, Title> = Map.new()
+    pulse: Pulse = Pulse {}
     update_asked: i64 = 0
     opener: ui.Id = ui.Id.none()
     holds: u64 = 0
@@ -87,6 +90,7 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     s.world.traffic.every_ns = options.every_ms * 1_000_000
     s.network.program = options.netcheck.clone()
     s.proc = options.proc.clone()
+    s.pages = options.pages.clone()
     s.wear()
     if options.choice is .None { s.start_job(.ReadDesktop) }
     move s
@@ -148,6 +152,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
     s.make_room()
+    s.keep_time()
     if s.outdated && !s.leaving && !s.is_needed() { s.grant(.Quit, mut cmds) }
 }
 
@@ -177,6 +182,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.overview.refresh(s.world)
             if s.world.traffic.starts_sliding(s.shows(.Overview) || s.shows(.Network) || (s.shows(.Devices) && s.devices.chosen is .Some(_))) { cmds.after(std.time.millis(s.world.traffic.slide_ms()), .Rest(s.world.traffic.count)) }
             s.look(mut cmds)
+            s.sweep()
             for notice in s.bell.look(s.world, tick) { s.issue(.Ring(notice.clone())) }
             if s.signing_in && !s.world.known.auth_url.is_empty() {
                 s.signing_in = false
@@ -211,12 +217,14 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             s.explain_update(mut cmds)
         }
         .Files(news) => s.grant_all(s.files.hear(move news, s.shows(.Files)), mut cmds)
+        .Beat(number) => s.hear_beat(number)
         .Peeked { .. } => {}
     }
 }
 
 priv fn State.be_seen(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
     s.unseen = !on
+    s.pulse.rhythm = Rhythm {}
     s.bell.front = false
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
@@ -270,6 +278,7 @@ priv fn State.forget(mut s: State) {
     s.folders.forget()
     s.serve = serve.State { home: s.serve.home.clone() }
     s.network.lock = .Unread
+    s.titles = Map.new()
     s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked) }
     s.toast = .None
     if s.overlay is .Palette(_) | .Confirm(_) { s.overlay = .None }
@@ -312,7 +321,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
     if job is .SignIn { s.signing_in = false }
     match answer {
         .Pong { ms, words } => {
-            s.world.delays.insert(pinged(job), .Took(ms))
+            s.world.hear(pinged(job), .Took(ms))
             s.world.ping = .Some(Pong { device: pinged(job), words: words.clone(), reached: true, at: s.world.now })
         }
         .Desktop { scheme, calm, accent } => {
@@ -339,6 +348,11 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Network(inner) => s.network.settle(inner.clone(), s.world.now)
         .Surveyed(surveyed) => s.see(surveyed)
         .Rang(heard) => s.bell.deaf = !heard
+        .Titled(words) => s.keep_title(job, words)
+        .Pulses(heard) => {
+            for one in heard { s.world.hear(one.device, one.delay, false) }
+            s.sweep()
+        }
         .Unseen => {}
     }
 }
@@ -352,6 +366,11 @@ fn State.start_job(mut s: State, move job: Job) {
 
 fn State.issue(mut s: State, move job: Job) {
     s.issued += 1
+    match job {
+        .Ping { device, .. } | .Exits(.Measure { device, .. }) => s.world.note_question(device)
+        .TakePulse { of, .. } => for target in of { s.world.note_question(target.device) }
+        _ => {}
+    }
     let ticket = Ticket { id: s.issued, account: s.world.account(), job: move job }
     s.world.running.push(ticket.clone())
     s.jobs.push(move ticket)
@@ -487,6 +506,7 @@ priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.folders.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
     s.grant_all(s.network.look(s.world, if s.shows(.Network) { .Open } else if s.shows(.Overview) { .Glance } else { .Away }), mut cmds)
+    s.read_pages()
     s.survey(s.world.is_survey_due(if s.shows(.Exposure) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
 }
 

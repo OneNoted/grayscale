@@ -8,6 +8,7 @@ seconds=${SECONDS_TO_WATCH:-10}
 settle=${SECONDS_TO_SETTLE:-5}
 size=${SIZE:-1100x720}
 hertz=${HERTZ:-60}
+scene=${SCENE:-home}
 [ $# -gt 0 ] || set -- overview settings
 command -v sway >/dev/null || { echo "measure: needs sway, which gives the app an invisible screen" >&2; exit 1; }
 
@@ -31,15 +32,15 @@ weigh() {
 
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway --unsupported-gpu -c "$room/sway.conf" > "$room/sway.log" 2>&1 &
   compositor=$!
-  "$faked" proc "$room/proc"
-  "$faked" --socket "$room/pretend.sock" --folders "$port" > "$room/faked.log" 2>&1 &
+  "$faked" proc "$room/proc" --scene "$scene"
+  "$faked" --socket "$room/pretend.sock" --scene "$scene" --folders "$port" > "$room/faked.log" 2>&1 &
   pretend=$!
   for _ in $(seq 50); do
     display=$(find "$room" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f')
     if [ -n "$display" ] && [ -S "$room/pretend.sock" ]; then break; fi
     sleep 0.1
   done
-  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" "${arguments[@]}" > "$room/app.log" 2>&1 &
+  WAYLAND_DISPLAY=$display "$app" --socket "$room/pretend.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" --pages "127.0.0.1:$port" "${arguments[@]}" > "$room/app.log" 2>&1 &
   window=$!
   sleep "$settle"
   if [ "$screen" = closed ]; then

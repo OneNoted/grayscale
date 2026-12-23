@@ -48,6 +48,7 @@ pub struct World {
     pub moving: Moving = .Settled
     pub suggested: str = ""
     pub delays: Map<str, Delay> = Map.new()
+    asked: Map<str, Asked> = Map.new()
     pub pulses: Map<str, Vec<f32>> = Map.new()
     pub up_since: Option<std.time.Timestamp> = .None
     pub window: Viewport = Viewport { w: 1100.0, h: 720.0 }
@@ -152,6 +153,7 @@ pub fn World.arrive(mut w: World, move look: Look, asked: u64, tick: u64) {
     let Look { who, status, prefs, accounts } = move look
     w.meet(move who)
     w.traffic.note(status, tick)
+    w.see_through(mut status.peers)
     if status.this is .Some(this) && !this.id.is_empty() { status.peers.insert(0, this.clone()) ?? () }
     if w.turn is .Turning { landed, .. } && is_after(asked, landed) { w.turn = .Settled }
     w.known = move status
@@ -162,6 +164,9 @@ pub fn World.arrive(mut w: World, move look: Look, asked: u64, tick: u64) {
 
 pub fn World.lose(mut w: World, move error: tailscale.ApiError, now: std.time.Timestamp) {
     w.now = now
+    w.up_since = .None
+    w.watch.at = 0
+    w.forget_surveys()
     w.turn = .Settled
     w.moving = .Settled
     w.link = match w.link {

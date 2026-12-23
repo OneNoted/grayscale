@@ -1,0 +1,143 @@
+namespace exposure
+
+@derive(Copy, Eq, Show)
+pub enum Keeper { Nobody, Systemd, Docker, Podman, Container }
+
+@derive(Eq, Show)
+pub struct Worker { pub mark: str = "", pub folder: str = "", pub since: Option<std.time.Timestamp> = .None, pub keeper: Keeper = .Nobody }
+
+struct Computer { proc: str, home: str, boot: Option<i64> }
+
+priv const TICKS: i64 = 100
+priv const LONGEST_NAME: u64 = 40
+priv const LONGEST_FOLDER: u64 = 200
+
+fn Computer.at(proc: str) -> Computer needs { std.sys.Fs } {
+    Computer { proc: proc.clone(), home: home_in(small("$proc/self/environ")), boot: boot_in(small("$proc/stat")) }
+}
+
+priv fn small(path: str) -> str needs { std.sys.Fs } {
+    std.text.from_utf8_lossy(std.sys.Fs.read(path) catch { std.sys.IoError { .. } => { return "" } })
+}
+
+priv fn home_in(environment: str) -> str {
+    for line in environment.split("\0") {
+        if line.starts_with("HOME=/") && line.len() > 6 { return line[5..line.len()].clone() }
+    }
+    ""
+}
+
+priv fn boot_in(table: str) -> Option<i64> {
+    for line in table.lines() {
+        if line.starts_with("btime ") { return (try std.num.parse_i64(line[6..line.len()].trim())).ok() }
+    }
+    .None
+}
+
+priv fn Computer.start_of(c: Computer, process: str) -> Option<u64> needs { std.sys.Fs } {
+    let line = small("${c.proc}/$process/stat")
+    let name_ends = std.text.rfind(line, ")") catch { NotFound {} => { return .None } }
+    let words = line[name_ends + 1..line.len()].trim().split(" ")
+    if words.len() < 20 { return .None }
+    (try std.num.parse_u64(words[19])).ok()
+}
+
+priv fn Computer.moment(c: Computer, start: Option<u64>) -> Option<std.time.Timestamp> {
+    let .Some(ticks) = start else { return .None }
+    let .Some(boot) = c.boot else { return .None }
+    if boot <= 0 || boot > 9_000_000_000 || ticks > 900_000_000_000 { return .None }
+    .Some(std.time.Timestamp { ns: (boot * TICKS + ticks.to_i64()) * (1_000_000_000 / TICKS) })
+}
+
+fn Computer.describe(c: Computer, process: str, words: Vec<str>) -> Option<(str, Worker)> needs { std.sys.Fs } {
+    let start = c.start_of(process)
+    let exe = (try std.sys.Fs.read_link("${c.proc}/$process/exe")).ok() ?? ""
+    let keeper = keeper_in(small("${c.proc}/$process/cgroup"))
+    let name = called(words, exe)
+    let folder = if keeper.is_container() { "" } else { c.folder_of(process) }
+    if c.start_of(process) != start { return .None }
+    let mark = match start { .Some(ticks) => "$process $ticks", .None => "$process" }
+    .Some((move name, Worker { mark, folder, since: c.moment(start), keeper }))
+}
+
+pub fn Keeper.is_container(keeper: Keeper) -> bool { keeper is .Docker | .Podman | .Container }
+
+priv fn Computer.folder_of(c: Computer, process: str) -> str needs { std.sys.Fs } {
+    let folder = std.sys.Fs.read_link("${c.proc}/$process/cwd") catch { std.sys.IoError { .. } => { return "" } }
+    if !folder.starts_with("/") || folder.ends_with(" (deleted)") || folder == c.home || is_among(folder, ["/", "/tmp", "/var/empty"]) { return "" }
+    let inside = !c.home.is_empty() && folder.starts_with("${c.home}/")
+    tidy(if inside { "~${folder[c.home.len()..folder.len()]}" } else { folder }, LONGEST_FOLDER)
+}
+
+priv fn keeper_in(groups: str) -> Keeper {
+    for line in groups.lines() {
+        let service = false
+        for part in line.split("/") {
+            if part.starts_with("libpod") { return .Podman }
+            if part == "docker" || part.starts_with("docker-") && part.ends_with(".scope") { return .Docker }
+            if part.starts_with("kubepods") || part.starts_with("cri-") || part.starts_with("crio-") || part.starts_with("lxc") { return .Container }
+            if part.ends_with(".service") { service = !part.starts_with("user@") && !part.starts_with("app-") }
+        }
+        if service { return .Systemd }
+    }
+    .Nobody
+}
+
+pub fn called(words: [str], exe: str) -> str {
+    if words.is_empty() { return "" }
+    let title = own_title(words)
+    let program = if exe.is_empty() { title.clone() } else { file_name(exe.replace(" (deleted)", "")) }
+    if !runs_scripts(program) { return tidy(program, LONGEST_NAME) }
+    if !title.is_empty() && !runs_scripts(title) { return tidy(title, LONGEST_NAME) }
+    let script = script_of(words[1..words.len()])
+    tidy(if script.is_empty() { program } else { script }, LONGEST_NAME)
+}
+
+priv fn own_title(words: [str]) -> str {
+    let first = words[0].clone()
+    if words.len() == 1 { first = first[0..first.find(" ") ?? first.len()].clone() }
+    let name = file_name(first)
+    if name.ends_with(":") { name[0..name.len() - 1].clone() } else { name }
+}
+
+priv fn runs_scripts(program: str) -> bool {
+    is_among(program, ["node", "nodejs", "bun", "deno"]) || program.starts_with("python") || program.starts_with("ruby")
+}
+
+priv fn script_of(words: [str]) -> str {
+    for i in 0..words.len() {
+        let word = words[i].clone()
+        if word == "-m" { return if i + 1 < words.len() { words[i + 1].clone() } else { "" } }
+        if word.starts_with("-") { continue }
+        let name = known_script(word)
+        if !name.is_empty() { return name }
+        if i == 0 || !words[i - 1].starts_with("-") { return "" }
+    }
+    ""
+}
+
+priv fn known_script(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() < 2 { return "" }
+    let last = parts[parts.len() - 1].clone()
+    if parts[parts.len() - 2] == "bin" && !path.contains("node_modules/") { return without_ending(last) }
+    let at: u64 = 0
+    for i in 0..parts.len() { if parts[i] == "node_modules" { at = i + 1 } }
+    if at == 0 || at >= parts.len() { return "" }
+    if parts[at] == ".bin" { return without_ending(last) }
+    if parts[at].starts_with("@") && at + 1 < parts.len() { parts[at + 1].clone() } else { parts[at].clone() }
+}
+
+priv fn without_ending(name: str) -> str {
+    for ending in [".js", ".mjs", ".cjs", ".py", ".rb"] { if name.ends_with(ending) && name.len() > ending.len() { return name[0..name.len() - ending.len()].clone() } }
+    name.clone()
+}
+
+priv fn is_daemon(words: [str]) -> bool {
+    file_name(words[0]) == "tailscaled" && !words.any({ word => is_among(word, ["be-child", "--cleanup", "-cleanup", "--version", "-version"]) })
+}
+
+fn Computer.daemon_since(c: Computer, daemons: Vec<str>) -> Option<std.time.Timestamp> needs { std.sys.Fs } {
+    let own = [id.clone() for id in daemons if !keeper_in(small("${c.proc}/$id/cgroup")).is_container()]
+    if own.len() == 1 { c.moment(c.start_of(own[0])) } else { .None }
+}

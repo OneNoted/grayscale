@@ -48,7 +48,7 @@ priv fn unescaped(part: str) -> str {
     move out
 }
 
-priv struct Reply { status: u64 = 200, etag: str = "", body: Vec<u8> = [], span: str = "", late: u64 = 0, half: bool = false }
+priv struct Reply { status: u64 = 200, etag: str = "", body: Vec<u8> = [], span: str = "", late: u64 = 0, half: bool = false, kind: str = "", location: str = "" }
 
 priv fn json_reply(body: str) -> Reply { Reply { body: std.bytes.of_str(body) } }
 
@@ -68,6 +68,7 @@ priv fn encode_reply(reply: Reply) -> std.bytes.Bytes {
         204 => "No Content"
         206 => "Partial Content"
         207 => "Multi-Status"
+        302 => "Found"
         400 => "Bad Request"
         403 => "Forbidden"
         404 => "Not Found"
@@ -80,6 +81,8 @@ priv fn encode_reply(reply: Reply) -> std.bytes.Bytes {
     }
     out.push_str("HTTP/1.1 ${reply.status} $name\r\nConnection: close\r\nTailscale-Version: $VERSION\r\n")
     if !reply.etag.is_empty() { out.push_str("Etag: ${reply.etag}\r\n") }
+    if !reply.kind.is_empty() { out.push_str("Content-Type: ${reply.kind}\r\n") }
+    if !reply.location.is_empty() { out.push_str("Location: ${reply.location}\r\n") }
     if !reply.span.is_empty() { out.push_str("Content-Range: ${reply.span}\r\n") }
     out.push_str("Content-Length: ${reply.body.len()}\r\n\r\n")
     out.push_bytes(reply.body)

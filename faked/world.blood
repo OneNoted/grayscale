@@ -25,6 +25,7 @@ priv struct Device {
     offers_exit: bool = false
     expired: bool = false
     just_joined: bool = false
+    asked_at: Option<u64> = .None
     ssh: bool = false
     place: Option<Place> = .None
     vpn: bool = false

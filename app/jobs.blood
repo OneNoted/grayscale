@@ -28,18 +28,20 @@ pub enum Job {
     StartAtLogin { on: bool }
     DropShare { share: tailscale.Share }
     AddShare { share: tailscale.Share }
+    ReadTitle { address: str, mark: str, door: str }
+    TakePulse { of: Vec<Target>, sweep: bool }
 }
 
 @derive(Eq, Show)
 pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
 
-pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Folders(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Ring(_) | .Settings(.Check) }
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Folders(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Ring(_) | .Settings(.Check) | .ReadTitle { .. } | .TakePulse { .. } }
 
-pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Folders(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) }
+pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Folders(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) | .ReadTitle { .. } | .TakePulse { .. } }
 
 pub fn Job.is_tied(job: Job) -> bool {
     match job {
-        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) | .Folders(_) => true
+        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) | .Folders(_) | .ReadTitle { .. } | .TakePulse { .. } => true
         .Files(inner) => inner is .ReadInbox | .Delete(_)
         .Network(inner) => inner is .ReadLock
         .SignIn | .StartService | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Settings(_) | .Accounts(_) | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
@@ -52,7 +54,7 @@ pub fn Job.is_change(job: Job) -> bool {
         .Files(inner) => inner is .Delete(_)
         .Serve(inner) => inner is .Change { .. }
         .Accounts(inner) => inner is .SignOut | .Remove(_)
-        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Folders(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
+        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Folders(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) | .ReadTitle { .. } | .TakePulse { .. } => false
     }
 }
 
@@ -74,10 +76,12 @@ pub enum Answer {
     Network { answer: network.Answer }
     Surveyed { surveyed: Surveyed }
     Rang { heard: bool }
+    Titled { words: str }
+    Pulses { heard: Vec<Heard> }
     Unseen
 }
 
-pub fn Ticket.perform(t: Ticket, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+pub fn Ticket.perform(t: Ticket, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     if t.job.is_change() && !t.account.is_empty() {
         let found = try tailscale.current_account()
         match move found {
@@ -92,7 +96,7 @@ priv fn Job.refused(job: Job, error: tailscale.ApiError) -> Answer {
     if job is .Serve(.Change { change, .. }) { .Serve(.Refused { change: change.clone(), refusal: .Said(serve.reason(error)) }) } else { refusal(error) }
 }
 
-pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     match job {
         .Connect(on) => change(.Running(on))
         .UseExit { choice, .. } => exits.leave_through(choice)
@@ -120,6 +124,8 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .StartAtLogin(on) => start_at_login(settings, on)
         .DropShare(folder) => share(folder, false)
         .AddShare(folder) => share(folder, true)
+        .ReadTitle { address, door, .. } => read_title(address, door)
+        .TakePulse { of, .. } => take_pulse(of)
     }
 }
 

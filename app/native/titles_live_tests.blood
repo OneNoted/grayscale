@@ -1,0 +1,103 @@
+namespace grayscale
+
+@derive(Copy, Eq)
+priv enum Manner { Polite, Endless, Silent, Dripping, Rude }
+
+priv fn answer_like(manner: Manner, fd: std.os.Fd, stop: std.sync.WaitFlag) needs { std.sys.Net } fails { std.sys.IoError } {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+    match manner {
+        .Polite => std.sys.Net.send(fd, std.bytes.of_str("$head<title>Field &amp; notes</title>"))?
+        .Endless => {
+            std.sys.Net.send(fd, std.bytes.of_str("$head<title>"))?
+            let part = std.bytes.of_str(std.text.repeat("tide ", 2_000))
+            for _ in 0..500 { std.sys.Net.send(fd, part)? }
+        }
+        .Silent => { let _ = stop.wait_timeout(3_000_000_000) }
+        .Dripping => for _ in 0..200 {
+            std.sys.Net.send(fd, std.bytes.of_str(" "))?
+            if stop.wait_timeout(20_000_000) { break }
+        }
+        .Rude => {}
+    }
+}
+
+priv fn host_page(listener: std.os.Fd, manner: Manner, heard: std.sync.Channel<str>, stop: std.sync.WaitFlag) needs { std.sys.Net, std.sys.Clock } {
+    while !stop.is_set() {
+        let caller: Option<std.os.Fd> = try { .Some(std.sys.Net.accept_nonblocking(listener)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(fd) = move caller else { std.sys.Clock.sleep(std.time.millis(2)); continue }
+        std.sys.Net.set_nonblocking(fd, false) ?? ()
+        let words = std.bytes.Bytes.new()
+        while !std.text.from_utf8_lossy(words.view_of()).contains("\r\n\r\n") { if (std.sys.Net.recv_upto(fd, mut words, 4_096) ?? 0) == 0 { break } }
+        let _ = heard.try_send(std.text.from_utf8_lossy(words.view_of()))
+        answer_like(manner, fd, stop) ?? ()
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+priv fn visited(manner: Manner, door: bool) -> (str, u64, str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let port = std.sys.Net.local_port(listener)?
+    let heard = std.sync.Channel.unbounded<str>()
+    defer heard.release()
+    let stop = std.sync.WaitFlag.new()
+    defer stop.close()
+    let title = ""
+    let took: u64 = 0
+    scope {
+        let host = fork { host_page(listener, manner, heard, stop) }
+        defer { stop.notify_all(); std.tasks.Task.join_ok(move host) }
+        let began = std.sys.Clock.now()
+        if read_title(if door { "http://127.0.0.1:3000/app" } else { "http://127.0.0.1:$port" }, if door { "127.0.0.1:$port" } else { THEMSELVES }) is .Titled(words) { title = words.clone() }
+        took = (std.sys.Clock.now() - began) / 1_000_000
+    }
+    let words = match heard.try_recv() { .Ok(words) => words, .Err(_) => "" }
+    (title, took, words.replace(":$port", ":PORT"))
+}
+
+test "a page is asked politely, once, without saying who asks" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (title, _, words) = visited(.Polite, false)?
+        assert title == "Field & notes"
+        assert words == "GET / HTTP/1.0\r\nHost: 127.0.0.1:PORT\r\nAccept: text/html\r\nUser-Agent: Grayscale\r\nConnection: close\r\n\r\n"
+        let (moved, _, there) = visited(.Polite, true)?
+        assert moved == "Field & notes" && there.starts_with("GET /app HTTP/1.0\r\nHost: 127.0.0.1:3000\r\n")
+    }
+}
+
+test "a title of five megabytes is cut, and nobody waits for a page longer than a second" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (title, took, _) = visited(.Endless, false)?
+        assert title.starts_with("tide tide tide") && title.ends_with("…") && title.len() < 70 && took < 1_500
+        for manner in [Manner.Silent, .Dripping] {
+            let (nothing, waited, _) = visited(manner, false)?
+            assert nothing == "" && waited >= 900 && waited < 1_600
+        }
+        let (rude, _, _) = visited(.Rude, false)?
+        assert rude == ""
+        assert read_title("http://127.0.0.1:1", THEMSELVES) == .Titled("")
+    }
+}
+
+test "the homelab pages carry the names people know" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        faked.write_scene_proc(den.path("proc"), .Homelab)?
+        let port = std.sync.Atomic.new<u64>(0)
+        scope {
+            let server = fork { faked.run_with_folders(den.socket, .Homelab, 20, den.ready, den.stop, port) ?? () }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { proc: den.path("proc"), pages: "127.0.0.1:${port.load(.Acquire)}" }
+                grayscale.tests.caught_up(mut s, look()?, 10)
+                grayscale.tests.carry_on(mut s, den.path("settings"))
+                let .Some(report) = s.world.watch.exposed else { assert false; return }
+                assert [thing.about.title.clone() for thing in report.things if !thing.about.title.is_empty()] == ["Grafana", "Field notes", "atlas", "Syncthing"]
+            }
+        }
+    }
+}

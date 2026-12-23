@@ -31,3 +31,68 @@ test "only four of the twelve homelab proxies have a listener" {
         }
     }
 }
+
+fn told(thing: exposure.Thing, now: std.time.Timestamp) -> str {
+    let about = thing.about.clone()
+    let place = if about.keeper is .Nobody { about.folder } else { std.text.show(about.keeper).replace("Keeper.", "") }
+    "${about.program}, $place, ${match about.since { .Some(at) => span((now.ns - at.ns) / 1_000_000_000), .None => "" }}"
+}
+
+test "the survey tells what runs behind each homelab share, and which shares lead nowhere" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        faked.write_scene_proc(den.path("proc"), .Homelab)?
+        scope {
+            let server = fork { den.host_as(.Homelab) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { proc: den.path("proc") }
+                grayscale.tests.caught_up(mut s, look()?, 10)
+                grayscale.tests.carry_on(mut s, den.path("settings"))
+                let .Some(report) = s.world.watch.exposed else { assert false; return }
+                let now = std.sys.Clock.wall()
+                assert s.world.up_since is .Some(up) && span((now.ns - up.ns) / 1_000_000_000) == "2 days"
+                let shares = [thing.clone() for thing in report.things if thing.what is .Offered { .. }]
+                assert [told(thing, now) for thing in shares if thing.about.life is .Running && !thing.about.program.is_empty()] == [
+                    "grafana, ~/homelab/metrics, 6 days", "node, ~/code/field-notes, 2 hours", "vite, ~/code/atlas, 40 minutes", "syncthing, Systemd, 21 days"
+                ]
+                assert [thing.clone() for thing in shares if thing.about.life is .Running].len() == 4
+                assert [thing.clone() for thing in shares if thing.about.life is .Nothing].len() == 8
+                assert [thing.clone() for thing in shares if thing.what is .Offered { entry, .. } && entry.offer is .Share { .. } && thing.about.life is .Unknown].len() == 2
+                assert report.things.any { thing => told(thing, now) == "postgres, Docker, 1 day" }
+            }
+        }
+    }
+}
+
+fn talkers(w: World) -> Vec<str> { [peer.name.clone() for peer in w.devices() if talking(peer) && !w.is_this(peer)] }
+
+test "measuring every device of the homelab leaves the quiet ones quiet and wakes no phone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = grayscale.tests.Den.at(folder.path())
+        scope {
+            let server = fork { faked.run(den.socket, .Homelab, 60_000, den.ready, den.stop) ?? () }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = State { screen: .Devices }
+                grayscale.tests.told(mut s, .Arrived(.Synced { look: look()?, now: std.sys.Clock.wall(), asked: 1, tick: 1 }))
+                let before = talkers(s.world)
+                assert before.len() == 6
+                grayscale.tests.carry_on(mut s, den.path("settings"))
+                let unknown = [peer.name.clone() for peer in s.world.devices() if peer.online && !s.world.is_this(peer) && !s.world.delays.contains(peer.id)]
+                assert unknown == ["theo-phone"]
+                assert tailscale.status()?.peers.any { peer => peer.name == "quill" && peer.active }
+                grayscale.tests.told(mut s, .Arrived(.Synced { look: look()?, now: std.sys.Clock.wall(), asked: 2, tick: 2 }))
+                assert talkers(s.world) == before
+                let nas = [peer.id.clone() for peer in s.world.devices() if peer.name == "attic-nas"][0].clone()
+                assert s.world.pulses.get_view(nas) is .Some(pulses) && pulses.len() == 1 && pulses[0] < 1.0
+            }
+        }
+    }
+}

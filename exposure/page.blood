@@ -1,0 +1,207 @@
+namespace exposure
+
+pub const PAGE_LIMIT: u64 = 65_536
+pub const PAGE_MS: u64 = 1_000
+
+priv const LONGEST_TITLE: u64 = 60
+priv const HOPS: u64 = 4
+
+pub service Pages { fn ask(at: str, words: str, most: u64) -> Option<Vec<u8>>; }
+
+@derive(Eq, Show)
+pub struct Spot { pub host: str, pub port: u64, pub path: str = "/" }
+
+pub fn Spot.of(address: str) -> Option<Spot> {
+    if !address.starts_with("http://") { return .None }
+    let .Some((host, port)) = host_and_port(address) else { return .None }
+    if !is_here(host) || port == 0 || port > 65_535 { return .None }
+    let rest = address[7..address.len()].clone()
+    let slash = rest.find("/") ?? rest.len()
+    let path = if slash == rest.len() { "/" } else { without_fragment(rest[slash..rest.len()].clone()) }
+    if is_plain(path) { .Some(Spot { host, port, path }) } else { .None }
+}
+
+priv fn is_here(host: str) -> bool { host == "localhost" || is_loopback(host) || is_everywhere(host) }
+
+priv fn is_plain(path: str) -> bool {
+    for i in 0..path.len() { if path.byte(i) <= ' ' || path.byte(i) >= 127 { return false } }
+    path.len() < 2_000
+}
+
+priv fn Spot.doors(s: Spot) -> Vec<str> {
+    match s.host {
+        "localhost" => ["127.0.0.1:${s.port}", "::1:${s.port}"]
+        "0.0.0.0" => ["127.0.0.1:${s.port}"]
+        "::" => ["::1:${s.port}"]
+        _ => ["${s.host}:${s.port}"]
+    }
+}
+
+priv fn Spot.words(s: Spot) -> str {
+    let host = if s.host.contains(":") { "[${s.host}]" } else { s.host.clone() }
+    "GET ${s.path} HTTP/1.0\r\nHost: $host:${s.port}\r\nAccept: text/html\r\nUser-Agent: Grayscale\r\nConnection: close\r\n\r\n"
+}
+
+priv fn Spot.follow(s: Spot, to: str) -> Option<Spot> {
+    let rest = to.trim()
+    if rest.starts_with("//") { rest = "http:$rest" }
+    if rest.is_empty() || rest.contains("..") { return .None }
+    if rest.contains("://") && !rest.starts_with("/") {
+        let .Some(there) = Spot.of(rest) else { return .None }
+        return if there.port == s.port { .Some(Spot { path: there.path, ..s.clone() }) } else { .None }
+    }
+    let folder = s.path[0..(std.text.rfind(s.path, "/") ?? 0) + 1].clone()
+    let path = if rest.starts_with("/") { rest } else if rest.starts_with("?") { "${s.path[0..s.path.find("?") ?? s.path.len()]}$rest" } else { "$folder$rest" }
+    if is_plain(path) { .Some(Spot { path: without_fragment(path), ..s.clone() }) } else { .None }
+}
+
+priv fn without_fragment(path: str) -> str { path[0..path.find("#") ?? path.len()].clone() }
+
+pub fn page_title(address: str) -> str needs { Pages } {
+    let .Some(spot) = Spot.of(address) else { return "" }
+    let left = PAGE_LIMIT
+    for _ in 0..HOPS {
+        let bytes: Vec<u8> = []
+        for door in spot.doors() {
+            if bytes.is_empty() && Pages.ask(door, spot.words(), left) is .Some(heard) { bytes = heard.clone() }
+        }
+        let .Some(answer) = Answer.of(bytes) else { return "" }
+        if !answer.moves() { return answer.title(bytes) }
+        let .Some(next) = spot.follow(answer.location) else { return "" }
+        spot = move next
+        left -= std.num.min(left, bytes.len())
+        if left == 0 { return "" }
+    }
+    ""
+}
+
+pub fn says_enough(bytes: [u8]) -> bool {
+    let .Some(answer) = Answer.of(bytes) else { return false }
+    if !answer.is_page() { return true }
+    let body = bytes[answer.start..bytes.len()]
+    title_span(body) is .Some((_, end)) && end < body.len()
+}
+
+priv struct Answer { status: u64, start: u64, location: str = "", kind: str = "", packed: bool = false, chunked: bool = false }
+
+priv fn Answer.of(bytes: [u8]) -> Option<Answer> {
+    let end = bytes.find(0, bytes.len(), b"\r\n\r\n")
+    if end == bytes.len() { return .None }
+    let lines = std.text.from_utf8_lossy(bytes[0..end]).split("\r\n")
+    let words = lines[0].split(" ")
+    if words.len() < 2 || !words[0].starts_with("HTTP/1.") { return .None }
+    let answer = Answer { status: std.num.parse_u64(words[1]) ?? 0, start: end + 4 }
+    for line in lines {
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() { continue }
+        let value = line[colon + 1..line.len()].trim()
+        match std.text.lower(line[0..colon]) {
+            "location" => answer.location = value
+            "content-type" => answer.kind = std.text.lower(value)
+            "content-encoding" => answer.packed = !value.is_empty() && std.text.lower(value) != "identity"
+            "transfer-encoding" => answer.chunked = std.text.lower(value).contains("chunked")
+            _ => {}
+        }
+    }
+    .Some(move answer)
+}
+
+priv fn Answer.moves(a: Answer) -> bool { a.status >= 301 && a.status <= 308 && a.status != 304 && !a.location.is_empty() }
+
+priv fn Answer.is_page(a: Answer) -> bool {
+    a.status >= 200 && a.status < 300 && !a.packed && (a.kind.is_empty() || a.kind.contains("text/html") || a.kind.contains("application/xhtml"))
+}
+
+priv fn Answer.title(a: Answer, bytes: [u8]) -> str {
+    if !a.is_page() { return "" }
+    let body: Vec<u8> = if a.chunked { joined(bytes[a.start..bytes.len()]) } else { bytes[a.start..bytes.len()].to_vec() }
+    title_in(body, a.kind)
+}
+
+priv fn joined(bytes: [u8]) -> Vec<u8> {
+    let whole: Vec<u8> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let line = bytes.find(at, bytes.len(), b"\r\n")
+        if line == bytes.len() || line - at > 64 { break }
+        let words = std.text.from_utf8_lossy(bytes[at..line])
+        let size = std.num.parse_u64_radix(words[0..words.find(";") ?? words.len()].trim(), 16) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+        if size == 0 { break }
+        let from = line + 2
+        let to = from + std.num.min(size, bytes.len() - from)
+        for i in from..to { whole.push(bytes[i]) }
+        at = std.num.min(to + 2, bytes.len())
+    }
+    move whole
+}
+
+pub fn title_in(page: [u8], kind: str = "") -> str {
+    let .Some((from, to)) = title_span(page) else { return "" }
+    if to == page.len() { for short in 1..7 { if to >= from + short && says(page, to - short, "</title"[0..short]) { to -= short; break } } }
+    tidy(without_entities(read_words(page[from..to], page, kind)), LONGEST_TITLE)
+}
+
+priv fn title_span(page: [u8]) -> Option<(u64, u64)> {
+    let at: u64 = 0
+    while at < page.len() {
+        at = page.find_byte(at, page.len(), '<')
+        if at == page.len() { break }
+        if says(page, at, "<!--") { at = page.find(at + 4, page.len(), b"-->"); continue }
+        let inside = ""
+        for name in ["script", "style", "svg", "template", "noscript"] { if is_tag(page, at, "<$name") { inside = name.clone() } }
+        if !inside.is_empty() { at = end_of(page, at + 1, inside); continue }
+        if is_tag(page, at, "<title") {
+            let open = page.find_byte(at, page.len(), '>')
+            return if open == page.len() { .None } else { .Some((open + 1, end_of(page, open + 1, "title"))) }
+        }
+        at += 1
+    }
+    .None
+}
+
+priv fn end_of(page: [u8], from: u64, name: str) -> u64 {
+    let at = from
+    while at < page.len() {
+        at = page.find_byte(at, page.len(), '<')
+        if at == page.len() || is_tag(page, at, "</$name") { return at }
+        at += 1
+    }
+    page.len()
+}
+
+priv fn says(page: [u8], at: u64, words: str) -> bool {
+    if page.len() - at < words.len() { return false }
+    for i in 0..words.len() { if std.text.ascii_lower(page[at + i]) != words.byte(i) { return false } }
+    true
+}
+
+priv fn is_tag(page: [u8], at: u64, words: str) -> bool {
+    if !says(page, at, words) || at + words.len() == page.len() { return false }
+    let next = page[at + words.len()]
+    next == '>' || next == '/' || next <= ' '
+}
+
+priv const TITLE_BYTES: u64 = 4_096
+
+priv fn read_words(title: [u8], page: [u8], kind: str) -> str {
+    let part = title[0..std.num.min(title.len(), TITLE_BYTES)]
+    for short in 0..4 {
+        if short > part.len() || (short > 0 && part.len() < title.len() && part.len() != TITLE_BYTES) { break }
+        let words = std.text.from_utf8_slice(part[0..part.len() - short]) catch { std.Malformed { .. } => { continue } }
+        return move words
+    }
+    let start = std.text.lower(std.text.from_utf8_lossy(page[0..std.num.min(page.len(), 1_024)]))
+    let alphabet = alphabet_in(if kind.contains("charset=") { std.text.lower(kind) } else { start })
+    if is_among(alphabet, ["", "iso-8859-1", "latin1", "windows-1252", "us-ascii"]) { std.text.from_windows_1252(part) } else { "" }
+}
+
+priv fn alphabet_in(words: str) -> str {
+    let at = words.find("charset=") catch { NotFound {} => { return "" } }
+    let name = ""
+    for c in words[at + 8..words.len()].chars() {
+        if c == '"' || c == '\'' { if name.is_empty() { continue } else { break } }
+        if c == ' ' || c == ';' || c == '>' || c == '/' { break }
+        std.text.push_scalar(mut name, c)
+    }
+    move name
+}

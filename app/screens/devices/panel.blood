@@ -81,7 +81,7 @@ priv fn draw_reach(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme,
             let (best, worst): (f32, f32) = (std.f32.MAX, 0.0)
             for delay in pulse { best = std.f32.min(best, delay); worst = std.f32.max(worst, delay) }
             v.row("range", ui.Box { h: .Fixed(20.0), align: .End }) { mut v =>
-                t.line(mut v, "when", "last minute", .Note, .Muted)
+                t.line(mut v, "when", "last ${pulse.len()} answers", .Note, .Muted)
                 t.word(mut v, "best", "best ${plain_ms(best)}, worst ${plain_ms(worst)}", .Note, .Muted)
             }
         }

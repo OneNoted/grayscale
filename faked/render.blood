@@ -90,7 +90,7 @@ priv fn status_json(w: World) -> str {
 
 priv fn peer_status(w: World, mut j: std.json.Writer, account: Account, d: Device, running: bool) {
     let is_self = d.number == account.this.number
-    let active = running && d.online && (d.busy > 0 || d.traffic.is_some()) && !is_self
+    let active = running && d.online && (d.busy > 0 || d.traffic.is_some() || lingers(w, d)) && !is_self
     let address = endpoint(d)
     j.object { mut j =>
         pair(mut j, "ID", id_of(d))

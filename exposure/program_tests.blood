@@ -1,0 +1,172 @@
+namespace exposure.tests
+
+priv const BOOT: i64 = 1_790_000_000
+
+test "a listening program tells its folder, its start and what keeps it running" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        p.boots(BOOT, "/home/mira")?
+        p.table("tcp", [
+            "0100007F:0BB8 00000000:0000 0A 1000 1", "0100007F:0BB9 00000000:0000 0A 1000 2", "0100007F:0BBA 00000000:0000 0A 1000 3"
+            "0100007F:0BBB 00000000:0000 0A 1000 4", "0100007F:0BBC 00000000:0000 0A 1000 5"
+        ])?
+        p.runs(50, "node server.js", "/usr/bin/node", ["1"])?
+        p.detail(50, "node) S (x", "/home/mira/code/atlas", 12_000, "/user.slice/user-1000.slice/user@1000.service/app.slice/app-foot@1.service")?
+        p.runs(51, "syncthing", "/usr/bin/syncthing", ["2"])?
+        p.detail(51, "syncthing", "/", 200, "/user.slice/user-1000.slice/user@1000.service/app.slice/syncthing.service")?
+        p.runs(52, "notes", "/home/mira/bin/notes", ["3"])?
+        p.detail(52, "notes", "/home/mira", 300, "/user.slice/user-1000.slice/session-2.scope")?
+        p.runs(53, "gone", "/usr/bin/gone", ["4"])?
+        p.detail(53, "gone", "/srv/old (deleted)", 400, "/")?
+        p.runs(54, "depot", "/usr/bin/depot", ["5"])?
+        p.detail(54, "depot", "/home/mirabel/depot", 500, "/system.slice/docker.service")?
+        let seen = p.scan()?
+        assert [told(port) for port in seen.ports] == [
+            "3000 node 127.0.0.1 | ~/code/atlas | ${BOOT + 120} | Nobody"
+            "3001 syncthing 127.0.0.1 |  | ${BOOT + 2} | Systemd"
+            "3002 notes 127.0.0.1 |  | ${BOOT + 3} | Nobody"
+            "3003 gone 127.0.0.1 |  | ${BOOT + 4} | Nobody"
+            "3004 depot 127.0.0.1 | /home/mirabel/depot | ${BOOT + 5} | Systemd"
+        ]
+        assert seen.ports[0].worker.mark == "50 12000"
+        assert !std.text.show(seen).contains("hush")
+    }
+}
+
+fn named(line: str, exe: str) -> str { exposure.called(line.split(" "), exe) }
+
+test "a script is called by its own name when its path says so" {
+    assert named("node /home/mira/code/atlas/node_modules/.bin/vite --port 5173", "/usr/bin/node") == "vite"
+    assert named("node --enable-source-maps /srv/app/node_modules/@storybook/cli/bin/index.cjs dev", "/usr/bin/node") == "cli"
+    assert named("node --require /srv/hook.js /srv/app/node_modules/next/dist/bin/next dev", "/usr/bin/node") == "next"
+    assert named("node server.js --config /srv/node_modules/.bin/vite", "/usr/bin/node") == "node"
+    assert named("python3 -m http.server 8000", "/usr/bin/python3.14") == "http.server"
+    assert named("/srv/env/bin/python /srv/env/bin/jupyter-lab --no-browser", "/usr/bin/python3.14") == "jupyter-lab"
+    assert named("python3 manage.py runserver", "/usr/bin/python3.14") == "python3.14"
+    assert named("/usr/lib/postgresql/bin/postgres -D /srv/data", "") == "postgres"
+    assert exposure.called(["next-server (v15.1.0)"], "/usr/bin/node") == "next-server"
+    assert exposure.called(["nginx: master process /usr/sbin/nginx"], "") == "nginx"
+    assert exposure.called(["redis-server *:6379"], "") == "redis-server"
+    assert exposure.called(["x"], "/opt/evil\n\u{202e}name (deleted)") == "evil name"
+    assert exposure.called(["x"], "/opt/${std.text.repeat("a", 300)}") == "${std.text.repeat("a", 39)}…"
+    assert exposure.called([], "") == ""
+}
+
+test "a container is named after the program inside it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        p.boots(BOOT, "/home/mira")?
+        p.table("tcp", ["0100007F:1538 00000000:0000 0A 0 1", "00000000:1F90 00000000:0000 0A 0 2", "00000000:1F91 00000000:0000 0A 0 3", "0100007F:1F92 00000000:0000 0A 1000 4"])?
+        p.runs(60, "/usr/bin/docker-proxy -proto tcp -host-ip 127.0.0.1 -host-port 5432 -container-ip 172.17.0.2 -container-port 5432", "", [])?
+        p.runs(61, "/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 8080 -container-ip 172.17.0.3 -container-port 80", "", [])?
+        p.runs(62, "/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 8081 -container-ip 172.17.0.9 -container-port 80", "", [])?
+        for (id, command, ip, ticks) in [(70u64, "docker-init -- entry", "172.17.0.2", 1_000u64), (71, "postgres", "172.17.0.2", 2_000), (80, "nginx: master process nginx", "172.17.0.3", 3_000)] {
+            p.runs(id, command, "", [])?
+            p.detail(id, "x", "/var/lib/inside", ticks, "/system.slice/docker-${if id < 80 { "aa" } else { "bb" }}.scope")?
+            std.sys.Fs.make_dir_all("${p.root}/$id/net")?
+            std.sys.write_text("${p.root}/$id/net/fib_trie", "Main:\n        |-- $ip\n           /32 host LOCAL\n")?
+        }
+        p.runs(90, "rootlessport", "/usr/bin/rootlessport", ["4"])?
+        assert [told(port) for port in p.scan()?.ports] == [
+            "5432 postgres 127.0.0.1 |  | ${BOOT + 20} | Docker"
+            "8080 nginx 0.0.0.0 |  | ${BOOT + 30} | Docker"
+            "8081 docker 0.0.0.0 |  | - | Docker"
+            "8082 podman 127.0.0.1 |  | - | Podman"
+        ]
+    }
+}
+
+layer Ending(move ends: str): std.sys.Fs needs { std.sys.Fs } {
+    fn read_link(path: str) -> str fails { std.sys.IoError } {
+        if path == "$ends/exe" { std.sys.Fs.remove_tree(ends)? }
+        std.sys.Fs.read_link(path)?
+    }
+    ..
+}
+
+test "a program that ends in the middle of the look is not described by halves" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        p.boots(BOOT, "/home/mira")?
+        p.table("tcp", ["0100007F:0BB8 00000000:0000 0A 1000 1", "0100007F:0BB9 00000000:0000 0A 1000 2"])?
+        p.runs(50, "node server.js", "/usr/bin/node", ["1"])?
+        p.detail(50, "node", "/home/mira/code/atlas", 12_000, "/")?
+        p.runs(51, "vite", "/usr/bin/vite", ["2"])?
+        p.detail(51, "vite", "/home/mira/code/tide", 13_000, "/")?
+        let ends = "${p.root}/50"
+        provide { Ending(ends.clone()) } {
+            assert [told(port) for port in p.scan()?.ports] == ["3000 ? 127.0.0.1 |  | - | Nobody", "3001 vite 127.0.0.1 | ~/code/tide | ${BOOT + 130} | Nobody"]
+        }
+    }
+}
+
+test "Tailscale’s own start is told only when it is certain which program it is" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        p.boots(BOOT, "/home/mira")?
+        assert p.scan()?.daemon_since is .None
+        p.runs(20, "/usr/sbin/tailscaled --state=/var/lib/tailscale/tailscaled.state", "", [])?
+        p.detail(20, "tailscaled", "", 4_000, "/system.slice/tailscaled.service")?
+        p.runs(21, "/usr/sbin/tailscaled be-child ssh --uid=1000", "", [])?
+        p.detail(21, "tailscaled", "", 9_000, "/system.slice/tailscaled.service")?
+        p.runs(22, "tailscaled --tun=userspace-networking", "", [])?
+        p.detail(22, "tailscaled", "", 9_500, "/system.slice/docker-cc.scope")?
+        assert p.scan()?.daemon_since == .Some(std.time.Timestamp { ns: (BOOT + 40) * 1_000_000_000 })
+        p.runs(23, "tailscaled --socket=/run/other.sock", "", [])?
+        p.detail(23, "tailscaled", "", 9_600, "/system.slice/other.service")?
+        assert p.scan()?.daemon_since is .None
+    }
+}
+
+fn lives(p: Pretend, targets: Vec<str>) -> Vec<exposure.Life> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tailnet = open()
+    tailnet.entries = .Some([app(target, false) for target in targets])
+    let report = exposure.report(p.scan()?, tailnet)
+    [thing.about.life for thing in report.things if thing.what is .Offered { .. }]
+}
+
+test "nothing is called dead unless every listener could be seen" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        let targets: Vec<str> = ["http://127.0.0.1:3000", "http://localhost:4000", "http://127.0.0.1.example.com:3000", "unix:/run/app.sock", "http://127.0.0.1:5000"]
+        p.table("tcp", ["0100007F:0BB8 00000000:0000 0A 1000 1"])?
+        p.table("tcp6", ["00000000000000000000000001000000:1388 00000000000000000000000000000000:0000 0A 1000 2"])?
+        assert lives(p, targets)? == [exposure.Life.Running, .Nothing, .Unknown, .Unknown, .Nothing]
+        p.runs(40, "/usr/local/bin/k3s server", "", [])?
+        assert lives(p, targets)? == [exposure.Life.Running, .Unknown, .Unknown, .Unknown, .Unknown]
+        std.sys.Fs.remove_tree("${p.root}/40")?
+        p.table("tcp", ["0100007F:0BB8 00000000:0000 0A 1000 1", "zz:0FA0 00000000:0000 0A 1000 3"])?
+        assert lives(p, targets)?[1] is .Unknown
+        std.sys.Fs.remove("${p.root}/net/tcp")?
+        assert lives(p, targets)?[1] is .Unknown
+    }
+}
+
+test "a shared folder is dead when it is gone, and never called running" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        let tailnet = open()
+        tailnet.entries = .Some([
+            exposure.Entry { offer: .Folder("/srv/photos/"), url: "a" }, exposure.Entry { offer: .Share { name: "old", path: "/srv/old" }, url: "b" }
+            exposure.Entry { offer: .Text("hello"), url: "c" }
+        ])
+        let report = exposure.report(p.scan()?, tailnet)
+        report.look_at_folders(p.root)
+        assert [thing.about.life for thing in report.things] == [exposure.Life.Unknown, .Unknown, .Unknown]
+        std.sys.Fs.make_dir_all("${p.root}/self/root/srv/photos")?
+        report.look_at_folders(p.root)
+        assert [thing.about.life for thing in report.things] == [exposure.Life.Unknown, .Nothing, .Unknown]
+    }
+}

@@ -27,7 +27,7 @@ priv fn answer(mut w: World, asked: Asked, body: [u8]) -> Reply needs { std.sys.
             Reply { status: 204 }
         }
         "suggest-exit-node" => suggest(w)
-        "ping" if post => pong(w, query_value(asked.query, "ip"), query_value(asked.query, "type"))
+        "ping" if post => pong(mut w, query_value(asked.query, "ip"), query_value(asked.query, "type"))
         "whois" if get => who(w, query_value(asked.query, "addr"))
         "file-targets" if get => file_targets(w)
         "serve-config" if get => serve_config(w)
@@ -162,7 +162,15 @@ priv fn device_at(w: World, address: str) -> Option<Device> {
     .None
 }
 
-priv fn pong(w: World, ip: str, kind: str) -> Reply {
+priv const LINGERS: u64 = 45
+
+priv fn lingers(w: World, device: Device) -> bool { device.asked_at is .Some(at) && w.tick - at < LINGERS }
+
+priv fn pong(mut w: World, ip: str, kind: str) -> Reply {
+    if w.current is .Some(index) {
+        let tick = w.tick
+        for device in mut w.accounts[index].peers { if kind == "disco" && ip_of(device) == ip { device.asked_at = .Some(tick) } }
+    }
     if !ip.contains(".") && !ip.contains(":") { return refuse(400, "invalid IP") }
     let j = std.json.Writer.new()
     let silent = false

@@ -13,7 +13,7 @@ priv fn make_film(path: str) -> bool needs { std.sys.Fs } {
     } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn turned_off() -> bool needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } {
+priv fn turned_off() -> bool needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let answer = Job.Connect(false).perform("")
     let status = tailscale.status() ?? tailscale.Status {}
     answer is .Changed(_) && status.backend is .Stopped
