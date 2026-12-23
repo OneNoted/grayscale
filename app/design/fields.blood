@@ -13,7 +13,7 @@ pub fn Theme.short_name<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str,
     v.describe(0, name)
 }
 
-priv fn shortened<Msg>(mut v: ui.View<Msg>, name: str, font: ui.Font, width: f32) -> str {
+pub fn shortened<Msg>(mut v: ui.View<Msg>, name: str, font: ui.Font, width: f32) -> str {
     if v.measure_text(name, font) <= width { return name.clone() }
     let from = name.floor_char_boundary(name.len() - std.num.min(name.len(), 10))
     let ending = name[from..name.len()].clone()

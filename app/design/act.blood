@@ -48,6 +48,16 @@ pub fn Theme.tabs<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, labels: [s
     }
 }
 
+pub fn Theme.crumb<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, move msg: Msg) {
+    let ink = v.style(ui.Style { hover_color: .Some(t.c.text), inherit_hover: true, ..t.type_style(.Label, .Muted) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: v.style(t.bare(v.scope_id().child(key))) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, "Go to ${words}")
+        v.text_box("words", words, .Hug, .Fixed(Type.Label.line()), ink)
+    }
+    takes_ring(mut v, t.rolls)
+}
+
 pub fn Theme.back<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, move msg: Msg) {
     let id = v.scope_id().child(key)
     let ink = if v.is_hovered(id) { t.c.text } else { t.c.muted }
@@ -85,6 +95,17 @@ pub fn Theme.sign<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon
         holds(mut v, side, t.rolls)
         if over { t.tip(mut v, name, tip, size, size) }
     }
+}
+
+pub fn Theme.big_sign<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, name: str, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    let ink = if v.is_hovered(id) { t.c.text } else { t.c.muted }
+    v.row(key, ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: v.style(t.bare(id)) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, name)
+        t.icon(mut v, "icon", icon, 28.0, ink)
+    }
+    takes_ring(mut v)
 }
 
 pub fn Theme.tip<Msg>(t: Theme, mut v: ui.View<Msg>, words: str, side: Side, w: f32, h: f32) {
