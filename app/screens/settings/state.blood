@@ -1,6 +1,6 @@
 namespace grayscale.settings
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
 pub struct State {
     pub name: Option<str> = .None

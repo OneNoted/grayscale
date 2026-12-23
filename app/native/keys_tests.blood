@@ -105,3 +105,17 @@ test "Down and Enter use an exit node from the keyboard" {
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.jobs == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
 }
+
+test "Enter saves a setting from its field" {
+    let s = connected()
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    s.screen = .Settings
+    let w = opened(mut s)
+    feed(mut w, mut s, .Move { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Down { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Up { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Commit { text: "2" })
+    assert s.settings.name is .Some(_)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.jobs.len() == 1
+}
