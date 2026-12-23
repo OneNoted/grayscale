@@ -1,6 +1,6 @@
 namespace grayscale
 
-pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas, files/send or palette\n  --size WxH        Open the window at this size\n  --folded          Fold the sidebar\n  --every MS        How often to ask Tailscale for news\n  --netcheck PROGRAM Check the network with this program instead of tailscale\n  --proc FOLDER     Look for open ports and tunnels in FOLDER instead of /proc\n  --calm            Reduce motion\n  --hidden          Start without a window if Grayscale may keep running without one\n  --play STEPS      With --headless-render, play these steps before the picture is saved\n  --help            Print this text\n"
+pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas, files/send or palette\n  --size WxH        Open the window at this size\n  --folders ADDRESS Open other devices’ shared folders at ADDRESS\n  --folded          Fold the sidebar\n  --every MS        How often to ask Tailscale for news\n  --netcheck PROGRAM Check the network with this program instead of tailscale\n  --proc FOLDER     Look for open ports and tunnels in FOLDER instead of /proc\n  --calm            Reduce motion\n  --hidden          Start without a window if Grayscale may keep running without one\n  --play STEPS      With --headless-render, play these steps before the picture is saved\n  --help            Print this text\n"
 
 @derive(Eq, Show)
 pub struct Options {
@@ -12,6 +12,7 @@ pub struct Options {
     pub every_ms: u64 = 2000
     pub netcheck: str = "tailscale"
     pub proc: str = exposure.PROC
+    pub folders: str = ""
     pub folded: bool = false
     pub calm: bool = false
     pub hidden: bool = false
@@ -36,6 +37,7 @@ pub fn Options.parse(words: [str]) -> Options {
             "--every" => { o.every_ms = std.num.max(std.num.parse_u64(value) ?? 2000, 1); at += 1 }
             "--netcheck" => { o.netcheck = value; at += 1 }
             "--proc" => { o.proc = value; at += 1 }
+            "--folders" => { o.folders = value; at += 1 }
             "--folded" => o.folded = true
             "--calm" => o.calm = true
             "--hidden" => o.hidden = true
@@ -45,6 +47,7 @@ pub fn Options.parse(words: [str]) -> Options {
             _ => {}
         }
     }
+    if o.folders.is_empty() && o.socket == tailscale.SOCKET { o.folders = tailscale.TAILDRIVE }
     move o
 }
 

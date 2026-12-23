@@ -1,0 +1,117 @@
+namespace grayscale.tests
+
+fn Den.host_folders(den: Den, port: std.sync.Atomic<u64>) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } {
+    faked.run_with_folders(den.socket, .Home, 20, den.ready, den.stop, port) ?? ()
+}
+
+fn look_on(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } {
+    while !s.folders.commands.is_empty() {
+        for command in std.mem.replace(mut s.folders.commands, []) {
+            let .Start(glance) = command else { continue }
+            if !s.folders.running.any({ other => other.id == glance.id }) { continue }
+            let go = std.sync.WaitFlag.new()
+            let sight = glance.perform(go)
+            go.close()
+            let slot = if ui.ExternalSlot.new((glance.id % 64 + 1).to_u32()) is .Some(slot) { ui.ImageId.external(slot) } else { ui.ImageId.none() }
+            told(mut s, .Peeked(match move sight {
+                .Drawn { picture, soft } => .Hung { id: glance.id, image: slot, w: picture.w, h: picture.h, from_w: picture.from_w, from_h: picture.from_h, soft }
+                other => .Came { id: glance.id, sight: move other }
+            }))
+        }
+    }
+}
+
+fn step_into(mut s: grayscale.State, name: str) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } {
+    let .Some(room) = s.folders.room() else { assert false; return }
+    told(mut s, .Folders(.Press(room.path_to(name))))
+    look_on(mut s)
+}
+
+fn is_still(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) -> bool {
+    for _ in 0..240 { let _ = ticked(mut w, mut s) }
+    for _ in 0..60 { if !(ticked(mut w, mut s) is .Idle) { return false } }
+    true
+}
+
+test "folders open from the front page down to a picture and a script" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let port = std.sync.Atomic.new<u64>(0)
+        scope {
+            let server = fork { den.host_folders(port) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = at_home(den)?
+                s.folders.at = "127.0.0.1:${port.load(.Acquire)}"
+                told(mut s, .Ask(.Go(.Files)))
+                told(mut s, .Folders(.Show(true)))
+                look_on(mut s)
+                carry_on(mut s, den.path(".settings"))
+                let shares: Vec<tailscale.RemoteShare> = []
+                if s.folders.others is .Ready { shares: found, silent } && silent.is_empty() { shares = found.clone() }
+                assert [share.name.clone() for share in shares] == ["archive", "films", "photos", "scripts", "scans"]
+                assert s.folders.own is .Ready(own) && own.len() == 1
+                let .Some(photos) = s.folders.home_of(shares[2]) else { assert false; return }
+                told(mut s, .Folders(.Enter(photos)))
+                look_on(mut s)
+                step_into(mut s, "2025 & before")
+                assert s.folders.album.shots.len() == 2
+                let w = opened(mut s)
+                assert is_still(mut w, mut s)
+                focused(mut w, mut s, grayscale.folders.field())
+                press(mut w, mut s, .Down, ui.Mods {})
+                press(mut w, mut s, .Enter, ui.Mods {})
+                look_on(mut s)
+                let .Some(viewer) = s.folders.viewer else { assert false; return }
+                assert viewer.subject().name == "garden.jpg"
+                assert viewer.sheets.len() == 1 && viewer.sheets[0].from_w == 900 && viewer.sheets[0].from_h == 600
+                w.invalidate()
+                assert is_still(mut w, mut s)
+                press(mut w, mut s, .Escape, ui.Mods {})
+                assert !s.folders.is_viewing()
+                assert s.folders.rooms.len() == 2
+                told(mut s, .Folders(.Climb(0)))
+                let .Some(scripts) = s.folders.home_of(shares[3]) else { assert false; return }
+                told(mut s, .Folders(.Enter(scripts)))
+                look_on(mut s)
+                step_into(mut s, "backup.sh")
+                let .Some(reader) = s.folders.viewer else { assert false; return }
+                assert reader.words is .Some(words) && words.text.starts_with("#!/bin/sh\nset -eu") && words.marks.len() > words.lines.len()
+            }
+        }
+    }
+}
+
+test "a waiting file can be read, stays in the inbox, and stays closed to another account" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let s = at_home(den)?
+                told(mut s, .Ask(.Go(.Files)))
+                carry_on(mut s, den.path(".settings"))
+                told(mut s, .Files(.Look("sourdough notes.txt")))
+                look_on(mut s)
+                let .Some(viewer) = s.folders.viewer else { assert false; return }
+                assert viewer.words is .Some(words) && words.text.starts_with("Sourdough")
+                assert tailscale.waiting_files()?.len() == 2
+                assert !std.sys.Fs.exists(den.path("saved"))?
+                told(mut s, .Folders(.Eye(.Close)))
+                told(mut s, .Files(.Look("sourdough notes.txt")))
+                tailscale.switch_account("c3d4")?
+                look_on(mut s)
+                let .Some(closed) = s.folders.viewer else { assert false; return }
+                assert closed.words is .None
+                assert closed.fates.len() == 1
+            }
+        }
+    }
+}

@@ -1,0 +1,160 @@
+namespace grayscale.folders
+
+priv fn draw_room(room: Room, s: State, f: grayscale.files.State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View<Msg>) {
+    if !s.is_viewing() {
+        v.key(.Down, ui.Mods {}, .Step { across: 0, down: 1 })
+        v.key(.Up, ui.Mods {}, .Step { across: 0, down: -1 })
+        v.key(.PageDown, ui.Mods {}, .Step { across: 0, down: 3 })
+        v.key(.PageUp, ui.Mods {}, .Step { across: 0, down: -3 })
+        v.key(.Escape, ui.Mods {}, .EndSearch)
+        v.key(.Up, ui.Mods { opt: true }, .Back)
+        v.key(.Left, ui.Mods { opt: true }, .Back)
+        if room.query.is_empty() {
+            v.key(.Left, ui.Mods {}, .Step { across: -1, down: 0 })
+            v.key(.Right, ui.Mods {}, .Step { across: 1, down: 0 })
+            v.key(.Backspace, ui.Mods {}, .Back)
+        }
+    }
+    let t = theme.rolling()
+    let height = list_height(w)
+    let wide = t.column + grayscale.EDGE * 2.0
+    v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
+        v.col("head", ui.Box { w: .Fixed(wide), h: .Fixed(HEAD), pad: ui.Insets { top: 40.0 } }) { mut v =>
+            draw_trail(room, s, t, mut v)
+            v.spacer("air", .Fill, .Fixed(4.0))
+            t.page_head(mut v, room.title()) { mut v =>
+                v.row("tools", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    t.seek(mut v, "find", "Find in ${room.title()}", room.query, room.is_seeking(), .Seek, .EndSearch, .PressCurrent) { move query => .Search(move query) }
+                    t.more(mut v, "more", "More", 232.0, room_menu(room, s))
+                }
+            }
+        }
+        match room.listing {
+            .Reading => {}
+            .Failed(why) => v.col("failed", ui.Box { h: .Fixed(std.f32.min(height, 300.0)) }) { mut v => t.blank(mut v, "blank", "Can’t open this folder", why) { mut v => t.act(mut v, "again", "Try again", .Label, .Again) } }
+            .Ready(_) => draw_rows(room, s, f, t, wide, height, mut v)
+        }
+    }
+    v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
+}
+
+priv fn room_menu(room: Room, s: State) -> Vec<grayscale.Item> {
+    let items = [
+        grayscale.Item { words: "By name", chosen: room.order is .Name, ask: .Folders(.Sort(.Name)) }
+        grayscale.Item { words: "Newest first", chosen: room.order is .Newest, ask: .Folders(.Sort(.Newest)) }
+    ].to_vec()
+    for item in elsewhere(s, room.path) { items.push(item.clone()) }
+    move items
+}
+
+priv fn draw_trail(room: Room, s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("trail", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets { left: grayscale.EDGE - grayscale.REACH } }) { mut v =>
+        t.sign(mut v, "back", .ChevronLeft, "Back", .Back, .Below)
+        t.crumb(mut v, "root", "Folders", .Climb(0))
+        let depth = s.rooms.len()
+        let most = std.f32.max((t.column - 170.0) / std.num.clamp(depth - 1, 1, 3).to_f32(), 60.0)
+        for i in 1..depth {
+            if depth > 4 && i > 1 && i + 2 < depth { continue }
+            t.word(mut v, "slash-$i", "/", .Label, .Muted)
+            let words = if depth > 4 && i + 2 == depth { "…" } else { s.rooms[i - 1].crumb(s.rooms[i - 1].path.len()) }
+            let short = grayscale.shortened(mut v, words, grayscale.Type.Label.font(), most)
+            t.crumb(mut v, "crumb-$i", short, .Climb(i))
+        }
+        if room.path.len() == 3 {
+            t.word(mut v, "slash", "/", .Label, .Muted)
+            v.row("device", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.word(mut v, "words", room.path[1], .Label, .Muted) }
+        }
+    }
+}
+
+priv fn draw_rows(room: Room, s: State, f: grayscale.files.State, t: grayscale.Theme, wide: f32, height: f32, mut v: ui.View<Msg>) {
+    let at = room.list.shown()
+    v.stack("rows", ui.Box { h: .Fixed(height) }) { mut v =>
+        v.col("place", ui.Box { align: .Center }) { mut v =>
+            v.list("list", ui.Box { w: .Fixed(wide), h: .Fixed(height) }, at) { mut v =>
+                for i in at.first..std.num.min(at.end, room.rows.len()) {
+                    v.col_at("row", i, ui.Box { h: .Fixed(room.rows[i].height(room.tile)) }) { mut v => draw_slot(room, room.rows[i], s, f, t, mut v) }
+                }
+            }
+        }
+        v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, room.top_of(room.rows.len()), ui.engine.points(room.list.offset())) }
+    }
+}
+
+priv fn draw_slot(room: Room, row: Row, s: State, f: grayscale.files.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    match row {
+        .Folder(choice) => if room.item(choice) is .Some(item) {
+            t.row(mut v, "folder-${item.name}", grayscale.Row { icon: .Some(.Files), name: item.name.clone(), here: room.at == item.name }, .Some(.Press(room.path_to(item.name)))) { _v => () }
+        }
+        .File(choice) => if room.item(choice) is .Some(item) { draw_file(room, item, s, f, t, mut v) }
+        .Pictures { first, count } => v.row("pictures", ui.Box { gap: TILE_GAP, pad: ui.Insets { left: grayscale.EDGE } }) { mut v =>
+            for i in 0..count { if room.item(first + i) is .Some(item) { draw_tile(room, item, s, t, mut v) } }
+        }
+        .Nothing => t.blank(mut v, "nothing", if room.query.trim().is_empty() { "This folder is empty" } else { "No results for “${room.query}”" }, if room.query.trim().is_empty() { "" } else { "Only looking in this folder." }) { _v => () }
+        .Gap(_) | .End => {}
+    }
+}
+
+priv fn draw_file(room: Room, item: Item, s: State, f: grayscale.files.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let path = room.path_to(item.name)
+    let x = f.fetching(path)
+    let moving = x is .Some(going) && !going.is_over()
+    let saved = x is .Some(done) && done.stage is .Over(.Saved(_))
+    let why = if x is .Some(failed) && failed.stage is .Over(.Refused(_)) { failed.fact(false) } else { "" }
+    let save: Msg = .Ask(.Files(.Fetch { at: s.at.clone(), path: path.clone(), size: item.size }))
+    t.row(mut v, "file-${item.name}", grayscale.Row {
+        icon: .Some(if moving { .Download } else if saved { .Check } else if !why.is_empty() { .Failed } else { .Document }), ink: if moving { .Accent } else if saved { .Success } else if !why.is_empty() { .Danger } else { .Muted }
+        name: item.name.clone(), fact: why.clone(), fact_ink: .Danger, here: room.at == item.name, acts: .Pointed
+        value: if x is .Some(going) && moving { going.value() } else { grayscale.bytes(item.size.to_f64()) }
+        progress: if x is .Some(going) && moving { .Some(if going.stage is .Queued { .Part(0.0) } else { going.part() }) } else { .None }
+    }, .Some(.Press(path.clone()))) { mut v =>
+        if x is .Some(going) && moving { t.act(mut v, "stop", "Stop", .Label, .Ask(.Files(.Stop(going.load.id)))) }
+        else if x is .Some(done) && done.stage is .Over(.Saved(copy)) { t.act(mut v, "open", "Open", .Label, .Ask(.Files(.Open(copy.clone())))) }
+        else { t.act(mut v, "save", if why.is_empty() { "Save" } else { "Try again" }, .Label, save.clone()) }
+    }
+}
+
+priv fn draw_tile(room: Room, item: Item, s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let path = room.path_to(item.name)
+    let key = key_of(.Shared(path.clone()))
+    let id = v.scope_id().child(item.name)
+    let here = room.at == item.name
+    let over = v.hover_within(id) || t.held == id || here
+    let lit = v.spring("${item.name}-lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
+    let shot = s.album.find(key)
+    let fate = s.album.fates.get_view(key)
+    let silent = fate is .Some(why) && why is .Silent(_)
+    let ring = v.style(ui.Style { radius: 10.0, corners: .Squircle, clip_children: true, bg: .Some(t.c.layer), focus_for: id })
+    v.stack(item.name, ui.Box { w: .Fixed(room.tile), h: .Fixed(room.tile), style: ring }) { mut v =>
+        v.on_click(if silent { .TryTile(path.clone()) } else { .Press(path.clone()) })
+        v.describe(if here { ui.SELECTED } else { 0 }, item.name)
+        if shot is .Some(shot) { draw_covering(shot.image, shot.w.to_f32(), shot.h.to_f32(), room.tile, room.tile, mut v) }
+        else if silent {
+            v.col("silent", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 2.0, pad: ui.Insets.all(10.0) }) { mut v =>
+                t.centred(mut v, "why", "The device didn’t answer", room.tile - 24.0, .Fact, .Muted)
+                t.centred(mut v, "again", "Try again", room.tile - 24.0, .Part, .Accent)
+            }
+        } else if fate is .Some(_) {
+            v.col("heavy", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+                t.icon(mut v, "icon", .Document, 26.0, t.c.muted)
+                t.word(mut v, "size", grayscale.bytes(item.size.to_f64()), .Fact, .Muted)
+            }
+        }
+        if lit > 0.01 && !silent {
+            let shade = v.style(ui.Style { opacity: lit, gradient: .Some(ui.Gradient { from: ui.Color.srgb(10, 10, 18, 0.0), to: ui.Color.srgb(10, 10, 18, 0.72), vertical: true }) })
+            v.col("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.col("low", ui.Box { h: .Fixed(room.tile * 0.45), justify: .End, pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 }, style: shade }) { mut v =>
+                    v.text_box("name", item.name, .Fill, .Fixed(18.0), v.style(ui.Style { font: grayscale.Type.Part.font(), color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }))
+                }
+            }
+        }
+    }
+    grayscale.holds(mut v, id, t.rolls)
+}
+
+pub fn draw_covering<Msg>(image: ui.ImageId, from_w: f32, from_h: f32, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let scale = std.f32.max(w / std.f32.max(from_w, 1.0), h / std.f32.max(from_h, 1.0))
+    v.col("covering", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+        v.image("image", ui.Size { w: from_w * scale, h: from_h * scale }, image)
+    }
+}

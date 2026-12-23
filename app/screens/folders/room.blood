@@ -1,0 +1,199 @@
+namespace grayscale.folders
+
+pub const HEAD: f32 = 126.0
+pub const TILE_GAP: f32 = 8.0
+priv const LEAST_TILE: f32 = 150.0
+priv const AIR: f32 = 14.0
+
+pub enum Listing { Reading, Ready { items: Vec<Item> }, Failed { why: str } }
+
+@derive(Copy, Eq, Show)
+pub enum Order { Name, Newest }
+
+@derive(Copy, Eq, Show)
+pub enum Row { Folder { choice: u64 }, Pictures { first: u64, count: u64 }, File { choice: u64 }, Gap { points: f32 }, Nothing, End }
+
+pub struct Room {
+    pub path: Vec<str>
+    pub listing: Listing = .Reading
+    pub query: str = ""
+    pub searching: bool = false
+    pub order: Order = .Name
+    pub choices: Vec<u64> = []
+    pub folders: u64 = 0
+    pub pictures: u64 = 0
+    pub rows: Vec<Row> = []
+    pub at: str = ""
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    pub tile: f32 = 170.0
+    pub across: u64 = 4
+}
+
+pub fn Room.title(r: Room) -> str {
+    if r.path.len() == 3 { shown_name(r.path[2]) } else { r.path[r.path.len() - 1].clone() }
+}
+
+pub fn Room.crumb(r: Room, depth: u64) -> str { if depth == 3 { "${shown_name(r.path[2])} on ${r.path[1]}" } else { r.path[depth - 1].clone() } }
+
+pub fn Room.item(r: Room, choice: u64) -> Option<view Item> {
+    let .Ready(items) = r.listing else { return .None }
+    if choice >= r.choices.len() { return .None }
+    .Some(items[r.choices[choice]])
+}
+
+pub fn Room.choice_named(r: Room, name: str) -> Option<u64> {
+    let .Ready(items) = r.listing else { return .None }
+    r.choices.find_index { i => items[i].name == name }
+}
+
+pub fn Room.here(r: Room) -> Option<u64> { if r.at.is_empty() { .None } else { r.choice_named(r.at) } }
+
+pub fn Room.point(mut r: Room, choice: u64) { if r.item(choice) is .Some(item) { r.at = item.name.clone() } }
+
+pub fn Room.path_to(r: Room, name: str) -> Vec<str> {
+    let path = r.path.clone()
+    path.push(name.clone())
+    move path
+}
+
+pub fn Room.is_picture(r: Room, choice: u64) -> bool { choice >= r.folders && choice < r.folders + r.pictures }
+
+pub fn Room.is_seeking(r: Room) -> bool { r.searching || !r.query.is_empty() }
+
+pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - HEAD, grayscale.ROW) }
+
+pub fn Row.height(row: Row, tile: f32) -> f32 {
+    match row {
+        .Folder(_) | .File(_) => grayscale.ROW
+        .Pictures { .. } => tile + TILE_GAP
+        .Gap(points) => points
+        .Nothing => 200.0
+        .End => 40.0
+    }
+}
+
+pub fn Room.arrange(mut r: Room, w: grayscale.World, odd: |str| -> bool) {
+    let column = w.column()
+    r.across = std.num.max(((column + TILE_GAP) / (LEAST_TILE + TILE_GAP)).to_u64(), 2)
+    r.tile = (column - TILE_GAP * (r.across - 1).to_f32()) / r.across.to_f32()
+    let folders: Vec<u64> = []
+    let pictures: Vec<u64> = []
+    let files: Vec<u64> = []
+    if r.listing is .Ready(items) {
+        let names = [std.text.lower(item.name) for item in items]
+        let words = [word.clone() for word in std.text.lower(r.query).split(" ") if !word.is_empty()]
+        for i in 0..items.len() {
+            if names[i].starts_with(".") && !r.query.starts_with(".") { continue }
+            if words.any({ word => !names[i].contains(word) }) { continue }
+            match items[i].kind {
+                .Folder => folders.push(i)
+                .Picture => if odd(items[i].name) { files.push(i) } else { pictures.push(i) }
+                .Words | .Playable | .Other => files.push(i)
+            }
+        }
+        sort(mut folders, items, names, .Name)
+        sort(mut pictures, items, names, r.order)
+        sort(mut files, items, names, r.order)
+    }
+    r.folders = folders.len()
+    r.pictures = pictures.len()
+    r.choices = move folders
+    r.choices.append_copy(pictures)
+    r.choices.append_copy(files)
+    if r.listing is .Ready(_) && r.here() is .None {
+        r.at = ""
+        if !r.query.trim().is_empty() { r.point(0) }
+    }
+    r.lay_rows()
+    let offset = r.list.offset()
+    let heights = [ui.engine.units(row.height(r.tile)) for row in r.rows]
+    r.list = ui.VList.from(r.rows.len(), 0, heights, Vec.filled(r.rows.len(), false), list_height(w), grayscale.ROW)
+    let _ = r.list.scroll_to(offset)
+}
+
+priv fn Room.lay_rows(mut r: Room) {
+    let rows: Vec<Row> = []
+    for i in 0..r.folders { rows.push(.Folder(i)) }
+    if r.pictures > 0 && r.folders > 0 { rows.push(.Gap(AIR)) }
+    let at = r.folders
+    let end = r.folders + r.pictures
+    while at < end {
+        rows.push(.Pictures { first: at, count: std.num.min(r.across, end - at) })
+        at += r.across
+    }
+    if r.pictures > 0 && end < r.choices.len() { rows.push(.Gap(AIR - TILE_GAP)) }
+    for i in end..r.choices.len() { rows.push(.File(i)) }
+    if r.listing is .Ready(_) && r.choices.is_empty() { rows.push(.Nothing) }
+    rows.push(.End)
+    r.rows = move rows
+}
+
+priv fn sort(mut chosen: Vec<u64>, items: Vec<Item>, names: Vec<str>, order: Order) {
+    chosen.sort_by { (a: u64, b: u64) -> Ordering =>
+        let first = if order is .Newest { items[b].changed.cmp(items[a].changed) } else { Ordering.Equal }
+        if first is .Equal { names[a].cmp(names[b]) } else { first }
+    }
+}
+
+pub fn Room.row_of(r: Room, choice: u64) -> u64 {
+    for i in 0..r.rows.len() {
+        let here = match r.rows[i] {
+            .Folder(other) | .File(other) => other == choice
+            .Pictures { first, count } => choice >= first && choice < first + count
+            .Gap(_) | .Nothing | .End => false
+        }
+        if here { return i }
+    }
+    0
+}
+
+pub fn Room.top_of(r: Room, row: u64) -> f32 {
+    let top: f32 = 0.0
+    for i in 0..row { top += r.rows[i].height(r.tile) }
+    top
+}
+
+pub fn Room.show(mut r: Room, choice: u64) {
+    let row = r.row_of(choice)
+    let top = ui.engine.units(r.top_of(row))
+    let height = ui.engine.units(r.rows[row].height(r.tile))
+    let offset = r.list.offset()
+    if row == 0 { let _ = r.list.scroll_to(0) }
+    else if top < offset { let _ = r.list.scroll_to(top) }
+    else if top + height > offset + r.list.view { let _ = r.list.scroll_to(top + height - r.list.view) }
+}
+
+pub fn Room.step(mut r: Room, across: i64, down: i64) {
+    if r.choices.is_empty() { return }
+    let last = r.choices.len().to_i64() - 1
+    let to = match r.here() { .Some(at) => r.beside(at, across, down), .None => if across + down > 0 { 0 } else { last } }
+    let next = std.num.clamp(to, 0, last).to_u64()
+    r.point(next)
+    r.show(next)
+}
+
+priv fn Room.beside(r: Room, at: u64, across: i64, down: i64) -> i64 {
+    if !r.is_picture(at) {
+        if down == 0 { return at.to_i64() }
+        let next = at.to_i64() + down
+        let end = r.folders + r.pictures
+        return if down < 0 && at == end && r.pictures > 0 { (end - 1 - (r.pictures - 1) % r.across).to_i64() } else { next }
+    }
+    if down == 0 { return std.num.clamp(at.to_i64() + across, r.folders.to_i64(), (r.folders + r.pictures).to_i64() - 1) }
+    let place = at - r.folders
+    let row = (place / r.across).to_i64() + down
+    let rows = ((r.pictures + r.across - 1) / r.across).to_i64()
+    if row < 0 { return if r.folders > 0 { r.folders.to_i64() - 1 } else { at.to_i64() } }
+    if row >= rows { return if r.folders + r.pictures < r.choices.len() { (r.folders + r.pictures).to_i64() } else { at.to_i64() } }
+    let column = place % r.across
+    std.num.min(r.folders + row.to_u64() * r.across + column, r.folders + r.pictures - 1).to_i64()
+}
+
+pub fn Room.pictures_shown(r: Room) -> Vec<u64> {
+    let shown = r.list.shown()
+    let list: Vec<u64> = []
+    for row in shown.first..std.num.min(shown.end, r.rows.len()) {
+        if r.rows[row] is .Pictures { first, count } { for i in 0..count { list.push(first + i) } }
+    }
+    move list
+}

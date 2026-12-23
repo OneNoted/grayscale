@@ -1,0 +1,360 @@
+namespace grayscale.tests
+
+const HARBOUR: [str; 4] = ["Finch", "attic-nas", "photos", "Harbour"]
+
+fn below(path: [str], name: str) -> Vec<str> {
+    let longer = path.to_vec()
+    longer.push(name.clone())
+    longer
+}
+
+fn item(name: str, changed: i64 = 0) -> grayscale.folders.Item { grayscale.folders.Item { name: name.clone(), kind: grayscale.folders.kind_of(name), size: 400_000, changed } }
+
+fn folder(name: str) -> grayscale.folders.Item { grayscale.folders.Item { name: name.clone(), kind: .Folder } }
+
+fn pictures(count: u64) -> Vec<grayscale.folders.Item> { [item("p${1000 + i}.jpg") for i in 0..count] }
+
+pub fn looking_at_folders() -> grayscale.State {
+    let s = connected()
+    s.folders.at = "127.0.0.1:9"
+    s.world.known.may_open_folders = true
+    told(mut s, .Ask(.Go(.Files)))
+    told(mut s, .Folders(.Show(true)))
+    came(mut s, .Find("example.com"), .Found { shares: [], silent: [] })
+    move s
+}
+
+pub fn inside(move items: Vec<grayscale.folders.Item>) -> grayscale.State {
+    let s = looking_at_folders()
+    told(mut s, .Folders(.Enter(HARBOUR.to_vec())))
+    came(mut s, .List(HARBOUR.to_vec()), .Listed(items))
+    move s
+}
+
+fn came(mut s: grayscale.State, errand: grayscale.folders.Errand, move sight: grayscale.folders.Sight) {
+    for glance in s.folders.running.clone() { if glance.errand == errand { told(mut s, .Peeked(.Came { id: glance.id, sight: move sight })); return } }
+    assert false
+}
+
+fn tiles(s: grayscale.State) -> Vec<str> {
+    [match glance.errand { .Tile { source: .Shared(path), .. } => path[path.len() - 1].clone(), _ => "" } for glance in s.folders.running if glance.errand is .Tile { .. }]
+}
+
+fn sheets(s: grayscale.State) -> Vec<str> {
+    [match glance.errand { .Sheet { source: .Shared(path), .. } => path[path.len() - 1].clone(), _ => "" } for glance in s.folders.running if glance.errand is .Sheet { .. }]
+}
+
+fn image_of(id: u64) -> ui.ImageId { if ui.ExternalSlot.new((id % 64 + 1).to_u32()) is .Some(slot) { ui.ImageId.external(slot) } else { ui.ImageId.none() } }
+
+fn hang_all(mut s: grayscale.State, side: u64) {
+    for glance in s.folders.running.clone() {
+        if !(glance.errand is .Tile { .. } | .Sheet { .. }) { continue }
+        told(mut s, .Peeked(.Hung { id: glance.id, image: image_of(glance.id), w: side, h: side, from_w: side * 4, from_h: side * 4, soft: false }))
+    }
+}
+
+fn shown(s: grayscale.State) -> Vec<str> {
+    let .Some(room) = s.folders.room() else { return [] }
+    [match room.item(i) { .Some(item) => item.name.clone(), .None => "" } for i in 0..room.choices.len()]
+}
+
+fn at(s: grayscale.State) -> str { match s.folders.room() { .Some(room) => room.at.clone(), .None => "" } }
+
+fn viewed(s: grayscale.State) -> str { match s.folders.viewer { .Some(viewer) => viewer.subject().name.clone(), .None => "" } }
+
+test "a folder shows folders, then pictures, then other files, and leaves out hidden ones" {
+    let s = inside([item("notes.txt", 9), item("b.jpg", 1), folder("Later"), item(".hidden.jpg"), item("A.png", 5), folder("early"), item("film.mp4")])
+    assert shown(s) == ["early", "Later", "A.png", "b.jpg", "film.mp4", "notes.txt"]
+    told(mut s, .Folders(.Sort(.Newest)))
+    assert shown(s) == ["early", "Later", "A.png", "b.jpg", "notes.txt", "film.mp4"]
+    told(mut s, .Folders(.Search(".hid")))
+    assert shown(s) == [".hidden.jpg"]
+}
+
+test "a folder without pictures is all rows" {
+    let s = inside([item("notes.txt"), folder("Later"), item("film.mp4")])
+    let .Some(room) = s.folders.room() else { assert false; return }
+    assert room.rows == [.Folder(0), .File(1), .File(2), .End]
+}
+
+test "arrows walk the grid by columns and leave it at both ends" {
+    let items = pictures(6)
+    items.push(folder("Later"))
+    items.push(item("notes.txt"))
+    let s = inside(move items)
+    assert (s.folders.room() ?? grayscale.folders.Room { path: [] }).across == 4
+    for (across, down, name) in [
+        (0i64, 1i64, "Later"), (0, 1, "p1000.jpg"), (1, 0, "p1001.jpg"), (1, 0, "p1002.jpg"), (0, 1, "p1005.jpg"), (1, 0, "p1005.jpg"), (0, 1, "notes.txt"), (0, 1, "notes.txt")
+        (0, -1, "p1004.jpg"), (0, -1, "p1000.jpg"), (-1, 0, "p1000.jpg"), (0, -1, "Later"), (0, -1, "Later")
+    ] {
+        told(mut s, .Folders(.Step { across, down }))
+        assert at(s) == name
+    }
+}
+
+test "a press opens what was drawn, even when the folder has changed since" {
+    let s = inside(pictures(3))
+    told(mut s, .Folders(.Again))
+    came(mut s, .List(HARBOUR.to_vec()), .Listed([item("p0999.jpg"), item("p1001.jpg")]))
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1001.jpg"))))
+    assert viewed(s) == "p1001.jpg"
+    told(mut s, .Folders(.Eye(.Close)))
+    told(mut s, .Folders(.Eye(.Gone)))
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1000.jpg"))))
+    assert s.folders.viewer is .None
+    told(mut s, .Folders(.Press(["Finch", "attic-nas", "photos", "Elsewhere", "p1001.jpg"])))
+    assert s.folders.viewer is .None
+}
+
+test "the highlight stays on its file when a listing arrives late" {
+    let s = inside(pictures(3))
+    told(mut s, .Folders(.Step { across: 1, down: 0 }))
+    told(mut s, .Folders(.Step { across: 1, down: 0 }))
+    assert at(s) == "p1001.jpg"
+    told(mut s, .Folders(.Again))
+    let more = pictures(3)
+    more.push(item("a.jpg"))
+    came(mut s, .List(HARBOUR.to_vec()), .Listed(more))
+    assert at(s) == "p1001.jpg"
+    told(mut s, .Folders(.PressCurrent))
+    assert viewed(s) == "p1001.jpg"
+}
+
+test "only pictures on screen are fetched, a few at a time, and called off once they scroll away" {
+    let s = inside(pictures(200))
+    assert tiles(s) == ["p1000.jpg", "p1001.jpg", "p1002.jpg"]
+    let first = s.folders.running[0].id
+    hang_all(mut s, 340)
+    assert tiles(s) == ["p1003.jpg", "p1004.jpg", "p1005.jpg"]
+    s.folders.commands.clear()
+    let going = [glance.id for glance in s.folders.running]
+    told(mut s, .Folders(.Scroll(4_000.0)))
+    for id in going { assert s.folders.commands.contains(.Stop(id)) }
+    assert !s.folders.commands.contains(.Stop(first))
+    assert tiles(s).len() == grayscale.folders.HANDS
+    assert !tiles(s).contains("p1003.jpg")
+}
+
+test "two hundred pictures never hold more than the budget, and what is freed was held" {
+    let s = inside(pictures(200))
+    let held = 0u64
+    for _ in 0..60 {
+        for _ in 0..8 {
+            let before = s.folders.running.len()
+            hang_all(mut s, 340)
+            held += before
+        }
+        assert s.folders.album.weight() <= grayscale.folders.BUDGET
+        assert s.folders.album.shots.len() <= grayscale.folders.SLOTS
+        told(mut s, .Folders(.Scroll(300.0)))
+    }
+    assert held > 100
+    assert s.folders.freed.len() + s.folders.album.shots.len() == held
+}
+
+test "leaving Folders frees every picture and stops everything on its way" {
+    let s = inside(pictures(40))
+    hang_all(mut s, 340)
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1001.jpg"))))
+    hang_all(mut s, 900)
+    let late = s.folders.running[0].id
+    told(mut s, .Ask(.Go(.Overview)))
+    assert s.folders.album.shots.is_empty() && s.folders.viewer is .None && s.folders.running.is_empty()
+    assert s.folders.freed.len() == 4
+    assert s.folders.commands.contains(.Stop(late))
+    told(mut s, .Peeked(.Hung { id: late, image: image_of(late), w: 10, h: 10, from_w: 10, from_h: 10, soft: false }))
+    assert s.folders.freed.len() == 5
+    assert !s.world.window.viewing
+    told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 700.0, scale: 1.0 }))
+    assert s.folders.running.is_empty()
+    told(mut s, .Ask(.Go(.Files)))
+    assert shown(s).len() == 40
+    assert tiles(s).len() == grayscale.folders.HANDS
+}
+
+test "another account starts without the folders of the last one" {
+    let s = inside(pictures(4))
+    let other = network(.Running)
+    other.this = .Some(device("n77", "studio", true))
+    synced(mut s, move other)
+    assert s.folders.rooms.is_empty() && s.folders.others is .Unread && s.folders.running.is_empty()
+}
+
+test "the viewer keeps the picture and its two neighbours, and stops at both ends" {
+    let s = inside(pictures(9))
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1000.jpg"))))
+    assert sheets(s) == ["p1000.jpg"]
+    hang_all(mut s, 900)
+    assert sheets(s) == ["p1001.jpg"]
+    hang_all(mut s, 900)
+    told(mut s, .Folders(.Eye(.Turn(-1))))
+    assert viewed(s) == "p1000.jpg"
+    for _ in 0..12 {
+        told(mut s, .Folders(.Eye(.Turn(1))))
+        while !sheets(s).is_empty() { hang_all(mut s, 900) }
+        let .Some(viewer) = s.folders.viewer else { assert false; return }
+        assert viewer.sheets.len() <= 3
+    }
+    assert viewed(s) == "p1008.jpg"
+    assert at(s) == "p1008.jpg"
+    assert s.folders.freed.len() == 7
+}
+
+test "zooming keeps the point under the pointer and asks for the whole picture" {
+    let s = inside(pictures(1))
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1000.jpg"))))
+    hang_all(mut s, 900)
+    assert sheets(s).is_empty()
+    told(mut s, .Folders(.Eye(.Zoom { by: 2.0, x: 100.0, y: -40.0 })))
+    let .Some(viewer) = s.folders.viewer else { assert false; return }
+    assert viewer.zoom == 2.0
+    assert std.f32.abs((100.0 - viewer.x) / 2.0 - 100.0) < 0.01
+    assert std.f32.abs((-40.0 - viewer.y) / 2.0 + 40.0) < 0.01
+    assert s.folders.running.any { glance => glance.errand is .Sheet { size: .Whole, .. } }
+    hang_all(mut s, 3_600)
+    assert sheets(s).is_empty()
+    told(mut s, .Folders(.Eye(.Grab { x: 0.0, y: 0.0 })))
+    told(mut s, .Folders(.Eye(.Drag { x: 90_000.0, y: 90_000.0 })))
+    let .Some(dragged) = s.folders.viewer else { assert false; return }
+    let (wide, tall) = grayscale.folders.fitted(s.world, 3_600, 3_600)
+    let (room_w, room_h) = grayscale.folders.frame(s.world)
+    assert dragged.x <= std.f32.max((wide * 2.0 - room_w) * 0.5, 0.0) + 0.01
+    assert dragged.y <= std.f32.max((tall * 2.0 - room_h) * 0.5, 0.0) + 0.01
+    told(mut s, .Folders(.Eye(.Toggle { x: 0.0, y: 0.0 })))
+    let .Some(back) = s.folders.viewer else { assert false; return }
+    assert back.zoom == 1.0 && back.x == 0.0 && back.y == 0.0
+}
+
+test "a picture over 25 MB waits until it is asked for" {
+    let large = grayscale.folders.Item { size: 31_000_000, ..item("large.jpg") }
+    let s = inside([large, item("next.jpg")])
+    told(mut s, .Folders(.Press(below(HARBOUR, "next.jpg"))))
+    hang_all(mut s, 900)
+    assert sheets(s).is_empty()
+    told(mut s, .Folders(.Eye(.Turn(-1))))
+    assert sheets(s).is_empty()
+    told(mut s, .Folders(.Eye(.Allow)))
+    assert sheets(s) == ["large.jpg"]
+}
+
+test "a file that isn’t the picture its name promises becomes an ordinary row" {
+    let s = inside([item("a.jpg"), item("broken.jpg"), item("notes.txt")])
+    let errand = s.folders.running[1].errand.clone()
+    came(mut s, errand, .Unclear)
+    assert shown(s) == ["a.jpg", "broken.jpg", "notes.txt"]
+    let .Some(room) = s.folders.room() else { assert false; return }
+    assert room.pictures == 1
+    told(mut s, .Folders(.Press(below(HARBOUR, "broken.jpg"))))
+    let .Some(viewer) = s.folders.viewer else { assert false; return }
+    assert viewer.subject().kind is .Other
+    assert sheets(s).is_empty()
+}
+
+test "a picture that never came waits for a person before it is tried again" {
+    let s = inside(pictures(1))
+    came(mut s, s.folders.running[0].errand.clone(), .Silent("The device didn’t answer. It may be asleep."))
+    assert tiles(s).is_empty()
+    told(mut s, .Folders(.Scroll(1.0)))
+    assert tiles(s).is_empty()
+    told(mut s, .Folders(.TryTile(below(HARBOUR, "p1000.jpg"))))
+    assert tiles(s) == ["p1000.jpg"]
+}
+
+test "Escape ends the search before it leaves the folder" {
+    let s = inside(pictures(12))
+    told(mut s, .Folders(.Search("p1003")))
+    assert shown(s) == ["p1003.jpg"] && at(s) == "p1003.jpg"
+    told(mut s, .Folders(.EndSearch))
+    assert shown(s).len() == 12
+    told(mut s, .Folders(.EndSearch))
+    assert s.folders.rooms.is_empty()
+}
+
+test "going back points at the folder it came from" {
+    let s = inside([folder("a"), folder("b"), folder("c")])
+    told(mut s, .Folders(.Press(below(HARBOUR, "b"))))
+    assert (s.folders.room() ?? grayscale.folders.Room { path: [] }).path == below(HARBOUR, "b")
+    told(mut s, .Folders(.Back))
+    assert at(s) == "b"
+}
+
+test "a folder that never answered says so and can be tried again" {
+    let s = looking_at_folders()
+    told(mut s, .Folders(.Enter(HARBOUR.to_vec())))
+    came(mut s, .List(HARBOUR.to_vec()), .Silent("The device didn’t answer. It may be asleep."))
+    assert s.folders.room() is .Some(room) && room.listing is .Failed(_)
+    told(mut s, .Folders(.Again))
+    assert s.folders.running.any { glance => glance.errand is .List(_) }
+}
+
+test "access rules that forbid folders stop the search before it starts" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Files)))
+    told(mut s, .Folders(.Show(true)))
+    assert s.folders.others is .Barred
+    assert s.folders.running.is_empty()
+}
+
+test "looking at a received file neither saves nor deletes it" {
+    let s = sharing()
+    told(mut s, .Ask(.Go(.Files)))
+    answered(mut s, .Waiting([tailscale.WaitingFile { name: "one.jpg", size: 5 }, tailscale.WaitingFile { name: "plan.pdf", size: 5 }, tailscale.WaitingFile { name: "two.jpg", size: 5 }]))
+    s.jobs.clear()
+    told(mut s, .Files(.Look("two.jpg")))
+    let .Some(viewer) = s.folders.viewer else { assert false; return }
+    assert viewer.subjects.len() == 2 && viewer.at == 1
+    assert s.folders.running.any { glance => glance.errand is .Sheet { source: .Waiting(name), .. } && name == "two.jpg" }
+    assert s.files.commands.is_empty() && s.jobs.is_empty()
+    told(mut s, .Files(.Look("gone.jpg")))
+    assert viewed(s) == "two.jpg"
+}
+
+test "Ctrl F looks in the open folder and finds devices everywhere else" {
+    let s = inside(pictures(2))
+    told(mut s, .Ask(.FindDevice))
+    assert s.screen is .Files
+    assert s.folders.room() is .Some(room) && room.searching
+    told(mut s, .Folders(.Climb(0)))
+    told(mut s, .Ask(.FindDevice))
+    assert s.screen is .Devices
+}
+
+test "a saved file goes to the saves folder once, however often it is pressed" {
+    let s = inside(pictures(1))
+    s.files.places = grayscale.files.Places { home: "/home/mira", saves: "/home/mira/Downloads" }
+    for _ in 0..2 { told(mut s, .Files(.Fetch { at: "127.0.0.1:9", path: below(HARBOUR, "p1000.jpg"), size: 400_000 })) }
+    assert s.files.transfers.len() == 1
+    let id = s.files.transfers[0].load.id
+    told(mut s, .Arrived(.Files(.Ended { id, ending: .Refused("the device didn’t answer") })))
+    assert s.toast is .Some(toast) && toast.words == "“p1000.jpg” wasn’t saved: the device didn’t answer."
+    told(mut s, .Files(.Fetch { at: "127.0.0.1:9", path: below(HARBOUR, "p1000.jpg"), size: 400_000 }))
+    assert s.files.transfers.len() == 1
+    assert s.files.transfers[0].stage is .Queued
+}
+
+test "endings decide how a file is shown" {
+    for (name, kind) in [
+        ("a.JPG", grayscale.folders.Kind.Picture), ("a.webp", .Picture), ("a.svg", .Words), ("a.rs", .Words), ("Makefile", .Words), (".bashrc", .Words), ("a.", .Words)
+        ("film.MKV", .Playable), ("a.pdf", .Playable), ("a.zip", .Other), ("a.tar.gz", .Other)
+    ] { assert grayscale.folders.kind_of(name) == kind }
+}
+
+test "text is wrapped at spaces, never inside a letter, and loses nothing" {
+    let text = "one two three four five six\n\nåäö🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂\nlast"
+    let .Some(words) = grayscale.folders.read_words("a.txt", std.bytes.of_str(text), text.len()) else { assert false; return }
+    let strips = words.wrapped(15)
+    let pieces = [words.text[strip.from.to_u64()..strip.to.to_u64()].clone() for strip in strips]
+    assert pieces[0] == "one two three " && pieces[1] == "four five six"
+    let joined = ""
+    for piece in pieces { joined.push(piece) }
+    assert joined == text.replace("\n", "")
+    for strip in strips { assert strip.to - strip.from <= 15 }
+}
+
+test "a film with a text ending is not shown as text" {
+    let bytes = std.bytes.of_str("looks fine")
+    bytes.push(0)
+    assert grayscale.folders.read_words("a.txt", bytes, 11) is .None
+    let .Some(words) = grayscale.folders.read_words("a.rs", std.bytes.of_str("let x = 1"), 2_000_000) else { assert false; return }
+    assert words.is_cut()
+}

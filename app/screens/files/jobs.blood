@@ -8,6 +8,7 @@ pub enum Job {
     Open { path: str }
     Remember { folder: str }
     Recall { folder: str }
+    Inspect { folder: str, home: str }
 }
 
 @derive(Eq, Show)
@@ -17,6 +18,7 @@ pub enum Answer {
     Unread { why: str }
     Listed { folder: str, entries: Vec<Entry> }
     Unlisted { folder: str, why: str }
+    Inspected { folder: str, check: grayscale.FolderCheck }
 }
 
 @derive(Copy, Eq, Show)
@@ -34,6 +36,7 @@ pub fn Job.perform(job: Job, settings: str) -> grayscale.Answer needs { tailscal
         } catch { error => grayscale.refusal(error) }
         .List(folder) => .Files(list_folder(folder))
         .Open(path) => if grayscale.opens(path) { .Done } else { .Failed("Nothing on this device could open “${file_name(path)}”.") }
+        .Inspect { folder, home } => .Files(.Inspected { folder: folder.clone(), check: grayscale.check_folder(folder, home) })
         .Remember(folder) => remember_folder(settings, "save-folder", folder)
         .Recall(folder) => {
             if !settings.is_empty() { let _ = remember_folder(settings, "send-folder", folder) }

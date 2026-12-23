@@ -32,6 +32,8 @@ pub struct Transfer { pub load: Load, pub size: u64, pub stage: Stage = .Queued 
 
 pub fn Transfer.is_over(x: Transfer) -> bool { x.stage is .Over(_) }
 
+pub fn Transfer.is_send(x: Transfer) -> bool { x.load.errand is .Send { .. } }
+
 pub fn Transfer.is_save(x: Transfer) -> bool { x.load.errand is .Save(_) }
 
 pub fn Transfer.part(x: Transfer) -> grayscale.Progress {
@@ -58,7 +60,7 @@ pub fn Transfer.value(x: Transfer) -> str {
 }
 
 pub fn Transfer.fact(x: Transfer, closer: bool) -> str {
-    let place = if x.is_save() { "in ${x.load.peer}" } else { "to ${x.load.peer}" }
+    let place = if x.is_send() { "to ${x.load.peer}" } else { "in ${x.load.peer}" }
     match x.stage {
         .Over(.Refused(why)) => why.clone()
         .Over(.Stopped) => "stopped"
@@ -66,8 +68,8 @@ pub fn Transfer.fact(x: Transfer, closer: bool) -> str {
         .Moving(pace) if closer => {
             let words = "${grayscale.bytes(pace.bytes.to_f64())} of ${grayscale.bytes(x.size.to_f64())}"
             if pace.speed >= 1.0 { words.push(", ${grayscale.speed_words(pace.speed.to_f32())}") }
-            if x.is_save() { words } else { "${place}, ${words}" }
+            if !x.is_send() { words } else { "${place}, ${words}" }
         }
-        .Queued | .Stopping | .Moving(_) => if x.is_save() { "" } else { place }
+        .Queued | .Stopping | .Moving(_) => if x.is_send() { place } else { "" }
     }
 }

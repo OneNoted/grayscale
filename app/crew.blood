@@ -1,9 +1,9 @@
 namespace grayscale
 
 @derive(Copy)
-enum Duty { Poll, Listen, Work, Assist, Carry, Heed }
+enum Duty { Poll, Listen, Work, Assist, Carry, Peek, Heed }
 
-const CREW: [Duty; 10] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry, .Heed]
+const CREW: [Duty; 13] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry, .Peek, .Peek, .Peek, .Heed]
 priv const GRACE_NS: u64 = 250_000_000
 
 pub struct Lines {
@@ -11,6 +11,7 @@ pub struct Lines {
     jobs: std.sync.Channel<Ticket>
     aside: std.sync.Channel<Ticket>
     orders: std.sync.Channel<Order>
+    peeks: std.sync.Channel<Peek>
     nudges: std.sync.Channel<bool>
     window: std.sync.Shared<std.sync.Atomic<u64>>
     stop: std.sync.WaitFlag
@@ -26,6 +27,7 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
         jobs: std.sync.Channel.unbounded<Ticket>()
         aside: std.sync.Channel.unbounded<Ticket>()
         orders: std.sync.Channel.unbounded<Order>()
+        peeks: std.sync.Channel.unbounded<Peek>()
         nudges: std.sync.Channel.new<bool>(1)
         window: std.sync.Shared.new_atomic<u64>(0)
         stop: std.sync.WaitFlag.new()
@@ -37,8 +39,9 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
 }
 
 pub fn Lines.close(move l: Lines) {
-    let Lines { inbox, jobs, aside, orders, nudges, window, stop, quit, idle, .. } = move l
+    let Lines { inbox, jobs, aside, orders, peeks, nudges, window, stop, quit, idle, .. } = move l
     orders.close_drain { move order => Order.release(move order) }
+    peeks.close_drain { move peek => Peek.release(move peek) }
     inbox.release()
     jobs.release()
     aside.release()
@@ -65,10 +68,11 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
         .Poll | .Listen => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.stop) } {
             if duty is .Poll { poll(mailbox, l.nudges, l.pace, l.stop) } else { listen(mailbox, l.nudges, l.stop) }
         }
-        .Work | .Assist | .Carry => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.quit) } {
+        .Work | .Assist | .Carry | .Peek => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.quit) } {
             match duty {
                 .Work => work(mailbox, l.jobs, l.nudges, l.quit, settings)
                 .Assist => work(mailbox, l.aside, l.nudges, l.quit, settings)
+                .Peek => peek(mailbox, l.peeks)
                 .Carry | .Poll | .Listen | .Heed => carry(mailbox, l.orders)
             }
         }
@@ -91,6 +95,7 @@ pub fn Lines.dismiss(l: Lines, code: u8, door: str = "") needs { std.sys.Process
     l.jobs.close()
     l.aside.close()
     l.orders.close()
+    l.peeks.close()
     l.nudges.close()
     l.stop.notify_all()
     if !door.is_empty() { nudge_door(door) }

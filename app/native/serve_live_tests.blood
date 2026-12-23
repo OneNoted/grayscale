@@ -136,7 +136,7 @@ fn undo(mut s: grayscale.State) {
     if move ask is .Some(offered) { told(mut s, .Ask(move offered)) }
 }
 
-fn reading(den: Den) -> grayscale.State needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { tailscale.ApiError } {
+fn reading(den: Den) -> grayscale.State needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError } {
     let s = grayscale.State { screen: .Serve }
     caught_up(mut s, grayscale.look()?, 10)
     carry_on(mut s, den.folder)

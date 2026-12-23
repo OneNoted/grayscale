@@ -42,12 +42,23 @@ priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
         .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, t, mut v) }
         .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, t, mut v) }
         .Exits => v.scope("exits", { move msg => Msg.Exits(move msg) }) { mut v => exits.draw(s.exits, s.world, t, mut v) }
-        .Files => v.scope("files", { move msg => Msg.Files(move msg) }) { mut v => files.draw(s.files, s.world, t, mut v) }
+        .Files => draw_files(s, t, mut v)
         .Serve => v.scope("serve", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw(s.serve, s.world, t, mut v) }
         .Exposure => v.scope("exposure", { move msg => Msg.Exposed(move msg) }) { mut v => exposed.draw(s.exposed, s.world, t, mut v) }
         .Network => v.scope("network", { move msg => Msg.Network(move msg) }) { mut v => network.draw(s.network, s.world, t, mut v) }
         .Accounts => v.scope("accounts", { move msg => Msg.Accounts(move msg) }) { mut v => accounts.draw(s.accounts, s.world, t, mut v) }
         .Settings => v.scope("settings", { move msg => Msg.Settings(move msg) }) { mut v => settings.draw(s.settings, s.world, s.choice, s.motion, s.bell.deaf, t, mut v) }
+    }
+}
+
+priv fn draw_files(s: State, t: Theme, mut v: ui.View<Msg>) {
+    let grown = v.spring("viewer-grown", if s.folders.is_viewing() { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    v.stack("files-space", ui.Box.fill()) { mut v =>
+        if grown < 0.995 {
+            if s.folders.open { v.scope("folders", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw(s.folders, s.files, s.world, t, mut v) } }
+            else { v.scope("files", { move msg => Msg.Files(move msg) }) { mut v => files.draw(s.files, s.world, t, mut v) } }
+        }
+        v.scope("viewing", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw_viewer(s.folders, s.files, s.world, t, grown, mut v) }
     }
 }
 

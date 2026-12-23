@@ -370,3 +370,49 @@ test "a selected device that goes to sleep is not swapped for its neighbour" {
     let .Send(gone) = s.files.dialog else { assert false; return }
     assert gone.step is .Device(_) && gone.to.is_empty()
 }
+
+fn to_share() -> grayscale.State {
+    let s = sharing()
+    told(mut s, .Files(.ShareFolder(["photos"])))
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("Photos", .Folder, 1), entry("Boat plan", .Folder, 1)] })
+    move s
+}
+
+fn share(s: grayscale.State) -> grayscale.files.Sharing { if s.files.dialog is .Share(sharing) { grayscale.files.Sharing { name: sharing.name.clone(), looked: sharing.looked.clone(), taken: sharing.taken.clone(), picker: grayscale.files.Picker.open(.Folder, sharing.picker.folder) } } else { grayscale.files.Sharing { picker: grayscale.files.Picker.open(.Folder, "") } } }
+
+test "sharing a folder suggests a free name and waits until the folder was checked" {
+    let s = to_share()
+    pick(mut s, .Press(1))
+    answered(mut s, .Listed { folder: "/home/mira/Photos", entries: [] })
+    assert share(s).name == "photos (1)"
+    s.jobs.clear()
+    told(mut s, .Files(.Share))
+    assert asked(s).is_empty()
+    answered(mut s, .Inspected { folder: "/home/mira/Photos", check: .Fine })
+    assert share(s).caution().is_empty()
+    told(mut s, .Files(.Share))
+    assert asked(s) == [.AddShare(tailscale.Share { name: "photos (1)", path: "/home/mira/Photos" })]
+    assert s.files.dialog is .None
+}
+
+test "a shared folder’s name is checked while it is typed" {
+    let s = to_share()
+    answered(mut s, .Inspected { folder: "/home/mira", check: .Fine })
+    for (name, fine) in [("Trip 2026", true), ("photos", false), ("", false), ("å", false), ("a/b", false)] {
+        told(mut s, .Files(.NameShare(name.clone())))
+        assert share(s).problem().is_empty() == fine
+    }
+    s.jobs.clear()
+    told(mut s, .Files(.Share))
+    assert asked(s).is_empty()
+}
+
+test "a folder with private files warns before it is shared, and an answer about another folder doesn’t count" {
+    let s = to_share()
+    answered(mut s, .Inspected { folder: "/home/mira/Photos", check: .Fine })
+    assert !share(s).is_checked()
+    answered(mut s, .Inspected { folder: "/home/mira", check: .Risky(.Secrets([".ssh"])) })
+    assert share(s).caution() == "This folder holds .ssh."
+    answered(mut s, .Inspected { folder: "/home/mira", check: .CouldNotLook })
+    assert !share(s).caution().is_empty()
+}

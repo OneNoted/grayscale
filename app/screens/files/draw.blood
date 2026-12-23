@@ -1,10 +1,16 @@
 namespace grayscale.files
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.page(mut v, "Files", { _v => () }) { mut v =>
+    t.headed_page(mut v, "Files", 6.0, { _v => () }, { mut v => draw_tabs(false, t, mut v) }) { mut v =>
         draw_tiles(w, t, mut v)
         draw_received(s, t, mut v)
         draw_sent(s, t, mut v)
+    }
+}
+
+pub fn draw_tabs<Msg: grayscale.Asks>(folders: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("pages", ui.Box { pad: ui.Insets { left: grayscale.EDGE - grayscale.REACH, bottom: 10.0 } }) { mut v =>
+        t.tabs(mut v, "tabs", ["Send and receive", "Folders"], if folders { 1 } else { 0 }) { i => Msg.asking(.Folders(.Show(i == 1))) }
     }
 }
 
@@ -29,7 +35,7 @@ priv fn draw_tiles(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) 
 
 priv fn draw_received(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let waiting = s.waiting()
-    let saved = [i for i in 0..s.transfers.len() if s.transfers[i].stage is .Over(.Saved(_))]
+    let saved = [i for i in 0..s.transfers.len() if s.transfers[i].is_save() && s.transfers[i].stage is .Over(.Saved(_))]
     t.section(mut v, "received", "Received", { mut v =>
         if waiting.len() > 1 { t.act(mut v, "all", "Save all", .Part, .SaveAll) }
         t.word(mut v, "to", if waiting.len() > 1 { "to" } else { "Save to" }, .Fact, .Muted)
@@ -70,6 +76,8 @@ priv fn draw_arriving(file: tailscale.Incoming, t: grayscale.Theme, mut v: ui.Vi
     }, .None) { _v => () }
 }
 
+pub fn waiting_row(name: str) -> ui.Id { grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("body").child("received").child("file-$name") }
+
 priv fn draw_waiting(s: State, file: tailscale.WaitingFile, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let name = file.name.clone()
     let key = "file-$name"
@@ -79,7 +87,7 @@ priv fn draw_waiting(s: State, file: tailscale.WaitingFile, t: grayscale.Theme, 
     t.row(mut v, key, grayscale.Row {
         icon: .Some(if failed { .Failed } else { .Document }), ink: if failed { .Danger } else { .Muted }, name: name.clone()
         fact: why, fact_ink: .Danger, value: grayscale.bytes(file.size.to_f64()), acts: .Pointed, moves: true
-    }, .Some(.Save(name.clone()))) { mut v =>
+    }, .Some(.Look(name.clone()))) { mut v =>
         t.act(mut v, "save", if failed { "Try again" } else { "Save" }, .Label, .Save(name.clone()))
         t.sign(mut v, "delete", .Trash, "Delete", .AskDelete(name.clone()))
     }
@@ -105,12 +113,12 @@ priv fn draw_moving(x: Transfer, key: str, t: grayscale.Theme, mut v: ui.View<Ms
 }
 
 priv fn draw_sent(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    if !s.transfers.any({ x => !x.is_save() }) { return }
+    if !s.transfers.any({ x => x.is_send() }) { return }
     t.section(mut v, "sent", "Sent", { mut v =>
-        if s.transfers.any({ x => !x.is_save() && x.is_over() }) { t.act(mut v, "forget", "Clear", .Part, .Forget(false)) }
+        if s.transfers.any({ x => x.is_send() && x.is_over() }) { t.act(mut v, "forget", "Clear", .Part, .Forget(false)) }
     }) { mut v =>
         for x in s.transfers {
-            if x.is_save() { continue }
+            if !x.is_send() { continue }
             let key = "sent-${x.load.id}"
             if !x.is_over() { draw_moving(x, key, t, mut v); continue }
             draw_ended(x, key, t, mut v)

@@ -12,6 +12,26 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Aim(aim) => s.aim(move aim, w)
         .Save(name) => s.save(name, s.size_of(name), w.account())
         .SaveAll => for file in s.waiting() { s.save(file.name, file.size, w.account()) }
+        .Look(name) => {
+            let files = s.waiting()
+            let .Some(at) = files.find_index { file => file.name == name } else { return [] }
+            let series = [files[at].clone()].to_vec()
+            if grayscale.folders.kind_of(name) is .Picture { series = [file.clone() for file in files if grayscale.folders.kind_of(file.name) is .Picture] }
+            let subjects = [grayscale.folders.Subject { source: .Waiting(file.name.clone()), name: file.name.clone(), kind: grayscale.folders.kind_of(file.name), size: file.size, place: "Received" } for file in series]
+            return [.Folders(.View { at: subjects.find_index({ subject => subject.name == name }) ?? 0, subjects, back: waiting_row(name) })]
+        }
+        .Fetch { at, path, size } => {
+            if s.fetching(path) is .Some(x) && !x.is_over() { return [] }
+            s.transfers.retain { x => !(x.load.errand is .Fetch { path: other, .. } && other == path) }
+            s.start(path[path.len() - 1], .Fetch { at, path: path.clone(), folder: s.places.saves.clone() }, size, s.places.title(s.places.saves), w.account())
+        }
+        .ShareFolder(taken) => {
+            s.dialog = .Share(Sharing { picker: Picker.open(.Folder, s.places.home), taken })
+            s.name_share()
+            return s.enter()
+        }
+        .NameShare(name) => s.with_sharing { mut sharing => sharing.name = name.clone() }
+        .Share => return s.share()
         .AskDelete(name) => return [.Confirm(grayscale.Question {
             title: "Delete this file?", words: "“$name” hasn’t been saved. Deleting it removes the only copy on this device. You can’t undo this."
             verb: "Delete file", ask: Box.new(grayscale.Ask.Files(.Delete(name.clone())))
@@ -48,8 +68,10 @@ priv fn State.begin(mut s: State, move device: Option<str>, w: grayscale.World) 
 }
 
 priv fn State.enter(s: State) -> Vec<grayscale.Ask> {
-    let folder = match s.dialog { .Send(sending) => sending.picker.folder.clone(), .Folder(picker) => picker.folder.clone(), _ => return [] }
-    [.Go(.Files), .Run(.Files(.List(folder))), .Focus(search_field())]
+    let folder = match s.dialog { .Send(sending) => sending.picker.folder.clone(), .Folder(picker) => picker.folder.clone(), .Share(sharing) => sharing.picker.folder.clone(), .None => return [] }
+    let asks: Vec<grayscale.Ask> = [.Go(.Files), .Run(.Files(.List(folder.clone()))), .Focus(search_field())]
+    if s.dialog is .Share(_) { asks.push(.Run(.Files(.Inspect { folder, home: s.places.home.clone() }))) }
+    asks
 }
 
 pub fn State.with_picker(mut s: State, change: |mut Picker| -> Vec<grayscale.Ask>) -> Vec<grayscale.Ask> {
@@ -63,9 +85,52 @@ pub fn State.with_picker(mut s: State, change: |mut Picker| -> Vec<grayscale.Ask
             asks = change(mut picker)
             s.dialog = .Folder(move picker)
         }
+        .Share(sharing) => {
+            let before = sharing.picker.folder.clone()
+            asks = change(mut sharing.picker)
+            let folder = sharing.picker.folder.clone()
+            s.dialog = .Share(move sharing)
+            if folder != before {
+                s.name_share()
+                asks.push(.Run(.Files(.Inspect { folder, home: s.places.home.clone() })))
+            }
+        }
         .None => {}
     }
     move asks
+}
+
+fn State.with_sharing(mut s: State, change: |mut Sharing| -> ()) {
+    let dialog = std.mem.replace(mut s.dialog, .None)
+    s.dialog = match move dialog {
+        .Share(sharing) => { change(mut sharing); .Share(move sharing) }
+        other => move other
+    }
+}
+
+priv fn State.name_share(mut s: State) { s.with_sharing { mut sharing => sharing.name = tailscale.share_name_for(sharing.picker.folder, sharing.taken) } }
+
+pub fn Sharing.problem(sharing: Sharing) -> str {
+    let name = std.text.lower(sharing.name).trim()
+    if name.is_empty() { return "Give the folder a name." }
+    if !tailscale.is_share_name(name) { return "Only letters from a to z, digits, spaces, _ and ( )." }
+    if sharing.taken.contains(name) { "Another folder is already shared under this name." } else { "" }
+}
+
+pub fn Sharing.caution(sharing: Sharing) -> str {
+    let .Some(looked) = sharing.looked else { return "" }
+    if looked.0 != sharing.picker.folder { return "" }
+    match looked.1 { .Fine => "", .Risky(danger) => grayscale.warning_about(danger), .CouldNotLook => "Grayscale couldn’t check it for private files." }
+}
+
+pub fn Sharing.is_checked(sharing: Sharing) -> bool { sharing.looked is .Some(looked) && looked.0 == sharing.picker.folder }
+
+priv fn State.share(mut s: State) -> Vec<grayscale.Ask> {
+    let .Share(sharing) = s.dialog else { return [] }
+    if !(sharing.picker.listing is .Ready(_)) || !sharing.is_checked() || !sharing.problem().is_empty() { return [] }
+    let share = tailscale.Share { name: std.text.lower(sharing.name).trim(), path: sharing.picker.folder.clone() }
+    s.dialog = .None
+    [.Run(.AddShare(share))]
 }
 
 priv fn State.aim(mut s: State, move aim: Aim, w: grayscale.World) {

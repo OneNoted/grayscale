@@ -1,0 +1,123 @@
+namespace grayscale.folders
+
+pub fn field() -> ui.Id { grayscale.page_id().child("files-space").child("folders").child("page").child("head").child("title").child("tools").child("find").child("inside").child("line").child("field") }
+
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match move msg {
+        .Ask(ask) => return [move ask]
+        .Show(open) => {
+            if open == s.open { return [] }
+            if !open { s.leave(); return [] }
+            s.open = true
+            s.stale = true
+            return s.look(w, true)
+        }
+        .FindAgain => s.find(w)
+        .Enter(path) => return s.enter(path, w)
+        .Back => return s.climb(if s.rooms.is_empty() { 0 } else { s.rooms.len() - 1 }, w)
+        .Climb(to) => return s.climb(to, w)
+        .Again => if s.room() is .Some(room) { let path = room.path.clone(); s.furnish(path, .Reading, w); s.begin(.List(path)) }
+        .Press(path) => return s.press(path, w)
+        .PressCurrent => if s.room() is .Some(room) && room.here() is .Some(at) && room.item(at) is .Some(item) { let path = room.path_to(item.name); return s.press(path, w) }
+        .Step { across, down } => { s.in_room { mut r => r.step(across, down) }; s.plan(w) }
+        .Search(query) => { s.in_room { mut r => { r.query = query.clone(); r.searching = true; r.at = "" } }; s.arrange(w); s.in_room { mut r => { let _ = r.list.scroll_to(0) } }; s.plan(w) }
+        .Seek => { if s.is_viewing() { return [] }; s.in_room { mut r => r.searching = true }; return [.Focus(field())] }
+        .EndSearch => {
+            let .Some(room) = s.room() else { return [] }
+            if !room.is_seeking() { return s.climb(s.rooms.len() - 1, w) }
+            s.in_room { mut r => { r.query = ""; r.searching = false; r.at = "" } }
+            s.arrange(w)
+            return [.Focus(field())]
+        }
+        .Sort(order) => { s.in_room { mut r => r.order = order }; s.arrange(w); return [.Focus(field())] }
+        .Scroll(dy) => { s.in_room { mut r => { let _ = r.list.scroll_by(dy) } }; s.plan(w) }
+        .TryTile(path) => { let _ = s.album.fates.remove(key_of(.Shared(path))); s.plan(w) }
+        .View { subjects, at, back } => return s.open_viewer(move subjects, at, back, w)
+        .Eye(eye) => return s.watch(eye, w)
+    }
+    []
+}
+
+priv fn State.in_room(mut s: State, change: |mut Room| -> ()) {
+    if s.rooms.is_empty() { return }
+    let last = s.rooms.len() - 1
+    change(mut s.rooms[last])
+}
+
+priv fn State.enter(mut s: State, path: Vec<str>, w: grayscale.World) -> Vec<grayscale.Ask> {
+    s.open = true
+    s.call_off { errand => errand is .List(_) | .Tile { .. } }
+    s.rooms.push(Room { path: path.clone() })
+    s.begin(.List(path.clone()))
+    s.arrange(w)
+    [.FocusSoon(field())]
+}
+
+priv fn State.climb(mut s: State, to: u64, w: grayscale.World) -> Vec<grayscale.Ask> {
+    if to >= s.rooms.len() { return [] }
+    s.call_off { errand => errand is .List(_) | .Tile { .. } }
+    let below = s.rooms[to].path[s.rooms[to].path.len() - 1].clone()
+    s.rooms.truncate(to)
+    if to == 0 { s.stale = true }
+    s.arrange(w)
+    s.in_room { mut r => for choice in 0..r.folders { if r.item(choice) is .Some(item) && item.name == below { r.point(choice) } } }
+    if s.room() is .Some(room) && room.listing is .Reading { let path = room.path.clone(); s.begin(.List(path)) }
+    if s.rooms.is_empty() { s.look(w, true) } else { [.FocusSoon(field())] }
+}
+
+priv fn State.press(mut s: State, path: Vec<str>, w: grayscale.World) -> Vec<grayscale.Ask> {
+    let .Some(room) = s.room() else { return [] }
+    if path.len() != room.path.len() + 1 || path.slice(0, room.path.len()) != room.path { return [] }
+    let .Some(choice) = room.choice_named(path[path.len() - 1]) else { return [] }
+    let .Some(item) = room.item(choice) else { return [] }
+    if item.kind is .Folder { return s.enter(path, w) }
+    let series: Vec<u64> = if room.is_picture(choice) { [i for i in room.folders..room.folders + room.pictures] } else { [choice] }
+    let subjects: Vec<Subject> = []
+    for i in series { if room.item(i) is .Some(item) { subjects.push(subject_of(room, item, s.album.is_unclear(key_of(.Shared(room.path_to(item.name)))))) } }
+    let at = if room.is_picture(choice) { choice - room.folders } else { 0 }
+    s.in_room { mut r => r.point(choice) }
+    s.open_viewer(move subjects, at, field(), w)
+}
+
+priv fn subject_of(room: Room, item: Item, unclear: bool) -> Subject {
+    let kind: Kind = if unclear { .Other } else { item.kind }
+    Subject { source: .Shared(room.path_to(item.name)), name: item.name.clone(), kind, size: item.size, changed: item.changed, place: if room.path.len() == 3 { room.crumb(3) } else { room.title() } }
+}
+
+priv fn State.find(mut s: State, w: grayscale.World) {
+    if !w.known.may_open_folders { s.others = .Barred; return }
+    if s.running.any({ glance => glance.errand is .Find(_) }) { return }
+    if !(s.others is .Ready { .. }) { s.others = .Unread }
+    s.tailnet = w.known.tailnet.clone()
+    s.begin(.Find(s.tailnet.clone()))
+}
+
+pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
+    s.account = w.account()
+    s.away = !shown
+    if !shown || !s.open || !(w.journey() is .Connected) { return [] }
+    if s.room() is .Some(room) {
+        let path = room.path.clone()
+        if room.listing is .Reading && !s.running.any({ glance => glance.errand is .List(_) }) { s.begin(.List(path)) }
+        s.plan(w)
+        return []
+    }
+    let fresh = std.mem.replace(mut s.stale, false)
+    if fresh || s.others is .Unread { s.find(w) }
+    if fresh || s.own is .Unread { [.Run(.Folders(.ReadOwn))] } else { [] }
+}
+
+pub fn State.arrange(mut s: State, w: grayscale.World) {
+    if std.mem.replace(mut s.scale, w.window.scale) != w.window.scale {
+        s.freed.append_copy([shot.image for shot in s.album.shots])
+        s.album = Album {}
+    }
+    let unclear: Vec<str> = []
+    s.album.fates.for_each { key, fate => if fate is .Unclear { unclear.push(key.clone()) } }
+    for room in mut s.rooms {
+        let path = std.text.join(room.path, "/")
+        room.arrange(w) { name => unclear.contains("$path/$name") }
+    }
+    s.with_viewer { mut v => { v.wrap(w); v.clamp(w) } }
+    s.plan(w)
+}

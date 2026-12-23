@@ -19,13 +19,20 @@ priv fn hand_over(mut state: State, lines: Lines, mut halts: Halts, options: Opt
     lines.keep_pace(state.pace(options.every_ms))
 }
 
+priv fn sharpness(mut runner: ui.app.Runner<ui.app.Main, Msg>, state: State, drawing: bool) -> Option<ui.WindowInfo> needs { ui.WindowHost } {
+    let .Some(info) = runner.window(ui.app.MAIN) else { return .None }
+    let scale = info.scale
+    if drawing { let _ = runner.with_window(ui.app.MAIN) { mut window => scale = std.f32.max(window.pixel_size().w.to_f32() / std.f32.max(info.w, 1.0), 1.0) } }
+    if scale == state.world.window.scale { .None } else { .Some(ui.WindowInfo { scale, ..info }) }
+}
+
 @derive(Copy, Eq)
 priv enum Closing { Shut, Again, Failed }
 
-priv fn show(mut state: State, lines: Lines, mut halts: Halts, options: Options, font_folder: str) -> Closing needs { ui.WindowHost, std.sys.Clock } {
+priv fn show(mut state: State, lines: Lines, mut halts: Halts, mut looks: Halts, options: Options, font_folder: str) -> Closing needs { ui.WindowHost, std.sys.Clock } {
     let runner = ui.app.Runner.open<ui.app.Main, Msg>()
     runner.set_fonts(fonts(font_folder))
-    let play = Play.of(options.play)
+    let play = Play.of(options.play, options.drawing)
     let closing = Closing.Shut
     let fresh = true
     while runner.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
@@ -33,16 +40,25 @@ priv fn show(mut state: State, lines: Lines, mut halts: Halts, options: Options,
         if !options.drawing { lines.window.with { w => w.store(runner.window_handle(ui.app.MAIN), .Release) } }
         if std.mem.replace(mut fresh, false) { let _ = runner.send(mut state, ui.app.MAIN, .Seen(true), update) }
         while lines.inbox.try_recv() is .Ok(event) {
-            let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
+            match move event {
+                .Peeked { id, sight } => { let news = hang(id, move sight, mut runner); let _ = runner.send(mut state, ui.app.MAIN, .Peeked(move news), update) }
+                other => { let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move other), update) }
+            }
         }
+        if sharpness(mut runner, state, options.drawing) is .Some(info) { let _ = runner.send(mut state, ui.app.MAIN, .Resized(info), update) }
         if std.mem.replace(mut state.called, false) && !state.bell.front { closing = .Again; break }
         if std.mem.replace(mut state.clipboard, .None) is .Some(text) {
             let _ = runner.with_window(ui.app.MAIN) { mut window => let _ = window.clipboard_write(text) }
         }
         hand_over(mut state, lines, mut halts, options)
-        if options.drawing && !options.play.is_empty() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
+        for command in std.mem.replace(mut state.folders.commands, []) { looks.mind(lines.peeks, command) }
+        clear_away(std.mem.replace(mut state.folders.freed, []), mut runner)
+        if play.is_on() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
     }
     lines.window.with { w => w.store(0, .Release) }
+    state.folders.rest()
+    for command in std.mem.replace(mut state.folders.commands, []) { looks.mind(lines.peeks, command) }
+    clear_away(std.mem.replace(mut state.folders.freed, []), mut runner)
     runner.close()
     closing
 }
@@ -52,6 +68,7 @@ fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, mo
 {
     let lines = Lines.open(options.every_ms, if door is .Some(_) { 1 } else { 0 })
     let halts = Halts.new()
+    let looks = Halts.new()
     let code: u8 = 0
     scope {
         let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
@@ -60,7 +77,7 @@ fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, mo
         let hidden = options.hidden && state.world.wishes.stay
         loop {
             if !hidden {
-                match show(mut state, lines, mut halts, options, font_folder) { .Again => continue, .Failed => { code = 2; break }, .Shut => {} }
+                match show(mut state, lines, mut halts, mut looks, options, font_folder) { .Again => continue, .Failed => { code = 2; break }, .Shut => {} }
                 if state.leaving || !state.world.wishes.stay || options.drawing { break }
             }
             hidden = false
@@ -68,16 +85,28 @@ fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, mo
             state.dress(options.wardrobe.tones())
         }
         halts.stop_all()
+        looks.stop_all()
         lines.dismiss(code, match door { .Some(own) => own.path.clone(), .None => "" })
         crew.drain_with { move hand => std.tasks.Task.join_ok(move hand) }
     }
     lines.close()
     halts.close()
+    looks.close()
     code
 }
 
+// https://man7.org/linux/man-pages/man3/mallopt.3.html
+priv shareable extern service Heap {
+    fn tune(option: i32, value: i32) -> i32 = "mallopt"
+}
+
+priv const TRIM_THRESHOLD: i32 = -1
+priv const MMAP_THRESHOLD: i32 = -3
+
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, Wake, std.tasks.PoolTasks } {
+    provide { std.sys.Host, ui.WindowHost, Wake, Heap, std.tasks.PoolTasks } {
+        let _ = Heap.tune(MMAP_THRESHOLD, 1_048_576)
+        let _ = Heap.tune(TRIM_THRESHOLD, 2_097_152)
         let options = Options.parse(std.os.args())
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
         options.seat = find_seat()
@@ -90,6 +119,8 @@ pub fn main() -> u8 {
         let state = State.start(options, remembered_choice(settings), grayscale.settings.remembered_motion(settings), remembered_fold(settings), remembered_exits(settings))
         state.dress(options.wardrobe.tones())
         state.files.places = files.find_places(settings)
+        state.folders.at = options.folders.clone()
+        state.folders.has_dav = tailscale.gvfs_opens_dav((std.sys.Env.var("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share").split(":"))
         state.serve.home = state.files.places.home.clone()
         state.world.wishes = remembered_wishes(settings)
         state.world.at_login = starts_at_login(settings)

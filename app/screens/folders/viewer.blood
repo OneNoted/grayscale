@@ -1,0 +1,229 @@
+namespace grayscale.folders
+
+pub const BAR: f32 = 64.0
+pub const FOOT: f32 = 28.0
+pub const SIDES: f32 = 68.0
+pub const LINE: f32 = 24.0
+pub const LETTER: f32 = 8.4
+pub const CLOSING_MS: i64 = 260
+priv const CLOSEST: f32 = 4.0
+
+@derive(Eq, Show)
+pub struct Subject { pub source: Source, pub name: str, pub kind: Kind, pub size: u64 = 0, pub changed: i64 = 0, pub place: str = "" }
+
+pub struct Sheet { pub key: str, pub image: ui.ImageId, pub w: u64, pub h: u64, pub from_w: u64, pub from_h: u64, pub full: bool = false }
+
+pub struct Viewer {
+    pub subjects: Vec<Subject>
+    pub at: u64
+    pub closing: bool = false
+    pub sheets: Vec<Sheet> = []
+    pub fates: Map<str, Fate> = Map.new()
+    pub allowed: Vec<str> = []
+    pub words: Option<Words> = .None
+    pub strips: Vec<Strip> = []
+    pub across: u64 = 0
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    pub zoom: f32 = 1.0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub grip: Option<(f32, f32)> = .None
+}
+
+@derive(Copy, Eq)
+pub enum Eye {
+    Close
+    Gone
+    Turn { by: i64 }
+    Zoom { by: f32, x: f32, y: f32 }
+    Toggle { x: f32, y: f32 }
+    Grab { x: f32, y: f32 }
+    Drag { x: f32, y: f32 }
+    LetGo
+    Allow
+    Again
+    Scroll { dy: f32 }
+}
+
+pub fn Viewer.subject(v: Viewer) -> view Subject from { v } { v.subjects[v.at] }
+
+pub fn Viewer.sheet(v: Viewer, key: str) -> Option<view Sheet> {
+    for i in 0..v.sheets.len() { if v.sheets[i].key == key { return .Some(v.sheets[i]) } }
+    .None
+}
+
+fn Viewer.keep_only(mut v: Viewer, keys: Vec<str>) { v.sheets.retain { sheet => keys.contains(sheet.key) } }
+
+fn Viewer.is_full_enough(mut v: Viewer, key: str) -> bool {
+    for sheet in mut v.sheets { if sheet.key == key { sheet.full = true; return true } }
+    false
+}
+
+pub fn Viewer.is_waiting_for_a_word(v: Viewer) -> bool {
+    let subject = v.subject()
+    subject.kind is .Picture && subject.size > EASY && !v.allowed.contains(key_of(subject.source))
+}
+
+pub fn frame(w: grayscale.World) -> (f32, f32) { (std.f32.max(w.page_width() - SIDES * 2.0, 80.0), std.f32.max(w.page_height() - BAR - FOOT, 80.0)) }
+
+pub fn fitted(w: grayscale.World, from_w: u64, from_h: u64) -> (f32, f32) {
+    let (room_w, room_h) = frame(w)
+    let wide = std.num.max(from_w, 1).to_f32()
+    let tall = std.num.max(from_h, 1).to_f32()
+    let scale = std.f32.min(std.f32.min(room_w / wide, room_h / tall), 1.0)
+    (wide * scale, tall * scale)
+}
+
+pub fn Viewer.clamp(mut v: Viewer, w: grayscale.World) {
+    let .Some(sheet) = v.sheet(key_of(v.subject().source)) else { v.zoom = 1.0; v.x = 0.0; v.y = 0.0; return }
+    let (wide, tall) = fitted(w, sheet.from_w, sheet.from_h)
+    let (room_w, room_h) = frame(w)
+    let most = std.f32.max(CLOSEST, sheet.from_w.to_f32() * 2.0 / wide)
+    v.zoom = std.f32.clamp(v.zoom, 1.0, most)
+    let slack_x = std.f32.max((wide * v.zoom - room_w) * 0.5, 0.0)
+    let slack_y = std.f32.max((tall * v.zoom - room_h) * 0.5, 0.0)
+    v.x = std.f32.clamp(v.x, -slack_x, slack_x)
+    v.y = std.f32.clamp(v.y, -slack_y, slack_y)
+}
+
+pub fn Viewer.zoom_at(mut v: Viewer, to: f32, x: f32, y: f32, w: grayscale.World) {
+    let before = v.zoom
+    v.zoom = to
+    let kept = (v.x, v.y)
+    v.clamp(w)
+    let part = v.zoom / before
+    v.x = x - (x - kept.0) * part
+    v.y = y - (y - kept.1) * part
+    v.clamp(w)
+}
+
+pub fn words_width(w: grayscale.World) -> f32 { std.f32.min(w.page_width() - 80.0, 704.0) }
+
+pub fn Viewer.wrap(mut v: Viewer, w: grayscale.World) {
+    let .Some(words) = v.words else { return }
+    let across = std.num.max((words_width(w) / LETTER).to_u64(), 20)
+    let offset = v.list.offset()
+    if across != v.across {
+        v.strips = words.wrapped(across)
+        v.across = across
+        let count = v.strips.len() + 1
+        v.list = ui.VList.from(count, 0, Vec.filled(count, ui.engine.units(LINE)), Vec.filled(count, false), 0.0, LINE)
+    }
+    v.list.view = ui.engine.units(std.f32.max(w.page_height() - BAR - 12.0, LINE))
+    let _ = v.list.scroll_to(offset)
+}
+
+fn State.close_at_once(mut s: State) {
+    if std.mem.replace(mut s.viewer, .None) is .Some(viewer) { for sheet in viewer.sheets { s.freed.push(sheet.image) } }
+}
+
+pub fn State.open_viewer(mut s: State, move subjects: Vec<Subject>, at: u64, back: ui.Id, w: grayscale.World) -> Vec<grayscale.Ask> {
+    if at >= subjects.len() { return [] }
+    s.close_at_once()
+    s.viewer = .Some(Viewer { subjects: move subjects, at })
+    s.back = back
+    s.look_closer(w)
+    [.Focus(ui.Id.none())]
+}
+
+fn State.with_viewer(mut s: State, change: |mut Viewer| -> ()) {
+    let viewer = std.mem.replace(mut s.viewer, .None)
+    if move viewer is .Some(open) {
+        change(mut open)
+        s.viewer = .Some(move open)
+    }
+}
+
+pub fn State.watch(mut s: State, eye: Eye, w: grayscale.World) -> Vec<grayscale.Ask> {
+    match eye {
+        .Close => {
+            if !s.is_viewing() { return [] }
+            s.call_off { errand => errand is .Sheet { .. } | .Read { .. } }
+            s.with_viewer { mut v => { v.closing = true; v.zoom = 1.0; v.x = 0.0; v.y = 0.0; v.grip = .None } }
+            s.plan(w)
+            return [.FocusSoon(s.back), .Later { ms: CLOSING_MS, ask: Box.new(grayscale.Ask.Folders(.Eye(.Gone))) }]
+        }
+        .Gone => if s.viewer is .Some(viewer) && viewer.closing { s.close_at_once() }
+        .Turn(by) => {
+            s.with_viewer { mut v =>
+                let next = v.at.to_i64() + by
+                if !v.closing && next >= 0 && next < v.subjects.len().to_i64() { v.at = next.to_u64(); v.zoom = 1.0; v.x = 0.0; v.y = 0.0; v.grip = .None }
+            }
+            s.follow_viewer()
+            s.look_closer(w)
+        }
+        .Zoom { by, x, y } => { s.with_viewer { mut v => v.zoom_at(v.zoom * by, x, y, w) }; s.look_closer(w) }
+        .Toggle { x, y } => { s.with_viewer { mut v => v.zoom_at(if v.zoom > 1.01 { 1.0 } else { 2.5 }, x, y, w) }; s.look_closer(w) }
+        .Grab { x, y } => s.with_viewer { mut v => if v.zoom > 1.0 { v.grip = .Some((x - v.x, y - v.y)) } }
+        .Drag { x, y } => s.with_viewer { mut v => if v.grip is .Some(grip) { v.x = x - grip.0; v.y = y - grip.1; v.clamp(w) } }
+        .LetGo => s.with_viewer { mut v => v.grip = .None }
+        .Allow => { s.with_viewer { mut v => v.allowed.push(key_of(v.subject().source)) }; s.look_closer(w) }
+        .Again => { s.with_viewer { mut v => { let _ = v.fates.remove(key_of(v.subject().source)) } }; s.look_closer(w) }
+        .Scroll(dy) => s.with_viewer { mut v => { let _ = v.list.scroll_by(dy) } }
+    }
+    []
+}
+
+priv fn State.follow_viewer(mut s: State) {
+    let .Some(viewer) = s.viewer else { return }
+    let name = viewer.subject().name.clone()
+    if s.rooms.is_empty() || !(viewer.subject().source is .Shared(_)) { return }
+    let last = s.rooms.len() - 1
+    if s.rooms[last].choice_named(name) is .Some(choice) {
+        s.rooms[last].at = name
+        s.rooms[last].show(choice)
+    }
+}
+
+priv fn wanted_size(w: grayscale.World) -> preview.Size {
+    let (wide, tall) = frame(w)
+    .Within { w: (wide * w.window.scale).to_u64(), h: (tall * w.window.scale).to_u64() }
+}
+
+pub fn State.look_closer(mut s: State, w: grayscale.World) {
+    let .Some(viewer) = s.viewer else { return }
+    if viewer.closing { return }
+    let at = viewer.at
+    let near = [i for i in (if at == 0 { 0 } else { at - 1 })..std.num.min(at + 2, viewer.subjects.len())]
+    let keys = [key_of(viewer.subjects[i].source) for i in near]
+    let gone = [sheet.image for sheet in viewer.sheets if !keys.contains(sheet.key)]
+    let subject = viewer.subject().clone()
+    let key = key_of(subject.source)
+    let size = wanted_size(w)
+    let wants: Vec<Errand> = []
+    if !viewer.fates.contains(key) && !viewer.is_waiting_for_a_word() {
+        match subject.kind {
+            .Picture => match viewer.sheet(key) {
+                .None => wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size })
+                .Some(sheet) => if viewer.zoom > 1.05 && !sheet.full && sheet.from_w > sheet.w + 2 { wants.push(.Sheet { source: subject.source.clone(), bytes: subject.size, size: .Whole }) }
+            }
+            .Words => if viewer.words is .None { wants.push(.Read { source: subject.source.clone(), name: subject.name.clone(), bytes: subject.size }) }
+            .Folder | .Playable | .Other => {}
+        }
+    }
+    if wants.is_empty() && subject.kind is .Picture {
+        for i in near {
+            let other = viewer.subjects[i].clone()
+            let its = key_of(other.source)
+            if i == at || other.size > EASY || !(other.kind is .Picture) || viewer.sheet(its) is .Some(_) || viewer.fates.contains(its) { continue }
+            wants.push(.Sheet { source: other.source.clone(), bytes: other.size, size })
+        }
+    }
+    s.freed.append_copy(gone)
+    s.with_viewer { mut v => v.keep_only(keys) }
+    s.call_off { errand => errand is .Tile { .. } || (errand is .Sheet { source, .. } && !keys.contains(key_of(source))) || (errand is .Read { source, .. } && key_of(source) != key) }
+    for want in wants { if !s.running.any({ glance => glance.errand == want }) { s.begin(want.clone()) } }
+}
+
+pub fn State.hang_sheet(mut s: State, move sheet: Sheet, w: grayscale.World) {
+    let viewer = std.mem.replace(mut s.viewer, .None)
+    if move viewer is .Some(open) {
+        if open.closing || !open.subjects.any({ subject => key_of(subject.source) == sheet.key }) { s.freed.push(sheet.image) } else {
+            for old in open.sheets { if old.key == sheet.key { s.freed.push(old.image) } }
+            open.sheets.retain { old => old.key != sheet.key }
+            open.sheets.push(move sheet)
+        }
+        s.viewer = .Some(move open)
+    } else { s.freed.push(sheet.image) }
+    s.look_closer(w)
+}

@@ -40,6 +40,8 @@ pub enum Ask {
     Refresh { job: Job }
     Say { words: str, ink: Ink, offer: Option<Offer> }
     Files { msg: files.Msg }
+    Folders { msg: folders.Msg }
+    Later { ms: i64, ask: Box<Ask> }
     Serve { msg: serve.Msg }
     Network { msg: network.Msg }
     Fine { finding: Finding }
@@ -57,6 +59,7 @@ impl Asks for overview.Msg { fn asking(move ask: Ask) -> overview.Msg { .Ask(mov
 impl Asks for devices.Msg { fn asking(move ask: Ask) -> devices.Msg { .Ask(move ask) } }
 impl Asks for exits.Msg { fn asking(move ask: Ask) -> exits.Msg { .Ask(move ask) } }
 impl Asks for files.Msg { fn asking(move ask: Ask) -> files.Msg { .Ask(move ask) } }
+impl Asks for folders.Msg { fn asking(move ask: Ask) -> folders.Msg { .Ask(move ask) } }
 impl Asks for serve.Msg { fn asking(move ask: Ask) -> serve.Msg { .Ask(move ask) } }
 impl Asks for exposed.Msg { fn asking(move ask: Ask) -> exposed.Msg { .Ask(move ask) } }
 impl Asks for network.Msg { fn asking(move ask: Ask) -> network.Msg { .Ask(move ask) } }
@@ -67,4 +70,5 @@ impl Asks for settings.Msg { fn asking(move ask: Ask) -> settings.Msg { .Ask(mov
 pub struct Offer { pub label: str, pub icon: Icon, pub ask: Ask }
 
 pub const ADMIN: str = "https://login.tailscale.com/admin/machines"
+pub const RULES: str = "https://login.tailscale.com/admin/acls"
 pub const OPERATOR: str = "sudo tailscale set --operator=$$USER"

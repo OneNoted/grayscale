@@ -78,7 +78,7 @@ priv fn draw_listing(p: Picker, w: grayscale.World, t: grayscale.Theme, height: 
 
 priv fn draw_no_entries(p: Picker, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let (title, words) = if !p.query.is_empty() { ("No results for “${p.query}”", "Only looking in this folder.") }
-        else if p.wanted is .Folder { ("No folders in here", "You can still save files here.") }
+        else if p.wanted is .Folder { ("No folders in here", "You can still choose it.") }
         else { ("This folder is empty", "") }
     t.blank(mut v, "none", title, words) { _v => () }
 }

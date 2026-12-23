@@ -4,6 +4,7 @@ namespace grayscale.files
 pub enum Errand {
     Send { device: str, path: str }
     Save { folder: str }
+    Fetch { at: str, path: Vec<str>, folder: str }
 }
 
 @derive(Eq, Show)
@@ -35,11 +36,11 @@ priv fn in_short(error: tailscale.ApiError) -> str {
     }
 }
 
-priv fn is_still(account: str) -> bool needs { tailscale.Daemon } fails { tailscale.ApiError } {
+pub fn is_still(account: str) -> bool needs { tailscale.Daemon } fails { tailscale.ApiError } {
     account.is_empty() || (tailscale.current_account()? is .Some(now) && now.id == account)
 }
 
-pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs } {
+pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     if halt.is_set() { return .Stopped }
     match load.errand {
         .Send { device, path } => try {
@@ -62,6 +63,18 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
         } catch {
             tailscale.FileError { message, .. } => .Refused("couldn’t be saved. ${message}")
             std.sys.IoError { kind, .. } => .Refused("${load.peer} couldn’t be made. ${kind.message()}")
+            error => .Refused(in_short(error))
+        }
+        .Fetch { at, path, folder } => try {
+            std.sys.Fs.make_dir_all(folder)?
+            let saved = tailscale.save_remote(at, path, folder, halt) { got, _size => report(got) }?
+            if saved is .Some(path) { Ending.Saved(path.clone()) } else { .Stopped }
+        } catch {
+            tailscale.FileError { message, .. } => .Refused("couldn’t be saved. ${message}")
+            std.sys.IoError { kind, .. } => .Refused("${load.peer} couldn’t be made. ${kind.message()}")
+            tailscale.ApiError.Refused { status, .. } if status == 404 => .Refused("it isn’t there any more")
+            tailscale.ApiError.Refused { .. } | tailscale.ApiError.TimedOut => .Refused("the device didn’t answer")
+            tailscale.ApiError.Garbled(_) => .Refused("the device stopped halfway")
             error => .Refused(in_short(error))
         }
     }

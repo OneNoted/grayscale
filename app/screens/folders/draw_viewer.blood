@@ -1,0 +1,253 @@
+namespace grayscale.folders
+
+@derive(Copy)
+priv struct Spot { x: f32, y: f32, w: f32, h: f32 }
+
+priv fn between(a: f32, b: f32, part: f32) -> f32 { a + (b - a) * part }
+
+priv fn tile_spot(s: State, subject: Subject, w: grayscale.World, page: f32) -> Option<Spot> {
+    let .Some(room) = s.room() else { return .None }
+    if !(subject.source is .Shared(_)) { return .None }
+    let .Some(choice) = room.choice_named(subject.name) else { return .None }
+    if !room.is_picture(choice) { return .None }
+    let y = HEAD + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
+    if y + room.tile < HEAD || y > w.page_height() { return .None }
+    let column = ((choice - room.folders) % room.across).to_f32()
+    .Some(Spot { x: (page - w.column()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.tile })
+}
+
+pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
+    let .Some(viewer) = s.viewer else { return }
+    let subject = viewer.subject()
+    let open = v.spring("open", if w.is_folded() { 0.0 } else { 1.0 }, ui.motion.SETTLE)
+    let page = w.window.w - grayscale.RAIL - (grayscale.SIDEBAR - grayscale.RAIL) * open
+    if !viewer.closing {
+        v.key(.Escape, ui.Mods {}, .Eye(.Close))
+        if subject.kind is .Picture {
+            v.key(.Left, ui.Mods {}, .Eye(.Turn(-1)))
+            v.key(.Right, ui.Mods {}, .Eye(.Turn(1)))
+            v.key(.Char { ch: '+' }, ui.Mods {}, .Eye(.Zoom { by: 1.5, x: 0.0, y: 0.0 }))
+            v.key(.Char { ch: '-' }, ui.Mods {}, .Eye(.Zoom { by: 0.667, x: 0.0, y: 0.0 }))
+        } else if subject.kind is .Words {
+            for step in [(ui.KeyIn.Down, 72.0f32), (ui.KeyIn.Up, -72.0), (ui.KeyIn.PageDown, 480.0), (ui.KeyIn.PageUp, -480.0), (ui.KeyIn.End, 100_000_000.0), (ui.KeyIn.Home, -100_000_000.0)] { v.key(step.0, ui.Mods {}, .Eye(.Scroll(step.1))) }
+        }
+    }
+    let ground = v.style(ui.Style { bg: .Some(t.c.canvas.with_alpha(ui.clamp01(grown * 1.25))) })
+    v.stack("viewer", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        match subject.kind {
+            .Picture => draw_picture(s, viewer, subject, w, t, grown, page, mut v)
+            .Words => draw_words(viewer, subject, w, t, grown, mut v)
+            .Folder | .Playable | .Other => v.col("other", ui.Box { h: .Fill, pad: ui.Insets { top: BAR }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v => draw_other(subject, s, f, w, t, mut v) }
+        }
+        draw_bar(viewer, subject, s, f, w, t, grown, mut v)
+    }
+}
+
+priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
+    let seen = v.style(ui.Style { opacity: ui.clamp01(grown) })
+    let plain = !(subject.kind is .Picture | .Words) || viewer.fates.contains(key_of(subject.source))
+    v.row("bar", ui.Box { h: .Fixed(BAR), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, right: 18.0 }, style: seen }) { mut v =>
+        t.sign(mut v, "back", .ChevronLeft, "Back", .Eye(.Close), .Below)
+        if !plain {
+            let room = std.f32.max(w.page_width() - 460.0, 120.0)
+            let name = grayscale.shortened(mut v, subject.name, grayscale.Type.Name.font(), room)
+            t.word(mut v, "name", name, .Name, .Text)
+            t.word(mut v, "where", if subject.kind is .Words { subject.place.clone() } else if viewer.subjects.len() > 1 { "${viewer.at + 1} of ${viewer.subjects.len()}" } else { "" }, .Fact, .Muted)
+        } else { t.word(mut v, "where", subject.place, .Fact, .Muted) }
+        v.space()
+        v.row("acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            if !plain {
+                v.row("weight", ui.Box { w: .Hug, pad: ui.Insets { right: 4.0 } }) { mut v => t.word(mut v, "size", grayscale.bytes(subject.size.to_f64()), .Fact, .Muted) }
+                if viewer.words is .Some(words) && subject.kind is .Words {
+                    if w.copied == words.text { v.row("done", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.word(mut v, "words", "Copied", .Label, .Success) } }
+                    else { t.quiet_act(mut v, "copy", "Copy", .Label, .Ask(.Copy(words.text.clone()))) }
+                }
+                draw_save(subject, s, f, t, mut v)
+            }
+            let items = more_items(subject, s)
+            if !items.is_empty() { t.more(mut v, "more", "More", 232.0, items) }
+        }
+    }
+}
+
+priv fn more_items(subject: Subject, s: State) -> Vec<grayscale.Item> {
+    match subject.source {
+        .Shared(path) => {
+            let items = [open_item(path, s)].to_vec()
+            items.push(grayscale.Item { words: "Copy the address", ask: .Copy(tailscale.web_address(s.at, path)) })
+            move items
+        }
+        .Waiting(name) => [grayscale.Item { words: "Delete…", ask: .Files(.AskDelete(name.clone())) }].to_vec()
+    }
+}
+
+priv fn open_item(path: Vec<str>, s: State) -> grayscale.Item {
+    grayscale.Item { words: if s.has_dav { "Open with another app" } else { "Open in the browser" }, ask: opening(path, s) }
+}
+
+priv fn opening(path: Vec<str>, s: State) -> grayscale.Ask {
+    if s.has_dav { .Files(.Open(tailscale.dav_address(s.at, path))) } else { .OpenPage(tailscale.web_address(s.at, path)) }
+}
+
+priv fn draw_save(subject: Subject, s: State, f: grayscale.files.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let x = match subject.source { .Shared(path) => f.fetching(path), .Waiting(name) => f.try_at(name) }
+    if x is .Some(going) && !going.is_over() {
+        t.word(mut v, "left", going.value(), .Fact, .Secondary)
+        t.act(mut v, "stop", "Stop", .Label, .Ask(.Files(.Stop(going.load.id))))
+        return
+    }
+    if x is .Some(done) && done.stage is .Over(.Saved(path)) {
+        t.word(mut v, "saved", "Saved", .Label, .Success)
+        t.act(mut v, "show", "Open", .Label, .Ask(.Files(.Open(path.clone()))))
+        return
+    }
+    let save: grayscale.Ask = match subject.source {
+        .Shared(path) => .Files(.Fetch { at: s.at.clone(), path: path.clone(), size: subject.size })
+        .Waiting(name) => .Files(.Save(name.clone()))
+    }
+    t.act(mut v, "save", "Save", .Label, .Ask(move save))
+}
+
+priv fn draw_picture(s: State, viewer: Viewer, subject: Subject, w: grayscale.World, t: grayscale.Theme, grown: f32, page: f32, mut v: ui.View<Msg>) {
+    let key = key_of(subject.source)
+    let sheet = viewer.sheet(key)
+    let shot = s.album.find(key)
+    let zoom = v.spring("zoom", viewer.zoom, ui.motion.SWIFT)
+    let glide_x = v.spring("pan-x", viewer.x, ui.motion.SWIFT)
+    let glide_y = v.spring("pan-y", viewer.y, ui.motion.SWIFT)
+    let (pan_x, pan_y) = if viewer.grip is .Some(_) { (viewer.x, viewer.y) } else { (glide_x, glide_y) }
+    let (room_w, room_h) = frame(w)
+    let middle = BAR + room_h * 0.5
+    v.col("stage", ui.Box { h: .Fill, pad: ui.Insets { top: BAR } }) { mut v => v.rect("floor", ui.Box { w: .Fill, h: .Fill }) }
+    v.on_input { move e =>
+        let x = e.x - e.rect.w * 0.5
+        let y = e.y - middle
+        match e.kind {
+            .Down { button, clicks } if button is .Left && e.y > BAR => if clicks == 2 { .Send(.Eye(.Toggle { x, y })) } else { .Send(.Eye(.Grab { x, y })) }
+            .Move if viewer.grip is .Some(_) => .Send(.Eye(.Drag { x, y }))
+            .Up { .. } | .Cancel => .Send(.Eye(.LetGo))
+            .Wheel { dy, .. } => .Send(.Eye(.Zoom { by: std.f32.clamp(1.0 - dy * 0.004, 0.6, 1.6), x, y }))
+            _ => .Pass
+        }
+    }
+    if viewer.fates.get_view(key) is .Some(fate) && sheet is .None { draw_trouble(fate, subject, t, grown, mut v); return }
+    if viewer.is_waiting_for_a_word() && sheet is .None { draw_heavy(subject, t, grown, mut v); return }
+    let (from_w, from_h): (u64, u64) = if sheet is .Some(sheet) { (sheet.from_w, sheet.from_h) } else if shot is .Some(shot) { (shot.from_w, shot.from_h) } else { (0, 0) }
+    let image = if sheet is .Some(sheet) { sheet.image } else if shot is .Some(shot) { shot.image } else { ui.ImageId.none() }
+    if image.is_none() || from_w == 0 {
+        v.col("coming", ui.Box { align: .Center, pad: ui.Insets { top: middle - 12.0 }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v => t.spinner(mut v, "busy", 24.0, t.c.muted) }
+    } else {
+        let (wide, tall) = fitted(w, from_w, from_h)
+        let there = Spot { w: std.f32.min(wide * zoom, room_w), h: std.f32.min(tall * zoom, room_h), x: (page - std.f32.min(wide * zoom, room_w)) * 0.5, y: middle - std.f32.min(tall * zoom, room_h) * 0.5 }
+        let small = std.f32.min(there.w, there.h) * 0.94
+        let from = tile_spot(s, subject, w, page) ?? Spot { x: (page - small) * 0.5, y: middle - small * 0.5, w: small, h: small }
+        let spot = Spot { x: between(from.x, there.x, grown), y: between(from.y, there.y, grown), w: between(from.w, there.w, grown), h: between(from.h, there.h, grown) }
+        let least = std.f32.max(spot.w / wide, spot.h / tall)
+        let scale = std.f32.max(least, zoom * ui.clamp01(grown))
+        let round = v.style(ui.Style { radius: between(10.0, 12.0, grown), corners: .Squircle, clip_children: true, opacity: if tile_spot(s, subject, w, page) is .None { ui.clamp01(grown * 1.5) } else { 1.0 } })
+        v.col("hang", ui.Box { pad: ui.Insets { left: spot.x, top: spot.y } }) { mut v =>
+            let away_x = std.f32.abs(pan_x)
+            let away_y = std.f32.abs(pan_y)
+            v.col("window", ui.Box { w: .Fixed(spot.w), h: .Fixed(spot.h), align: .Center, justify: .Center, style: round }) { mut v =>
+                v.col("field", ui.Box { w: .Fixed(wide * scale + away_x * 2.0), h: .Fixed(tall * scale + away_y * 2.0), pad: ui.Insets { left: away_x + pan_x, top: away_y + pan_y } }) { mut v =>
+                    v.image("image", ui.Size { w: wide * scale, h: tall * scale }, image)
+                }
+            }
+            v.decorative()
+        }
+    }
+    if viewer.subjects.len() > 1 { draw_turns(viewer, t, grown, middle, mut v) }
+}
+
+priv fn draw_turns(viewer: Viewer, t: grayscale.Theme, grown: f32, middle: f32, mut v: ui.View<Msg>) {
+    v.row("turns", ui.Box { pad: ui.Insets { left: 18.0, right: 18.0, top: middle - 22.0 }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v =>
+        if viewer.at > 0 { t.big_sign(mut v, "before", .ChevronLeft, "Previous picture", .Eye(.Turn(-1))) }
+        v.space()
+        if viewer.at + 1 < viewer.subjects.len() { t.big_sign(mut v, "after", .ChevronRight, "Next picture", .Eye(.Turn(1))) }
+    }
+}
+
+priv fn draw_heavy(subject: Subject, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
+    v.col("heavy", ui.Box { h: .Fill, pad: ui.Insets { top: BAR, bottom: BAR }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v =>
+        t.blank(mut v, "ask", "This picture is ${grayscale.bytes(subject.size.to_f64())}", "Large pictures only load when you ask for them.") { mut v => t.act(mut v, "load", "Load it", .Label, .Eye(.Allow)) }
+    }
+}
+
+priv fn draw_trouble(fate: Fate, subject: Subject, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
+    let (title, words) = match fate {
+        .Silent(why) => ("“${subject.name}” didn’t come", why.clone())
+        .Unclear => ("Grayscale can’t show this", "The file is damaged or isn’t what its name says. Another app may still open it.")
+        .Heavy => ("Too large to show", "Save the file and open it with another app.")
+    }
+    v.col("trouble", ui.Box { h: .Fill, pad: ui.Insets { top: BAR, bottom: BAR }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v =>
+        t.blank(mut v, "why", title, words) { mut v => if fate is .Silent(_) { t.act(mut v, "again", "Try again", .Label, .Eye(.Again)) } }
+    }
+}
+
+priv fn draw_other(subject: Subject, s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.col("card", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets { bottom: BAR } }) { mut v =>
+        t.icon(mut v, "icon", if subject.kind is .Playable { .Play } else { .Document }, 40.0, t.c.muted)
+        v.spacer("air", .Fixed(1.0), .Fixed(8.0))
+        let name = grayscale.shortened(mut v, subject.name, grayscale.Type.Title.font(), std.f32.min(w.page_width() - 96.0, 640.0))
+        t.word(mut v, "name", name, .Title, .Text)
+        let age = if subject.changed == 0 { "" } else { ", changed ${grayscale.since(w.now, std.time.Timestamp { ns: subject.changed })}" }
+        t.word(mut v, "about", "${grayscale.bytes(subject.size.to_f64())}$age", .Small, .Muted)
+        v.spacer("more-air", .Fixed(1.0), .Fixed(6.0))
+        v.row("acts", ui.Box { w: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            draw_save(subject, s, f, t, mut v)
+            if subject.kind is .Playable && subject.source is .Shared(path) { t.act(mut v, "open", if s.has_dav { "Open" } else { "Open in the browser" }, .Label, .Ask(opening(path, s))) }
+        }
+    }
+}
+
+priv fn tone_ink(tone: syntax.Tone) -> grayscale.Ink {
+    match tone {
+        .Keyword | .Function => .Accent
+        .StringLit | .Addition => .Success
+        .Comment => .Muted
+        .Number | .Constant | .Type => .Warning
+        .Deletion => .Danger
+        .Plain | .Space | .Property | .Parameter | .Variable | .Operator | .Punctuation | .Info => .Text
+    }
+}
+
+priv fn draw_words(viewer: Viewer, subject: Subject, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
+    let key = key_of(subject.source)
+    if viewer.fates.get_view(key) is .Some(fate) && viewer.words is .None { draw_trouble(fate, subject, t, grown, mut v); return }
+    let .Some(words) = viewer.words else { return }
+    let width = words_width(w)
+    let height = std.f32.max(w.page_height() - BAR - 12.0, LINE)
+    let shown = viewer.list.shown()
+    v.stack("words", ui.Box { h: .Fill, pad: ui.Insets { top: BAR + 12.0 }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v =>
+        v.col("place", ui.Box { align: .Center }) { mut v =>
+            v.list("list", ui.Box { w: .Fixed(width), h: .Fixed(height) }, shown) { mut v =>
+                for i in shown.first..shown.end {
+                    v.row_at("line", i, ui.Box { h: .Fixed(LINE), align: .Center }) { mut v =>
+                        if i < viewer.strips.len() { draw_strip(words, viewer.strips[i], t, mut v) }
+                        else if words.is_cut() { t.word(mut v, "cut", "This is the first 1 MB. Save the file to read the rest.", .Small, .Muted) }
+                    }
+                }
+            }
+        }
+        v.col("bar", ui.Box { pad: ui.Insets { right: 4.0 } }) { mut v => t.scrollbar(mut v, height, LINE * (viewer.strips.len() + 1).to_f32(), ui.engine.points(viewer.list.offset())) }
+    }
+    v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Eye(.Scroll(dy))), _ => .Pass } }
+}
+
+priv fn draw_strip(words: Words, strip: Strip, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let line = words.lines[strip.line.to_u64()]
+    let from = strip.from.to_u64()
+    let end = strip.to.to_u64()
+    let at = line.marks.to_u64()
+    let last = if strip.line.to_u64() + 1 < words.lines.len() { words.lines[strip.line.to_u64() + 1].marks.to_u64() } else { words.marks.len() }
+    let font = ui.Font.sized(14.0, ui.FACE_MONO)
+    while at < last && from < end {
+        let to = std.num.min(words.marks[at].end.to_u64(), end)
+        if to > from {
+            let run = words.text[from..to].clone()
+            v.text_box("run-$from", run, .Fixed(v.measure_text(run, font)), .Fixed(20.0), v.style(ui.Style { font, color: .Some(t.ink(tone_ink(words.marks[at].tone))) }))
+            from = to
+        }
+        at += 1
+    }
+}

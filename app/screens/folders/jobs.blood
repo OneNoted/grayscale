@@ -1,0 +1,27 @@
+namespace grayscale.folders
+
+@derive(Copy, Eq, Show)
+pub enum Job {
+    ReadOwn
+}
+
+@derive(Eq, Show)
+pub enum Answer { Owned { shares: Vec<tailscale.Share> }, Barred, Unread { why: str } }
+
+pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon } {
+    try {
+        match job { .ReadOwn => grayscale.Answer.Folders(.Owned(tailscale.shares()?)) }
+    } catch {
+        tailscale.ShareError.NotAllowed => .Folders(.Barred)
+        tailscale.ShareError.NotFound | tailscale.ShareError.NameTaken | tailscale.ShareError.BadName | tailscale.ShareError.BadFolder(_) => .Folders(.Unread("Tailscale gave an answer that made no sense."))
+        error => .Folders(.Unread(grayscale.files.reason(error)))
+    }
+}
+
+pub fn State.settle(mut s: State, answer: Answer) {
+    s.own = match answer {
+        .Owned(shares) => .Ready(shares.clone())
+        .Barred => .Barred
+        .Unread(why) => .Failed(why.clone())
+    }
+}

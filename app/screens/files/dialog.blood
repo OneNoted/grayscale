@@ -24,12 +24,31 @@ pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.V
                 if picker.listing is .Ready(_) { t.button(mut v, "use", "Save here", grayscale.Button { tone: .Primary }, .UseFolder) }
             }
         }
+        .Share(sharing) => t.dialog(mut v, "files", dialog_width(w), .None, .Close) { mut v => draw_share(sharing, s, w, t, mut v) }
         .Send(sending) => t.dialog(mut v, "files", dialog_width(w), .None, .Close) { mut v =>
             match sending.step {
                 .Files => draw_files_step(sending, s, w, t, mut v)
                 .Device(choice) => draw_device_step(choice, w, t, mut v)
             }
         }
+    }
+}
+
+priv fn draw_share(sharing: Sharing, s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let problem = sharing.problem()
+    let caution = sharing.caution()
+    let ready = sharing.picker.listing is .Ready(_) && sharing.is_checked()
+    draw_picker(sharing.picker, s, w, t, mut v) { mut v => t.word(mut v, "title", "Share a folder", .Title, .Text) }
+    let input = v.style(ui.Style { font: grayscale.Type.Name.font(), ..v.lookup_style(t.field_ink(mut v, sharing.name.is_empty())) })
+    v.row("foot", ui.Box { h: .Fixed(FOOT), gap: 12.0, align: .Center, pad: ui.Insets { left: 24.0, right: 16.0 } }) { mut v =>
+        t.word(mut v, "as", "Share as", .Small, .Muted)
+        v.col("name", ui.Box { w: .Fixed(170.0) }) { mut v =>
+            v.field("field", "Name", sharing.name, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move name => .NameShare(move name) }
+            v.on_key(.Enter, ui.Mods {}, .Share)
+        }
+        let (words, ink): (str, grayscale.Ink) = if !problem.is_empty() { (problem.clone(), .Danger) } else { (caution.clone(), .Warning) }
+        t.line(mut v, "words", words, .Fact, ink)
+        if ready && problem.is_empty() { t.button(mut v, "share", if caution.is_empty() { "Share" } else { "Share anyway" }, grayscale.Button { tone: if caution.is_empty() { .Primary } else { .Plain } }, .Share) }
     }
 }
 

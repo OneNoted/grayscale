@@ -10,6 +10,7 @@ pub enum Event {
     Dressed { tones: Option<Tones> }
     Called { screen: str }
     Replaced
+    Peeked { id: u64, sight: folders.Sight }
 }
 
 priv shareable extern service Wake {

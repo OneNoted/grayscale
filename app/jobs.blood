@@ -18,6 +18,7 @@ pub enum Job {
     Settings { job: settings.Job }
     Accounts { job: accounts.Job }
     Files { job: files.Job }
+    Folders { job: folders.Job }
     Serve { job: serve.Job }
     Network { job: network.Job }
     Survey { survey: Survey }
@@ -32,13 +33,13 @@ pub enum Job {
 @derive(Eq, Show)
 pub struct Ticket { pub id: u64, pub account: str, pub job: Job }
 
-pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Ring(_) | .Settings(.Check) }
+pub fn Job.is_aside(job: Job) -> bool { job is .Files(_) | .Folders(_) | .Serve(_) | .Network(_) | .Exits(_) | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .StartService | .ReadDesktop | .Survey(_) | .Accept { .. } | .Ring(_) | .Settings(.Check) }
 
-pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) }
+pub fn Job.is_quiet(job: Job) -> bool { job is .Files(_) | .Folders(_) | .Serve(_) | .Network(_) | .Exits(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) }
 
 pub fn Job.is_tied(job: Job) -> bool {
     match job {
-        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) => true
+        .Connect(_) | .Ping { .. } | .UseExit { .. } | .Change { .. } | .Exits(_) | .Serve(_) | .Survey(_) | .Accept { .. } | .DropShare(_) | .AddShare(_) | .Folders(_) => true
         .Files(inner) => inner is .ReadInbox | .Delete(_)
         .Network(inner) => inner is .ReadLock
         .SignIn | .StartService | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Settings(_) | .Accounts(_) | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
@@ -51,7 +52,7 @@ pub fn Job.is_change(job: Job) -> bool {
         .Files(inner) => inner is .Delete(_)
         .Serve(inner) => inner is .Change { .. }
         .Accounts(inner) => inner is .SignOut | .Remove(_)
-        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
+        .SignIn | .StartService | .Ping { .. } | .OpenPage(_) | .OpenTerminal { .. } | .ReadDesktop | .Remember(_) | .RememberFold(_) | .RememberExits(_) | .Exits(_) | .Folders(_) | .Settings(_) | .Network(_) | .Survey(_) | .Accept { .. } | .Ring(_) | .RememberWishes(_) | .StartAtLogin(_) => false
     }
 }
 
@@ -68,6 +69,7 @@ pub enum Answer {
     Settings { answer: settings.Answer }
     Accounts { answer: accounts.Answer }
     Files { answer: files.Answer }
+    Folders { answer: folders.Answer }
     Serve { answer: serve.Answer }
     Network { answer: network.Answer }
     Surveyed { surveyed: Surveyed }
@@ -108,6 +110,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .Settings(inner) => inner.perform(settings)
         .Accounts(inner) => inner.perform()
         .Files(inner) => inner.perform(settings)
+        .Folders(inner) => inner.perform()
         .Serve(inner) => inner.perform()
         .Network(inner) => inner.perform()
         .Survey(survey) => survey.perform(settings)

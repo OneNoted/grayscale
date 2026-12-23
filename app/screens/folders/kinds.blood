@@ -1,0 +1,38 @@
+namespace grayscale.folders
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Folder, Picture, Words, Playable, Other }
+
+priv const PICTURES: str = " jpg jpeg jpe jfif png webp gif bmp qoi ppm "
+priv const PLAYABLE: str = " mp4 m4v mov mkv avi webm mp3 flac ogg oga ogv opus m4a wav aac pdf heic heif avif tif tiff "
+priv const CLOSED: str = " zip gz tgz xz zst bz2 7z rar tar iso img dmg exe msi apk deb rpm jar doc docx xls xlsx ppt pptx odt ods odp epub raw cr2 cr3 nef arw dng psd ttf otf woff woff2 db sqlite so o a bin dat pyc class wasm "
+
+pub fn ending_of(name: str) -> str {
+    let dot = std.text.rfind(name, ".") ?? 0
+    if dot == 0 || dot + 1 == name.len() { return "" }
+    std.text.lower(name[dot + 1..name.len()])
+}
+
+pub fn kind_of(name: str) -> Kind {
+    let ending = " ${ending_of(name)} "
+    if ending == "  " { return .Words }
+    if PICTURES.contains(ending) { return .Picture }
+    if PLAYABLE.contains(ending) { return .Playable }
+    if CLOSED.contains(ending) { .Other } else { .Words }
+}
+
+@derive(Eq, Show)
+pub struct Item { pub name: str, pub kind: Kind, pub size: u64 = 0, pub changed: i64 = 0 }
+
+pub fn Item.of(found: tailscale.RemoteItem) -> Item {
+    match found {
+        .Folder(name) => Item { name: name.clone(), kind: .Folder }
+        .File { name, size, changed } => Item { name: name.clone(), kind: kind_of(name), size: size ?? 0, changed: if changed is .Some(at) { at.ns } else { 0 } }
+    }
+}
+
+pub fn shown_name(share: str) -> str {
+    if share.is_empty() { return "" }
+    let first = std.text.decode_char(share, 0).len
+    "${std.text.upper(share[0..first])}${share[first..share.len()]}"
+}

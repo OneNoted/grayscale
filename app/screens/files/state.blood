@@ -17,7 +17,10 @@ pub enum Dialog {
     None
     Send { sending: Sending }
     Folder { picker: Picker }
+    Share { sharing: Sharing }
 }
+
+pub struct Sharing { pub picker: Picker, pub name: str = "", pub taken: Vec<str> = [], pub looked: Option<(str, grayscale.FolderCheck)> = .None }
 
 @derive(Eq, Show)
 pub enum Command { Start { load: Load }, Stop { id: u64 }, Drop { id: u64 } }
@@ -45,6 +48,11 @@ pub enum Msg {
     Aim { aim: Aim }
     Save { name: str }
     SaveAll
+    Look { name: str }
+    Fetch { at: str, path: Vec<str>, size: u64 }
+    ShareFolder { taken: Vec<str> }
+    NameShare { name: str }
+    Share
     AskDelete { name: str }
     Delete { name: str }
     ChangeFolder
@@ -69,5 +77,10 @@ pub fn State.try_at(s: State, name: str) -> Option<view Transfer> {
     for i in 0..s.transfers.len() {
         if s.transfers[i].is_save() && s.transfers[i].load.name == name { return .Some(s.transfers[i]) }
     }
+    .None
+}
+
+pub fn State.fetching(s: State, path: Vec<str>) -> Option<view Transfer> {
+    for i in 0..s.transfers.len() { if s.transfers[i].load.errand is .Fetch { path: other, .. } && other == path { return .Some(s.transfers[i]) } }
     .None
 }

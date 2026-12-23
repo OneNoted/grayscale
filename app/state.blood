@@ -26,6 +26,7 @@ pub struct State {
     pub devices: devices.State = devices.State {}
     pub exits: exits.State = exits.State {}
     pub files: files.State = files.State {}
+    pub folders: folders.State = folders.State {}
     pub serve: serve.State = serve.State {}
     pub exposed: exposed.State = exposed.State {}
     pub network: network.State = network.State {}
@@ -59,6 +60,8 @@ pub enum Msg {
     Devices { msg: devices.Msg }
     Exits { msg: exits.Msg }
     Files { msg: files.Msg }
+    Folders { msg: folders.Msg }
+    Peeked { news: folders.News }
     Serve { msg: serve.Msg }
     Exposed { msg: exposed.Msg }
     Network { msg: network.Msg }
@@ -112,6 +115,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Devices(inner) => s.grant_all(devices.update(mut s.devices, move inner, s.world), mut cmds)
         .Exits(inner) => s.grant_all(exits.update(mut s.exits, move inner, s.world), mut cmds)
         .Files(inner) => s.grant_all(files.update(mut s.files, move inner, s.world), mut cmds)
+        .Folders(inner) => s.grant_all(folders.update(mut s.folders, move inner, s.world), mut cmds)
+        .Peeked(news) => s.grant_all(s.folders.hear(move news, s.world), mut cmds)
         .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
         .Exposed(inner) => if exposed.update(mut s.exposed, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Network(inner) => s.grant_all(network.update(mut s.network, move inner), mut cmds)
@@ -119,7 +124,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
         .Resized(info) => {
-            s.world.window = Viewport { w: info.w, h: info.h, ..s.world.window }
+            s.world.window = Viewport { w: info.w, h: info.h, scale: info.scale, ..s.world.window }
             s.arrange()
             s.bell.front = info.focused
             if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
@@ -135,6 +140,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             .Stale => {}
         }
     }
+    s.make_room()
 }
 
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
@@ -191,6 +197,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         }
         .Replaced => s.grant(.Quit, mut cmds)
         .Files(news) => s.grant_all(s.files.hear(move news, s.shows(.Files)), mut cmds)
+        .Peeked { .. } => {}
     }
 }
 
@@ -210,6 +217,16 @@ priv fn State.arrange(mut s: State) {
     s.devices.arrange(s.world)
     s.exits.arrange(s.world)
     s.files.arrange(s.world)
+    s.folders.arrange(s.world)
+}
+
+priv fn State.make_room(mut s: State) {
+    if s.screen is .Files { if s.folders.is_viewing() == s.world.window.viewing { return } } else {
+        s.folders.rest()
+        if !s.world.window.viewing { return }
+    }
+    s.world.window.viewing = s.folders.is_viewing()
+    s.arrange()
 }
 
 priv fn State.shut(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -231,6 +248,7 @@ priv fn State.forget(mut s: State) {
     s.devices = devices.State { order: s.devices.order }
     s.exits = exits.State {}
     s.files.forget()
+    s.folders.forget()
     s.serve = serve.State { home: s.serve.home.clone() }
     s.network.lock = .Unread
     s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked) }
@@ -258,6 +276,7 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 priv fn linked(screen: Screen, part: str, w: World) -> Option<Ask> {
     match screen {
+        .Files if part == "folders" => .Some(.Folders(.Show(true)))
         .Files if part == "send" => .Some(.Files(.Send(.None)))
         .Files if part == "folder" => .Some(.Files(.ChangeFolder))
         .Files => { for peer in w.devices() { if peer.name == part { return .Some(.Files(.Send(.Some(peer.id.clone())))) } }; .None }
@@ -296,6 +315,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
         .Settings(inner) => settings.settle(mut s.settings, inner)
         .Accounts(inner) => if accounts.settle(mut s.world, inner, at) is .Some(ask) { s.grant(ask, mut cmds) }
         .Files(inner) => s.grant_all(s.files.settle(inner.clone(), s.world, s.shows(.Files)), mut cmds)
+        .Folders(inner) => s.folders.settle(inner)
         .Serve(inner) => s.grant_all(s.serve.settle(inner.clone(), s.world), mut cmds)
         .Network(inner) => s.network.settle(inner.clone(), s.world.now)
         .Surveyed(surveyed) => s.see(surveyed)
@@ -353,10 +373,15 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
                 s.grant(.UseExit(choice.clone()), mut cmds)
             }
         }
-        .Roll(dy) => if s.screen is .Exits { cmds.send(.Exits(.Scroll(dy))) } else if s.screen is .Devices { cmds.send(.Devices(.Scroll(dy))) }
+        .Roll(dy) => match s.screen {
+            .Exits => cmds.send(.Exits(.Scroll(dy)))
+            .Devices => cmds.send(.Devices(.Scroll(dy)))
+            .Files => cmds.send(.Folders(.Scroll(dy)))
+            .Overview | .Serve | .Exposure | .Network | .Accounts | .Settings => {}
+        }
         .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
-        .FindDevice => s.grant(.Devices(.Seek), mut cmds)
+        .FindDevice => if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) } else { s.grant(.Devices(.Seek), mut cmds) }
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
             focus_when_shown(palette.field(), mut cmds)
@@ -398,6 +423,8 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Refresh(job) => { s.world.disregard(job); s.issue(move job) }
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
+        .Folders(msg) => s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
+        .Later { ms, ask: next } => cmds.after(std.time.millis(ms), .Ask(next.get()))
         .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
         .Network(msg) => s.grant_all(network.update(mut s.network, move msg), mut cmds)
         .Fine(finding) => {
@@ -431,6 +458,7 @@ priv fn focus_when_shown(id: ui.Id, mut cmds: ui.Cmds<Msg>) {
 priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.exits.look(s.world, s.shows(.Exits)), mut cmds)
     s.grant_all(s.files.look(s.world, s.shows(.Files)), mut cmds)
+    s.grant_all(s.folders.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
     s.grant_all(s.network.look(s.world, s.shows(.Network)), mut cmds)
     s.survey(s.world.is_survey_due(if s.shows(.Exposure) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
@@ -510,10 +538,11 @@ priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
     }
     if job is .DropShare(share) {
         let again = Offer { label: "Undo", icon: .Undo, ask: .Run(.AddShare(share.clone())) }
-        s.show(Toast { id: 0, words: "Stopped sharing ${share.path}", ink: .Success, undo: .None, offer: .Some(move again) }, mut cmds)
+        s.show(Toast { id: 0, words: "Stopped sharing ${s.files.places.short(share.path)}.", ink: .Success, undo: .None, offer: .Some(move again) }, mut cmds)
     }
     if job is .StartAtLogin(on) { s.world.at_login = on }
-    if job is .AddShare(share) { s.say("Sharing ${share.path} again.", .Success, .None, mut cmds) }
+    if job is .AddShare(share) { s.say("Sharing ${s.files.places.short(share.path)} as “${share.name}”.", .Success, .None, mut cmds) }
+    if job is .AddShare(_) | .DropShare(_) { s.start_job(.Folders(.ReadOwn)) }
     if job is .Change { edit, undo } {
         s.settings.saved(edit)
         let back: Option<Ask> = match undo { .Some(edit) => .Some(.Change(edit.clone())), .None => .None }

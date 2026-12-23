@@ -1,0 +1,122 @@
+namespace grayscale.folders
+
+pub const EASY: u64 = 25_000_000
+priv const START: u64 = 131_072
+priv const MOST: u64 = 200_000_000
+
+@derive(Eq, Show)
+pub enum Source { Shared { path: Vec<str> }, Waiting { name: str } }
+
+@derive(Eq, Show)
+pub enum Errand {
+    Find { tailnet: str }
+    List { path: Vec<str> }
+    Tile { source: Source, bytes: u64, side: u64, sharp: bool }
+    Sheet { source: Source, bytes: u64, size: preview.Size }
+    Read { source: Source, name: str, bytes: u64 }
+}
+
+@derive(Eq, Show)
+pub struct Glance { pub id: u64, pub at: str, pub account: str = "", pub errand: Errand }
+
+pub enum Sight {
+    Found { shares: Vec<tailscale.RemoteShare>, silent: Vec<str> }
+    Listed { items: Vec<Item> }
+    Drawn { picture: preview.Picture, soft: bool }
+    Read { words: Words }
+    Unclear
+    Heavy
+    Silent { why: str }
+    Barred
+    Stopped
+}
+
+pub fn Glance.perform(g: Glance, stop: std.sync.WaitFlag) -> Sight needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } {
+    if stop.is_set() { return .Stopped }
+    try {
+        match g.errand {
+            .Find(tailnet) => {
+                let known = tailscale.Status { tailnet: tailnet.clone(), may_open_folders: true }
+                if tailscale.shared_folders(g.at, known, stop)? is .Some(found) { .Found { shares: found.shares.clone(), silent: found.silent.clone() } } else { .Stopped }
+            }
+            .List(path) => if tailscale.list_folder(g.at, path, stop)? is .Some(items) { .Listed([Item.of(item) for item in items]) } else { .Stopped }
+            .Tile { source, bytes, side, sharp } => g.draw_tile(source, bytes, side, sharp, stop)?
+            .Sheet { source, bytes, size } => {
+                if bytes > MOST { return .Heavy }
+                let .Some(whole) = g.take(source, 0, bytes, stop)? else { return .Stopped }
+                drawn(whole, size, preview.read_notes(whole).turn)
+            }
+            .Read { source, name, bytes } => {
+                let .Some(piece) = g.piece(source, 0, WORDS_LIMIT, stop)? else { return .Stopped }
+                if read_words(name, piece.bytes, bytes) is .Some(words) { .Read(words.clone()) } else { .Unclear }
+            }
+        }
+    } catch {
+        tailscale.ShareError.NotAllowed => .Barred
+        tailscale.ShareError.BadName | tailscale.ShareError.NameTaken | tailscale.ShareError.NotFound | tailscale.ShareError.BadFolder(_) => .Silent("The device gave an answer that made no sense.")
+        error => .Silent(why_silent(error))
+    }
+}
+
+priv fn why_silent(error: tailscale.ApiError) -> str {
+    match error {
+        .Refused { status, .. } if status == 404 => "It isn’t there any more."
+        .Refused { status, .. } if status == 403 => "You don’t have permission to open it."
+        .Refused { .. } | .TimedOut => "The device didn’t answer. It may be asleep."
+        .Offline => "Tailscale’s shared folders can’t be reached."
+        .Conflict => "This device switched accounts."
+        .Garbled(_) => "The device gave an answer that made no sense."
+        .Forbidden(_) => "Only the operator of this device can open received files."
+    }
+}
+
+priv fn drawn(bytes: [u8], size: preview.Size, turn: u64) -> Sight {
+    let picture = try preview.open_turned(bytes, size, turn)
+    match move picture {
+        .Ok(picture) => .Drawn { picture: move picture, soft: false }
+        .Err(why) => if why is .TooBig { .. } && !(size is .Cover(_)) { .Heavy } else { .Unclear }
+    }
+}
+
+priv fn Glance.draw_tile(g: Glance, source: Source, bytes: u64, side: u64, sharp: bool, stop: std.sync.WaitFlag) -> Sight
+    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError }
+{
+    let size = preview.Size.Cover(side)
+    let .Some(start) = g.take(source, 0, std.num.min(bytes, START), stop)? else { return .Stopped }
+    let notes = preview.read_notes(start)
+    if !sharp && notes.small is .Some(span) {
+        let small = drawn(start[span.from..span.to], size, notes.turn)
+        if move small is .Drawn { picture, .. } {
+            let soft = std.num.min(picture.w, picture.h) * 2 < side
+            return .Drawn { picture: move picture, soft }
+        }
+    }
+    if start.len() >= bytes { return drawn(start, size, notes.turn) }
+    if bytes > EASY { return .Heavy }
+    let .Some(rest) = g.take(source, start.len(), bytes - start.len(), stop)? else { return .Stopped }
+    if source is .Waiting(_) { return drawn(rest, size, notes.turn) }
+    std.Vec.append_copy(mut start, rest)
+    drawn(start, size, notes.turn)
+}
+
+priv fn Glance.take(g: Glance, source: Source, from: u64, length: u64, stop: std.sync.WaitFlag) -> Option<Vec<u8>>
+    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError }
+{
+    let .Some(piece) = g.piece(source, from, length, stop)? else { return .None }
+    .Some(piece.bytes)
+}
+
+priv fn Glance.piece(g: Glance, source: Source, from: u64, length: u64, stop: std.sync.WaitFlag) -> Option<tailscale.Piece>
+    needs { tailscale.Daemon, std.sys.Net, std.sys.Poll } fails { tailscale.ApiError }
+{
+    match source {
+        .Shared(path) => tailscale.read_remote(g.at, path, from, length, stop)?
+        .Waiting(name) => {
+            if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }
+            let .Some(bytes) = tailscale.read_waiting(name, from + length, stop)? else { return .None }
+            if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }
+            let whole = bytes.len()
+            .Some(tailscale.Piece { bytes, whole })
+        }
+    }
+}

@@ -28,7 +28,7 @@ pub enum Journey {
 }
 
 @derive(Copy, Eq)
-pub struct Viewport { pub w: f32, pub h: f32, pub folded: bool = false }
+pub struct Viewport { pub w: f32, pub h: f32, pub scale: f32 = 1.0, pub folded: bool = false, pub viewing: bool = false }
 
 pub struct World {
     pub link: Link = .Looking
@@ -181,7 +181,7 @@ pub const RAIL: f32 = 64.0
 
 pub fn World.is_narrow(w: World) -> bool { w.window.w < 940.0 }
 
-pub fn World.is_folded(w: World) -> bool { w.window.folded || w.is_narrow() }
+pub fn World.is_folded(w: World) -> bool { w.window.folded || w.window.viewing || w.is_narrow() }
 
 pub fn World.is_short(w: World) -> bool { w.window.h < 600.0 }
 

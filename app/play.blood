@@ -3,15 +3,17 @@ namespace grayscale
 priv const FRAME_NS: u64 = 8_000_000
 priv const SETTLE_NS: u64 = 900_000_000
 
-pub struct Play { steps: Vec<str>, at: u64 = 0, due: u64 = 0 }
+pub struct Play { steps: Vec<str>, quits: bool, at: u64 = 0, due: u64 = 0 }
 
-pub fn Play.of(words: str) -> Play { Play { steps: [step.clone() for step in words.split(" ") if !step.is_empty()] } }
+pub fn Play.of(words: str, quits: bool) -> Play { Play { steps: [step.clone() for step in words.split(" ") if !step.is_empty()], quits } }
+
+pub fn Play.is_on(p: Play) -> bool { p.at < p.steps.len() || (p.quits && !p.steps.is_empty()) }
 
 pub fn Play.turn(mut p: Play, mut window: ui.Window, is_open: bool) needs { ui.WindowHost, std.sys.Clock } {
     let now = std.sys.Clock.now()
     if p.due == 0 || !is_open { p.due = now + SETTLE_NS }
     if now >= p.due {
-        if p.at >= p.steps.len() { let _ = window.post_event(ui.engine.EV_QUIT, 0, 0, 0); return }
+        if p.at >= p.steps.len() { if p.quits { let _ = window.post_event(ui.engine.EV_QUIT, 0, 0, 0) }; return }
         p.due = now + play(p.steps[p.at], mut window)
         p.at += 1
     }

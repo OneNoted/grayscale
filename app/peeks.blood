@@ -1,0 +1,46 @@
+namespace grayscale
+
+pub linear struct Peek { glance: folders.Glance, halt: std.sync.Shared<std.sync.WaitFlag> }
+
+pub fn Peek.release(move p: Peek) {
+    let Peek { halt, .. } = move p
+    halt.release()
+}
+
+pub fn Halts.mind(mut h: Halts, peeks: std.sync.Channel<Peek>, command: folders.Command) {
+    match command {
+        .Start(glance) => match peeks.try_send(Peek { glance: glance.clone(), halt: h.hold(glance.id) }) {
+            .Ok(_) => {}
+            .Err(.Full { item }) | .Err(.Closed { item }) => item.release()
+        }
+        .Stop(id) => h.stop(id)
+        .Drop(id) => h.drop(id)
+    }
+}
+
+pub fn peek(mailbox: Mailbox, peeks: std.sync.Channel<Peek>) needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, Wake } {
+    loop {
+        let peek = peeks.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let Peek { glance, halt } = move peek
+        let id = glance.id
+        let sight = halt.with { flag => glance.perform(flag) }
+        halt.release()
+        mailbox.post(.Peeked { id, sight: move sight })
+    }
+}
+
+priv fn hang(id: u64, move sight: folders.Sight, mut runner: ui.app.Runner<ui.app.Main, Msg>) -> folders.News needs { ui.WindowHost } {
+    match move sight {
+        .Drawn { picture, soft } => {
+            let image = ui.ImageId.none()
+            let _ = runner.with_window(ui.app.MAIN) { mut window => image = window.upload_image(picture.pixels, picture.w, picture.h) }
+            .Hung { id, image, w: picture.w, h: picture.h, from_w: picture.from_w, from_h: picture.from_h, soft }
+        }
+        other => .Came { id, sight: move other }
+    }
+}
+
+priv fn clear_away(images: Vec<ui.ImageId>, mut runner: ui.app.Runner<ui.app.Main, Msg>) needs { ui.WindowHost } {
+    if images.is_empty() { return }
+    let _ = runner.with_window(ui.app.MAIN) { mut window => for image in images { window.release_image(image) } }
+}

@@ -1,0 +1,65 @@
+namespace grayscale.folders
+
+pub const WORDS_LIMIT: u64 = 1_048_576
+
+@derive(Copy, Eq, Show)
+pub struct Mark { pub end: u32, pub tone: syntax.Tone }
+
+@derive(Copy, Eq, Show)
+pub struct Line { pub from: u32, pub to: u32, pub marks: u32 }
+
+@derive(Eq, Show)
+pub struct Words { pub text: str = "", pub lines: Vec<Line> = [], pub marks: Vec<Mark> = [], pub whole: u64 = 0 }
+
+pub fn Words.is_cut(w: Words) -> bool { w.whole > WORDS_LIMIT }
+
+pub fn read_words(name: str, bytes: [u8], whole: u64) -> Option<Words> {
+    if bytes[0..std.num.min(bytes.len(), 8_192)].find_byte(0, std.num.min(bytes.len(), 8_192), 0) < std.num.min(bytes.len(), 8_192) { return .None }
+    let text = std.text.from_utf8_lossy(bytes).replace("\r\n", "\n").replace("\t", "    ")
+    let words = Words { whole }
+    let lexer = syntax.start(language_of(name, text))
+    let spans: Vec<syntax.Span> = []
+    let from: u64 = 0
+    while from < text.len() {
+        let to = text.find_from("\n", from) ?? text.len()
+        let line: view str = text[from..to]
+        spans.clear()
+        syntax.lex_line(mut lexer, line, mut spans)
+        words.lines.push(Line { from: from.to_u32(), to: to.to_u32(), marks: words.marks.len().to_u32() })
+        for span in spans { words.marks.push(Mark { end: (from + span.end).to_u32(), tone: span.tone }) }
+        from = to + 1
+    }
+    words.text = move text
+    .Some(move words)
+}
+
+priv fn language_of(name: str, text: str) -> str {
+    let ending = ending_of(name)
+    if ending.is_empty() && text.starts_with("#!") {
+        let first = text[0..text.find("\n") ?? text.len()].clone()
+        return if first.contains("python") { "py" } else if first.contains("node") { "js" } else if first.contains("sh") { "sh" } else { "" }
+    }
+    match ending { "service" | "conf" | "env" => "sh", "h" => "c", "yml" | "yaml" | "toml" | "md" | "txt" | "log" | "csv" => "", _ => ending }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Strip { pub line: u32, pub from: u32, pub to: u32 }
+
+pub fn Words.wrapped(w: Words, across: u64) -> Vec<Strip> {
+    let strips: Vec<Strip> = []
+    for i in 0..w.lines.len() {
+        let line = w.lines[i]
+        let from = line.from.to_u64()
+        let to = line.to.to_u64()
+        while to - from > across {
+            let limit = w.text.floor_char_boundary(from + across)
+            let cut = limit
+            for at in 0..std.num.min(across / 3, limit - from) { if w.text.byte(limit - 1 - at) == ' ' { cut = limit - at; break } }
+            if cut <= from { cut = std.num.min(from + across, to) }
+            strips.push(Strip { line: i.to_u32(), from: from.to_u32(), to: cut.to_u32() })
+            from = cut
+        }
+        strips.push(Strip { line: i.to_u32(), from: from.to_u32(), to: to.to_u32() })
+    }
+    move strips
+}

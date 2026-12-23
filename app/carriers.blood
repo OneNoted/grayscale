@@ -19,20 +19,31 @@ pub fn Halts.new() -> Halts { Halts { list: Vec.new_linear<Halt>() } }
 pub fn Halts.obey(mut h: Halts, orders: std.sync.Channel<Order>, command: files.Command) {
     match command {
         .Start(load) => {
-            let flag = std.sync.Shared.new(std.sync.WaitFlag.new())
-            match orders.try_send(Order { load: load.clone(), halt: flag.share() }) {
+            match orders.try_send(Order { load: load.clone(), halt: h.hold(load.id) }) {
                 .Ok(_) => {}
                 .Err(.Full { item }) | .Err(.Closed { item }) => item.release()
             }
-            h.list.push_linear(Halt { id: load.id, flag })
         }
-        .Stop(id) => for i in 0..h.list.len_linear() { if h.list[i].id == id { h.list[i].flag.with { flag => flag.notify_all() } } }
-        .Drop(id) => for i in 0..h.list.len_linear() {
-            if h.list[i].id != id { continue }
-            let halt = h.list.swap_remove(i) catch { std.NotFound { .. } => return }
-            halt.release()
-            return
-        }
+        .Stop(id) => h.stop(id)
+        .Drop(id) => h.drop(id)
+    }
+}
+
+pub fn Halts.hold(mut h: Halts, id: u64) -> std.sync.Shared<std.sync.WaitFlag> {
+    let flag = std.sync.Shared.new(std.sync.WaitFlag.new())
+    let held = flag.share()
+    h.list.push_linear(Halt { id, flag })
+    move held
+}
+
+pub fn Halts.stop(h: Halts, id: u64) { for i in 0..h.list.len_linear() { if h.list[i].id == id { h.list[i].flag.with { flag => flag.notify_all() } } } }
+
+pub fn Halts.drop(mut h: Halts, id: u64) {
+    for i in 0..h.list.len_linear() {
+        if h.list[i].id != id { continue }
+        let halt = h.list.swap_remove(i) catch { std.NotFound { .. } => return }
+        halt.release()
+        return
     }
 }
 
@@ -48,7 +59,7 @@ pub fn Halts.close(move h: Halts) {
     list.drain_with { move halt => halt.release() }
 }
 
-pub fn carry(mailbox: Mailbox, orders: std.sync.Channel<Order>) needs { tailscale.Daemon, std.sys.Clock, std.sys.Fs, Wake } {
+pub fn carry(mailbox: Mailbox, orders: std.sync.Channel<Order>) needs { tailscale.Daemon, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, Wake } {
     loop {
         let order = orders.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let Order { load, halt } = move order

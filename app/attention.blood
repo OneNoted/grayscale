@@ -292,6 +292,10 @@ priv fn notice_key(this: tailscale.Peer, now: std.time.Timestamp, mut found: Vec
     if at is .Some(end) && end.ns - now.ns <= KEY_WARNING_NS { found.push(Finding { id: "key ${this.key_expiry}", fact: .KeyExpires(end), remedy: .SignInAgain }) }
 }
 
+pub fn warning_about(danger: Danger) -> str {
+    match danger { .Home => "This holds your whole home folder.", .Secrets(names) => "This folder holds ${overview.listed(names)}." }
+}
+
 priv const SECRET_FOLDERS: [str; 4] = [".ssh", ".gnupg", ".aws", ".kube"]
 priv const KEY_NAMES: [str; 8] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk", "key.pem", "privkey.pem"]
 priv const KEY_ENDINGS: [str; 4] = ["-key.pem", ".p12", ".pfx", ".ppk"]
