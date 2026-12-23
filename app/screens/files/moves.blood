@@ -45,9 +45,9 @@ priv fn draw_move(one: Moving, t: grayscale.Theme, width: f32, mut v: ui.View<Ms
     let right = v.measure_text(value, grayscale.Type.Fact.font())
     let room = std.f32.max(width - right - v.measure_text(fact, grayscale.Type.Fact.font()) - 90.0, 80.0)
     let short = grayscale.shortened(mut v, name, grayscale.Type.Label.font(), room)
-    v.col(key, ui.Box { h: .Fixed(50.0), gap: 4.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 6.0 } }) { mut v =>
+    v.col(key, ui.Box { h: .Fixed(50.0), gap: 4.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 6.0 } }) { mut v =>
         v.describe(0, "$name $fact, $value")
-        v.row("line", ui.Box { h: .Fixed(28.0), gap: 10.0, align: .Center }) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(28.0), gap: 10.0, align: .Center, pad: ui.Insets { right: if one.stop is .Some(_) { 0.0 } else { grayscale.REACH } } }) { mut v =>
             t.word(mut v, "name", short, .Label, .Text)
             t.line(mut v, "fact", fact, .Fact, .Muted)
             t.word(mut v, "value", value, .Fact, .Secondary)

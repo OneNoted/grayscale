@@ -190,7 +190,16 @@ test "another account starts without the folders of the last one" {
     let other = network(.Running)
     other.this = .Some(device("n77", "studio", true))
     synced(mut s, move other)
-    assert s.folders.rooms.is_empty() && s.folders.others is .Unread && s.folders.running.is_empty()
+    assert s.folders.rooms.is_empty() && s.folders.others is .Barred && s.folders.running.is_empty()
+    let open = inside(pictures(4))
+    hang_all(mut open, 340)
+    let last = open.folders.running[0].id
+    let next = network(.Running)
+    next.this = .Some(device("n77", "studio", true))
+    next.may_open_folders = true
+    synced(mut open, move next)
+    assert open.folders.rooms.is_empty() && open.folders.others is .Unread && open.folders.album.shots.is_empty()
+    assert open.folders.running.len() == 1 && open.folders.running[0].errand is .Find(_) && open.folders.running[0].id != last
 }
 
 test "the viewer keeps the picture and its two neighbours, and stops at both ends" {
