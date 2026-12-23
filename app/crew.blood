@@ -1,15 +1,16 @@
 namespace grayscale
 
 @derive(Copy)
-enum Duty { Poll, Listen, Work, Assist, Carry, Peek, Heed }
+enum Duty { Poll, Listen, Work, Assist, Carry, Peek, Heed, Ring }
 
-const CREW: [Duty; 13] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry, .Peek, .Peek, .Peek, .Heed]
+const CREW: [Duty; 14] = [.Poll, .Listen, .Work, .Assist, .Assist, .Assist, .Carry, .Carry, .Carry, .Peek, .Peek, .Peek, .Heed, .Ring]
 priv const GRACE_NS: u64 = 250_000_000
 
 pub struct Lines {
     inbox: std.sync.Channel<Event>
     jobs: std.sync.Channel<Ticket>
     aside: std.sync.Channel<Ticket>
+    rings: std.sync.Channel<Ticket>
     orders: std.sync.Channel<Order>
     peeks: std.sync.Channel<Peek>
     nudges: std.sync.Channel<bool>
@@ -28,6 +29,7 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
         inbox: std.sync.Channel.unbounded<Event>()
         jobs: std.sync.Channel.unbounded<Ticket>()
         aside: std.sync.Channel.unbounded<Ticket>()
+        rings: std.sync.Channel.unbounded<Ticket>()
         orders: std.sync.Channel.unbounded<Order>()
         peeks: std.sync.Channel.unbounded<Peek>()
         nudges: std.sync.Channel.new<bool>(1)
@@ -43,12 +45,13 @@ pub fn Lines.open(every_ms: u64, greeters: u64 = 0) -> Lines {
 }
 
 pub fn Lines.close(move l: Lines) {
-    let Lines { inbox, jobs, aside, orders, peeks, nudges, window, stop, quit, idle, .. } = move l
+    let Lines { inbox, jobs, aside, rings, orders, peeks, nudges, window, stop, quit, idle, .. } = move l
     orders.close_drain { move order => Order.release(move order) }
     peeks.close_drain { move peek => Peek.release(move peek) }
     inbox.release()
     jobs.release()
     aside.release()
+    rings.release()
     nudges.release()
     window.release_atomic()
     stop.close()
@@ -63,7 +66,7 @@ pub fn Lines.keep_pace(l: Lines, every_ms: u64) {
 pub fn Lines.keep_carrying(l: Lines, carries: bool) { l.carrying.store(if carries { 1 } else { 0 }, .Release) }
 
 pub fn Lines.send(l: Lines, move ticket: Ticket) {
-    let _ = if ticket.job.is_aside() { l.aside.try_send(move ticket) } else { l.jobs.try_send(move ticket) }
+    let _ = if ticket.job is .Ring(_) { l.rings.try_send(move ticket) } else if ticket.job.is_aside() { l.aside.try_send(move ticket) } else { l.jobs.try_send(move ticket) }
 }
 
 fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str, hush: i32 = -1)
@@ -79,10 +82,11 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str, hush: i32 
                 .Work => work(mailbox, l.jobs, l.nudges, l.quit, settings)
                 .Assist => work(mailbox, l.aside, l.nudges, l.quit, settings)
                 .Peek => peek(mailbox, l.peeks, l.purse)
-                .Carry | .Poll | .Listen | .Heed => carry(mailbox, l.orders)
+                .Carry | .Poll | .Listen | .Heed | .Ring => carry(mailbox, l.orders)
             }
         }
         .Heed => heed(mailbox, options.wardrobe, l.stop)
+        .Ring => mind_notices(mailbox, l.rings, l.stop)
     }
     mailbox.close()
     l.sign_off()
@@ -100,6 +104,7 @@ priv fn Lines.sign_off(l: Lines) { if l.busy.fetch_sub(1, .AcqRel) == 1 { l.idle
 pub fn Lines.dismiss(l: Lines, code: u8, door: str = "") needs { std.sys.Process, std.sys.Unix, std.sys.Net } {
     l.jobs.close()
     l.aside.close()
+    l.rings.close()
     l.orders.close()
     l.peeks.close()
     l.nudges.close()

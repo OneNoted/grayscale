@@ -6,12 +6,12 @@ test "a notification is one call with its words as they are, and a desktop witho
         defer std.r#test.TempDir.close_quiet(move folder)
         let note = folder.join("note")?
         let notice = grayscale.Notice { topic: .Files, title: "A file arrived", body: "\"$$(id)\"; `x` & <b>" }
-        provide { Recorded(note.clone(), true) } { assert grayscale.ring(notice) == .Rang(true) }
+        provide { Recorded(note.clone(), true) } { assert grayscale.ring(notice) == .Some(1) }
         assert words_in(note).lines() == [
             "busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i"
-            "Grayscale", "0", "grayscale", "A file arrived", "\"$$(id)\"; `x` &amp; &lt;b&gt;", "0", "1", "desktop-entry", "s", "grayscale", "-1"
+            "Grayscale", "0", "grayscale", "A file arrived", "\"$$(id)\"; `x` &amp; &lt;b&gt;", "2", "default", "Open", "1", "desktop-entry", "s", "grayscale", "-1"
         ]
-        provide { Recorded(note.clone(), false) } { assert grayscale.ring(notice) == .Rang(false) }
+        provide { Recorded(note.clone(), false) } { assert grayscale.ring(notice) is .None }
     }
 }
 

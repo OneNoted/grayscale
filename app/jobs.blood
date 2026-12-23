@@ -115,7 +115,7 @@ pub fn Job.perform(job: Job, settings: str) -> Answer needs { tailscale.Daemon, 
         .Network(inner) => inner.perform()
         .Survey(survey) => survey.perform(settings)
         .Accept { account, finding, now } => accept(settings, account, finding, now)
-        .Ring(notice) => ring(notice)
+        .Ring(notice) => .Rang(ring(notice) is .Some(_))
         .RememberWishes(wishes) => remember_wishes(settings, wishes)
         .StartAtLogin(on) => start_at_login(settings, on)
         .DropShare(folder) => share(folder, false)

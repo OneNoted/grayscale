@@ -1,0 +1,74 @@
+namespace grayscale
+
+struct Shown { id: u64, screen: str, until: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Click { pub id: u64, pub opens: bool }
+
+priv const LONGEST_S: u64 = 60
+priv const GLIMPSE_NS: u64 = 200_000_000
+priv const LONGEST_LINE: u64 = 65_536
+pub const BUSCTL: str = "busctl"
+
+pub fn mind_notices(mailbox: Mailbox, rings: std.sync.Channel<Ticket>, stop: std.sync.WaitFlag, busctl: str = BUSCTL) needs { Wake, std.sys.Clock, std.sys.Process } {
+    loop {
+        let ticket = rings.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let shown: Vec<Shown> = []
+        let listener = if stop.is_set() { nobody() } else { hear_clicks(busctl) }
+        announce(mailbox, ticket, busctl, mut shown)
+        let .Some(child) = move listener else { continue }
+        follow_clicks(mailbox, rings, stop, busctl, mut child, mut shown)
+        child.abort()
+    }
+}
+
+priv fn nobody() -> Option<std.sys.IoChild> { .None }
+
+priv fn hear_clicks(busctl: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let command = std.sys.command("timeout")
+    for word in ["$LONGEST_S", busctl.clone(), "--user", "--json=short", "--match=type='signal',interface='org.freedesktop.Notifications'", "monitor"] { std.sys.arg(mut command, word) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let child: Option<std.sys.IoChild> = try std.sys.spawn_io(command, options)
+    move child
+}
+
+priv fn announce(mailbox: Mailbox, ticket: Ticket, busctl: str, mut shown: Vec<Shown>) needs { Wake, std.sys.Clock, std.sys.Process } {
+    let .Ring(notice) = ticket.job else { return }
+    let id = ring(notice, busctl)
+    if id is .Some(id) && id > 0 { shown.push(Shown { id, screen: notice.screen.clone(), until: std.sys.Clock.now() + LONGEST_S * 1_000_000_000 }) }
+    mailbox.post(.Finished { ticket: ticket.id, answer: .Rang(id is .Some(_)), at: std.sys.Clock.now() })
+}
+
+priv fn follow_clicks(mailbox: Mailbox, rings: std.sync.Channel<Ticket>, stop: std.sync.WaitFlag, busctl: str, mut child: std.sys.IoChild, mut shown: Vec<Shown>)
+    needs { Wake, std.sys.Clock, std.sys.Process }
+{
+    let heard = std.bytes.Bytes.new()
+    while !shown.is_empty() && !stop.is_set() {
+        while rings.try_recv() is .Ok(ticket) { announce(mailbox, ticket, busctl, mut shown) }
+        let got = child.read_stdout_within(mut heard, GLIMPSE_NS) catch { e => { if e.kind is .TimedOut { 1 } else { 0 } } }
+        if got == 0 || heard.len() > LONGEST_LINE { return }
+        let words = std.text.from_utf8(heard.view_of().to_vec()) catch { std.Malformed { .. } => { return } }
+        let lines = words.split("\n")
+        for i in 0..lines.len() - 1 {
+            let .Some(click) = read_click(lines[i]) else { continue }
+            for one in shown { if one.id == click.id && click.opens { mailbox.post(.Called(one.screen.clone())) } }
+            shown.retain { one => one.id != click.id }
+        }
+        heard.clear()
+        heard.push_str(lines[lines.len() - 1])
+        let now = std.sys.Clock.now()
+        shown.retain { one => one.until > now }
+    }
+}
+
+pub fn read_click(line: str) -> Option<Click> {
+    let found: Option<Click> = try {
+        let c = std.json.Cursor.new(std.bytes.of_str(line))
+        let member = c.str_or("member", "")?
+        if member != "ActionInvoked" && member != "NotificationClosed" { return .None }
+        let .Some(data) = c.field("payload")?.opt_field("data")? else { return .None }
+        let .Some(first) = data.next_elem()? else { return .None }
+        .Some(Click { id: first.as_u64()?, opens: member == "ActionInvoked" })
+    } catch { std.json.Bad { .. } => .None }
+    found
+}

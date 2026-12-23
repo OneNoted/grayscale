@@ -32,7 +32,7 @@ fn Watcher.turn(mut w: Watcher, name: str, online: bool) { for peer in mut w.net
 
 fn Watcher.rung(mut w: Watcher) -> Vec<str> {
     let words: Vec<str> = []
-    for ticket in w.state.jobs { if ticket.job is .Ring(notice) { words.push(if notice.body.is_empty() { notice.title.clone() } else { "${notice.title}: ${notice.body}" }) } }
+    for ticket in w.state.jobs { if ticket.job is .Ring(notice) { assert grayscale.Screen.named(notice.screen.split("/")[0]) is .Some(_); words.push(if notice.body.is_empty() { notice.title.clone() } else { "${notice.title}: ${notice.body}" }) } }
     w.state.jobs.clear()
     move words
 }
@@ -215,7 +215,7 @@ test "nothing rings before the app says it may" {
 test "a name from the network can't be markup, an option or a second line" {
     let words = grayscale.ring_words(grayscale.Notice { topic: .Files, title: "A file arrived", body: "--help <a href=\"x\">&\n\u{202E}gpj.exe" })
     assert words[0] == "--user" && words[1] == "--"
-    assert words[words.len() - 7] == "--help &lt;a href=\"x\"&gt;&amp;  gpj.exe"
+    assert words[words.len() - 9] == "--help &lt;a href=\"x\"&gt;&amp;  gpj.exe"
     assert grayscale.as_plain_text("å".repeat(400)) == "${"å".repeat(240)}…"
     let w = watcher(EVERYONE)
     w.network.peers[4 - 1].name = "<b>x</b>"

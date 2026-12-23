@@ -1,0 +1,107 @@
+namespace grayscale
+
+const INVOKED: str = "{\"type\":\"signal\",\"sender\":\":1.1\",\"path\":\"/org/freedesktop/Notifications\",\"interface\":\"org.freedesktop.Notifications\",\"member\":\"ActionInvoked\",\"payload\":{\"type\":\"us\",\"data\":[42,\"default\"]}}"
+const CLOSED: str = "{\"type\":\"signal\",\"member\":\"NotificationClosed\",\"payload\":{\"type\":\"uu\",\"data\":[42,2]}}"
+
+test "a click and a notification that went away are told apart from everything else on the bus" {
+    assert read_click(INVOKED) == .Some(Click { id: 42, opens: true })
+    assert read_click(CLOSED) == .Some(Click { id: 42, opens: false })
+    for odd in ["", "{", "[]", "{\"member\":\"Notify\",\"payload\":{\"data\":[42]}}", "{\"member\":\"ActionInvoked\"}", "{\"member\":\"ActionInvoked\",\"payload\":{\"data\":[]}}", "{\"member\":\"ActionInvoked\",\"payload\":{\"data\":[\"x\"]}}"] {
+        assert read_click(odd) is .None
+    }
+}
+
+const STAND_IN: str = """
+    #!/bin/sh
+    here=$${0%/*}
+    case "$$*" in
+    *monitor*)
+      echo $$$$ >> "$$here/listeners"
+      sleep 0.3
+      cat "$$here/signals"
+      exec sleep 30
+      ;;
+    *)
+      echo call >> "$$here/calls"
+      echo "u $$((40 + $$(wc -l < "$$here/calls")))"
+      ;;
+    esac
+    """
+
+fn stand_in(folder: str, signals: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let program = std.path.join(folder, "busctl")
+    std.sys.write_text(std.path.join(folder, "signals"), signals)?
+    std.sys.write_text(program, STAND_IN)?
+    assert set_going("chmod", ["755", program.clone()], 2_000_000_000) is .Done
+    program
+}
+
+fn heard_from(folder: str, signals: str, notices: Vec<Notice>, patience_ms: i64) -> Vec<str>
+    needs { std.tasks.Tasks, Wake, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError }
+{
+    let program = stand_in(folder, signals)?
+    let inbox = std.sync.Channel.unbounded<Event>()
+    let rings = std.sync.Channel.unbounded<Ticket>()
+    let window = std.sync.Shared.new_atomic<u64>(0)
+    let stop = std.sync.WaitFlag.new()
+    let found: Vec<str> = []
+    scope {
+        let ringer = fork {
+            let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+            mind_notices(mailbox, rings, stop, program)
+            mailbox.close()
+        }
+        for i in 0..notices.len() { let _ = rings.try_send(Ticket { id: i, account: "", job: .Ring(notices[i].clone()) }) }
+        std.sys.Clock.sleep(std.time.millis(patience_ms))
+        let asked = std.sys.Clock.now()
+        stop.notify_all()
+        rings.close()
+        std.tasks.Task.join_ok(move ringer)
+        if std.sys.Clock.now() - asked > 600_000_000 { found.push("slow to stop") }
+    }
+    while inbox.try_recv() is .Ok(event) {
+        match event {
+            .Finished { answer, .. } => found.push(if answer is .Rang(heard) && heard { "rang" } else { "failed" })
+            .Called(screen) => found.push(screen.clone())
+            _ => found.push("something else")
+        }
+    }
+    inbox.release()
+    rings.release()
+    window.release_atomic()
+    stop.close()
+    move found
+}
+
+priv fn listeners(folder: str) -> Vec<str> needs { std.sys.Fs } { [line.clone() for line in (std.sys.Fs.read_text(std.path.join(folder, "listeners")) ?? "").lines()] }
+
+priv fn stays_alive(pid: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..40 {
+        if !(std.sys.Fs.exists("/proc/$pid") ?? false) { return false }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    true
+}
+
+test "clicking a notification opens its place, and the listener goes with the last one" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let one = Notice { topic: .Presence, title: "nas came online", screen: "devices/nas" }
+        let two = Notice { topic: .Files, title: "A file arrived", screen: "files" }
+        let signals = "${INVOKED.replace("42", "7")}\nnot json\n${CLOSED.replace("42", "41")}\n$INVOKED\n$INVOKED\n"
+        assert heard_from(folder.path(), signals, [one, two].to_vec(), 900)? == ["rang", "rang", "files"]
+        let pids = listeners(folder.path())
+        assert pids.len() == 1 && !stays_alive(pids[0])
+    }
+}
+
+test "a notification that stays on screen leaves no listener behind when Grayscale stops" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        assert heard_from(folder.path(), "", [Notice { topic: .Files, title: "A file arrived" }].to_vec(), 500)? == ["rang"]
+        let pids = listeners(folder.path())
+        assert pids.len() == 1 && !stays_alive(pids[0])
+    }
+}

@@ -1,7 +1,7 @@
 namespace grayscale
 
 @derive(Eq, Show)
-pub struct Notice { pub topic: Topic, pub title: str, pub body: str = "" }
+pub struct Notice { pub topic: Topic, pub title: str, pub body: str = "", pub screen: str = "overview" }
 
 @derive(Copy)
 struct Presence { online: bool, turned: u64 = 0, told: u64 = 0 }
@@ -82,7 +82,7 @@ priv fn Bell.follow_exit(mut b: Bell, w: World, quiet: bool, mut notices: Vec<No
     if quiet { b.exit.told = true }
     if b.exit.told || b.tick - b.exit.failing < EXIT_HOLD { return }
     b.exit.told = true
-    if w.wishes.exit { notices.push(Notice { topic: .Exit, title: "Your exit node stopped working", body: trouble.words.clone() }) }
+    if w.wishes.exit { notices.push(Notice { topic: .Exit, title: "Your exit node stopped working", body: trouble.words.clone(), screen: "exit-nodes" }) }
 }
 
 priv fn Bell.follow_devices(mut b: Bell, w: World, quiet: bool, mut notices: Vec<Notice>) {
@@ -118,8 +118,8 @@ priv fn Bell.follow_devices(mut b: Bell, w: World, quiet: bool, mut notices: Vec
     for online in [true, false] {
         let names = [change.name.clone() for change in b.changes if change.online == online]
         let verb = if online { "came online" } else { "went offline" }
-        if names.len() == 1 { notices.push(if is_simple(names[0]) { Notice { topic: .Presence, title: "${names[0]} $verb" } } else { Notice { topic: .Presence, title: "A device $verb", body: names[0].clone() } }) }
-        if names.len() > 1 { notices.push(Notice { topic: .Presence, title: "${names.len()} devices $verb", body: overview.listed(names) }) }
+        if names.len() == 1 { notices.push(if is_simple(names[0]) { Notice { topic: .Presence, title: "${names[0]} $verb", screen: "devices/${names[0]}" } } else { Notice { topic: .Presence, title: "A device $verb", body: names[0].clone(), screen: "devices" } }) }
+        if names.len() > 1 { notices.push(Notice { topic: .Presence, title: "${names.len()} devices $verb", body: overview.listed(names), screen: "devices" }) }
     }
     b.changes.clear()
 }
@@ -160,9 +160,10 @@ priv fn notice_of(finding: Finding, w: World) -> Notice {
     let topic = finding.fact.topic() ?? .Public
     let news = overview.news(w, finding)
     match finding.fact {
-        .Public { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}." }
-        .RiskyFolder { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}. ${news.fact}." }
-        .Tunnel(_) => Notice { topic, title: "A tunnel is running", body: "${news.title}. ${news.fact}." }
+        .Public { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}.", screen: "exposure" }
+        .RiskyFolder { .. } => Notice { topic, title: "Something is open to the internet", body: "${news.title}. ${news.fact}.", screen: "exposure" }
+        .Tunnel(_) => Notice { topic, title: "A tunnel is running", body: "${news.title}. ${news.fact}.", screen: "exposure" }
+        .NewDevices(devices) => Notice { topic, title: news.title.clone(), body: "${news.fact}.", screen: if devices.len() == 1 { "devices/${devices[0].name}" } else { "devices" } }
         _ => Notice { topic, title: news.title.clone(), body: "${news.fact}." }
     }
 }
@@ -185,7 +186,7 @@ fn Bell.settle_files(mut b: Bell, batch: u64, w: World, more: bool) -> Settled {
     if b.front || !w.wishes.files { return .Stale }
     let one = files.len() == 1
     .Ring(Notice {
-        topic: .Files, title: if one { "A file arrived" } else { "${files.len()} files arrived" }
+        topic: .Files, screen: "files", title: if one { "A file arrived" } else { "${files.len()} files arrived" }
         body: if one { "${files[0].name}, ${bytes(files[0].size.to_f64())}" } else { overview.listed([file.name.clone() for file in files]) }
     })
 }
@@ -222,8 +223,11 @@ priv fn is_hidden(c: u32) -> bool { c < 32 || (c >= 127 && c < 160) || (c >= 0x2
 pub fn ring_words(notice: Notice) -> Vec<str> {
     [
         "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i"
-        "Grayscale", "0", "grayscale", notice.title.clone(), as_plain_text(notice.body), "0", "1", "desktop-entry", "s", "grayscale", "-1"
+        "Grayscale", "0", "grayscale", notice.title.clone(), as_plain_text(notice.body), "2", "default", "Open", "1", "desktop-entry", "s", "grayscale", "-1"
     ]
 }
 
-pub fn ring(notice: Notice) -> Answer needs { std.sys.Process } { .Rang(launch("busctl", ring_words(notice)) is .Some(_)) }
+pub fn ring(notice: Notice, busctl: str = BUSCTL) -> Option<u64> needs { std.sys.Process } {
+    let .Some(reply) = launch(busctl, ring_words(notice)) else { return .None }
+    .Some(std.num.parse_u64(reply.trim().replace("u ", "")) ?? 0)
+}
