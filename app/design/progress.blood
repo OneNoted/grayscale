@@ -3,29 +3,6 @@ namespace grayscale
 @derive(Copy, Eq)
 pub enum Progress { Unknown, Part { of: f32 } }
 
-pub fn Theme.progress<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, width: f32, progress: Progress) {
-    let track = v.style(ui.Style { bg: .Some(t.c.pressed), corners: .Capsule, clip_children: true })
-    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(4.0), style: track }) { mut v =>
-        match progress {
-            .Part(of) => {
-                let shown = v.spring("part", ui.clamp01(of), ui.motion.GLIDE)
-                v.describe(0, "$name, ${(ui.clamp01(of) * 100.0).to_u64()}%")
-                t.bar(mut v, "bar", width * shown, t.c.accent)
-            }
-            .Unknown => {
-                v.describe(0, name)
-                v.canvas("sweep", ui.Size { w: width, h: 4.0 }) { mut c, _time =>
-                    let drift: ui.canvas.Drift = if t.calm { .Breathe { period_ns: 1_600_000_000, low: 0.45 } } else { .Slide { period_ns: 1_400_000_000 } }
-                    c.line(ui.canvas.Pt.new(0.0, 2.0), ui.canvas.Pt.new(width, 2.0), ui.canvas.StrokeStyle {
-                        width: 4.0, ink: t.c.accent, s0: 0.0, s1: if t.calm { 1.0 } else { 0.3 }, drift
-                    })
-                }
-                v.decorative()
-            }
-        }
-    }
-}
-
 pub fn Theme.bar<Msg>(_t: Theme, mut v: ui.View<Msg>, key: str, width: f32, ink: ui.Color) {
     v.rect(key, ui.Box { w: .Fixed(width), h: .Fill, style: v.style(ui.Style { bg: .Some(ink), corners: .Capsule }) })
     v.decorative()

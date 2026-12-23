@@ -106,11 +106,10 @@ pub fn Theme.wear(mut t: Theme, scheme: Scheme) {
     t.c = Palette.of(scheme)
 }
 
-pub fn Theme.shown(t: Theme, colour: f32, column: f32, rolls: bool) -> Theme {
+pub fn Theme.shown(t: Theme, colour: f32, column: f32) -> Theme {
     let shown = t.clone()
     shown.c = t.c.tinted(colour)
     shown.column = column
-    shown.rolls = rolls
     move shown
 }
 

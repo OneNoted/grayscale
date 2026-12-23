@@ -1,6 +1,6 @@
 namespace grayscale.exits
 
-pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Step(1))
     v.key(.Up, ui.Mods {}, .Step(-1))
     v.key(.PageDown, ui.Mods {}, .Step(8))
@@ -10,6 +10,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
         v.key(.Right, ui.Mods {}, .Spread(true))
         v.key(.Left, ui.Mods {}, .Spread(false))
     }
+    let t = theme.rolling()
     let height = list_height(w)
     let wide = t.column + grayscale.EDGE * 2.0
     v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>

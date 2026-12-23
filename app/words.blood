@@ -126,15 +126,6 @@ pub fn link_words(route: tailscale.Route) -> str {
     }
 }
 
-pub fn path_detail(route: tailscale.Route) -> str {
-    match route {
-        .Idle => "Tailscale connects when either device sends something."
-        .Direct(address) => "This device talks straight to ${address}."
-        .PeerRelay(_) => "One of your own devices passes the traffic along. It stays encrypted."
-        .Derp(_) => "The devices can’t reach each other directly, so Tailscale passes the traffic along. It stays encrypted, but can be slower."
-    }
-}
-
 pub fn without_dot(name: str) -> str {
     if name.ends_with(".") { name[0..name.len() - 1].clone() } else { name.clone() }
 }

@@ -13,7 +13,6 @@ pub struct Button {
     pub phase: Phase = .Ready
     pub compact: bool = false
     pub wide: bool = false
-    pub listed: bool = false
 }
 
 pub fn Theme.button_style(t: Theme, tone: Tone, phase: Phase) -> ui.Style {
@@ -61,7 +60,7 @@ pub fn Theme.button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: s
         else if b.icon is .Some(icon) { t.icon(mut v, "icon", icon, 16.0, t.ink(ink)) }
         t.word(mut v, "label", label, .Label, ink)
     }
-    if b.phase is .Ready && !b.listed { takes_ring(mut v) }
+    if b.phase is .Ready { takes_ring(mut v) }
 }
 
 pub struct IconButton {
@@ -72,7 +71,6 @@ pub struct IconButton {
     pub chosen: bool = false
     pub w: f32 = 32.0
     pub h: f32 = 32.0
-    pub listed: bool = false
 }
 
 pub fn Theme.icon_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, b: IconButton, move msg: Msg) {
@@ -86,7 +84,7 @@ pub fn Theme.icon_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, b: 
             v.describe((if b.phase is .Ready { 0 } else { ui.DISABLED }) | (if b.chosen { ui.SELECTED } else { 0 }), b.name)
             if b.phase is .Busy { t.spinner(mut v, "busy", 20.0, ink) } else { t.icon(mut v, "icon", b.icon, 20.0, ink) }
         }
-        if b.phase is .Ready && !b.listed { takes_ring(mut v) }
+        if b.phase is .Ready { takes_ring(mut v) }
         if v.is_hovered(id) { t.tip(mut v, b.name, b.tip, b.w, b.h) }
     }
 }
@@ -138,39 +136,6 @@ pub fn Theme.segmented<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label
             takes_ring(mut v)
         }
     }
-}
-
-pub struct SearchBox { pub label: str, pub value: str, pub shortcut: str = "" }
-
-@inline
-pub fn Theme.search<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, box: SearchBox, move clear: Msg, send: |move str| -> Msg) {
-    let id = v.scope_id().child(key).child("slot").child("field")
-    let frame = t.field_frame(mut v, id, false, ui.Insets { left: 10.0, right: 4.0 })
-    let input = t.field_ink(mut v, box.value.is_empty())
-    v.row(key, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style: frame }) { mut v =>
-        t.icon(mut v, "icon", .Search, 20.0, t.c.secondary)
-        v.stack("slot", ui.Box { h: .Fixed(24.0) }) { mut v =>
-            v.field("field", box.label, box.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
-        }
-        if box.value.is_empty() {
-            if !box.shortcut.is_empty() { t.keycap(mut v, "shortcut", box.shortcut) }
-        } else { t.clear_button(mut v, "clear", move clear) }
-    }
-}
-
-priv fn Theme.clear_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, move msg: Msg) {
-    let style = v.style(ui.Style { radius: 6.0, focus_for: v.scope_id().child(key), ..t.button_style(.Plain, .Ready) })
-    v.row(key, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
-        v.on_click(move msg)
-        v.describe(0, "Clear search")
-        t.icon(mut v, "icon", .Close, 16.0, t.c.secondary)
-    }
-    takes_ring(mut v)
-}
-
-pub fn Theme.keycap<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str) {
-    let style = v.style(ui.Style { radius: RADIUS_SMALL, bg: .Some(t.c.layer), border_w: 1.0, border: .Some(t.c.line), pad: ui.Insets.xy(6.0, 0.0) })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, style }) { mut v => t.word(mut v, "text", words, .Caption, .Muted) }
 }
 
 @inline
