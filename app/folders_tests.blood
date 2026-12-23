@@ -172,6 +172,19 @@ test "leaving Folders frees every picture and stops everything on its way" {
     assert tiles(s).len() == grayscale.folders.HANDS
 }
 
+test "turning Tailscale off while a picture is open gives the page and the sidebar back" {
+    let s = inside(pictures(4))
+    hang_all(mut s, 340)
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1001.jpg"))))
+    assert s.world.window.viewing
+    synced(mut s, network(.Stopped))
+    assert !s.world.window.viewing && s.folders.viewer is .None
+    assert s.folders.running.is_empty() && s.folders.album.shots.is_empty()
+    synced(mut s, network(.Running))
+    assert shown(s).len() == 4
+    assert !tiles(s).is_empty()
+}
+
 test "another account starts without the folders of the last one" {
     let s = inside(pictures(4))
     let other = network(.Running)

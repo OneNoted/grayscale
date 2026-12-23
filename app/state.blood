@@ -221,10 +221,9 @@ priv fn State.arrange(mut s: State) {
 }
 
 priv fn State.make_room(mut s: State) {
-    if s.screen is .Files { if s.folders.is_viewing() == s.world.window.viewing { return } } else {
-        s.folders.rest()
-        if !s.world.window.viewing { return }
-    }
+    let shown = s.screen is .Files && !s.world.journey().has_page()
+    if !shown { s.folders.rest() }
+    if s.folders.is_viewing() == s.world.window.viewing { return }
     s.world.window.viewing = s.folders.is_viewing()
     s.arrange()
 }
