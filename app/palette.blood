@@ -85,7 +85,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     }
     if w.journey() is .Connected {
         out.push(Entry { icon: .Send, title: "Send files", hint: "Files", ask: .Files(.Send(.None)) })
-        out.push(Entry { icon: .Files, title: "Look in shared folders", hint: "Files", also: "browse open taildrive pictures", ask: .Folders(.Show(true)) })
+        out.push(Entry { icon: .Files, title: "Look in shared folders", hint: "Files", also: "browse open taildrive pictures", ask: .Folders(.Front) })
         out.push(Entry { icon: .Serve, title: "Share an app, a folder or a note", hint: "Services", ask: .Serve(.Add) })
         out.push(Entry { icon: .Network, title: "Check the network", hint: "Network", ask: .Network(.Check) })
     }

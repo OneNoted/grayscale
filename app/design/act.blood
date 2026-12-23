@@ -152,3 +152,16 @@ priv fn Theme.bubble<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
         v.decorative()
     }
 }
+
+pub fn Theme.over_sign<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, name: str, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    let ground = t.c.raised.with_alpha(0.92)
+    let ink = if v.is_hovered(id) { t.c.text } else { t.c.secondary }
+    let style = v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(t.c.raised), pressed_bg: .Some(t.c.pressed), radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id })
+    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, name)
+        t.icon(mut v, "icon", icon, 16.0, ink)
+    }
+    takes_ring(mut v)
+}

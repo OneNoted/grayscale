@@ -248,7 +248,7 @@ fn State.arrange(mut s: State) {
 
 priv fn State.make_room(mut s: State) {
     let shown = s.screen is .Files && !s.world.journey().has_page()
-    if !shown { s.folders.rest() }
+    if !shown { s.folders.rest() } else if s.folders.room() is .None { let shelf = s.files.shelf(s.world); s.folders.lay(shelf.laid(), (shelf.tile.w * s.world.window.scale).to_u64()) }
     if s.folders.is_viewing() == s.world.window.viewing { return }
     s.world.window.viewing = s.folders.is_viewing()
     s.world.window.resized = false
@@ -305,7 +305,7 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 priv fn linked(screen: Screen, part: str, w: World) -> Option<Ask> {
     match screen {
-        .Files if part == "folders" => .Some(.Folders(.Show(true)))
+        .Files if part == "folders" => .Some(.Folders(.Front))
         .Files if part == "send" => .Some(.Files(.Send(.None)))
         .Files if part == "folder" => .Some(.Files(.ChangeFolder))
         .Files => { for peer in w.devices() { if peer.name == part { return .Some(.Files(.Send(.Some(peer.id.clone())))) } }; .None }
@@ -468,7 +468,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
         .Folders(msg) => {
-            if msg is .Show(_) | .Enter(_) && !(s.screen is .Files) { s.visit(.Files, mut cmds) }
+            if msg is .Front | .Enter(_) && !(s.screen is .Files) { s.visit(.Files, mut cmds) }
             s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
         }
         .Later { ms, ask: next } => cmds.after(std.time.millis(ms), .Ask(next.get()))

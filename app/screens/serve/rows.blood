@@ -168,7 +168,7 @@ priv fn draw_folder(thing: exposure.Thing, s: State, w: grayscale.World, t: gray
     let busy = w.is_running(.DropShare(share.clone()))
     let menu = [grayscale.Item { words: "Stop sharing", ask: stop.clone() }].to_vec()
     if !gone { menu.insert(0, grayscale.Item { words: "Open the folder", ask: .Files(.Open(path.clone())) }) ?? () }
-    draw_small(Small { key: thing.key(), icon: if gone { .None } else { .Some(.Files) }, hollow: gone, name: name.clone(), fact: if gone { "This folder is gone" } else { short(path, s.home) } }, t, width, if gone { .None } else { .Some(.Ask(.Files(.Open(path.clone())))) }, menu, mut v) { mut v =>
+    draw_small(Small { key: thing.key(), icon: if gone { .None } else { .Some(.Files) }, hollow: gone, name: grayscale.folders.shown_name(name), fact: if gone { "This folder is gone" } else { short(path, s.home) } }, t, width, if gone { .None } else { .Some(.Ask(.Files(.Open(path.clone())))) }, menu, mut v) { mut v =>
         if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Ask(stop.clone())) }
     }
 }

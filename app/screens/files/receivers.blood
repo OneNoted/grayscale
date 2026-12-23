@@ -1,0 +1,60 @@
+namespace grayscale.files
+
+@derive(Eq, Show)
+pub struct Receiver { pub account: str, pub device: str, pub count: u64 }
+
+priv const KEPT: u64 = 60
+
+priv struct Rank { id: str, count: u64, place: u64, kin: u64 }
+
+pub fn read_receivers(words: str) -> Vec<Receiver> {
+    let list: Vec<Receiver> = []
+    for line in words.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 3 || parts[1].is_empty() { continue }
+        let count = std.num.parse_u64(parts[2]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+        list.push(Receiver { account: parts[0].clone(), device: parts[1].clone(), count })
+    }
+    list.truncate(KEPT)
+    move list
+}
+
+pub fn write_receivers(list: Vec<Receiver>) -> str { std.text.join(["${one.account}\t${one.device}\t${one.count}\n" for one in list], "") }
+
+fn Places.note_receiver(mut p: Places, account: str, device: str) {
+    let count: u64 = 1
+    if p.receivers.find_index({ one => one.account == account && one.device == device }) is .Some(at) {
+        count = p.receivers[at].count + 1
+        let _ = p.receivers.try_remove(at)
+    }
+    p.receivers.insert(0, Receiver { account: account.clone(), device: device.clone(), count }) ?? ()
+    p.receivers.truncate(KEPT)
+}
+
+priv fn kinship(w: grayscale.World, id: str) -> u64 {
+    let .Some(peer) = w.device(id) else { return 3 }
+    if !peer.tags.is_empty() { 2 } else if w.is_mine(peer) { 0 } else { 1 }
+}
+
+pub fn State.ranked(s: State, w: grayscale.World) -> Vec<str> {
+    let account = w.account()
+    let known = [one.clone() for one in s.places.receivers if one.account == account]
+    let list: Vec<Rank> = []
+    for id in receivers(w) {
+        let rank = Rank { id: id.clone(), count: 0, place: known.len(), kin: kinship(w, id) }
+        if known.find_index({ one => one.device == id }) is .Some(at) { rank.count = known[at].count; rank.place = at }
+        list.push(move rank)
+    }
+    list.sort_by { (a: Rank, b: Rank) -> Ordering =>
+        let used = b.count.cmp(a.count)
+        if !(used is .Equal) { return used }
+        let recent = a.place.cmp(b.place)
+        if recent is .Equal { a.kin.cmp(b.kin) } else { recent }
+    }
+    [rank.id.clone() for rank in list]
+}
+
+pub fn whose(w: grayscale.World, peer: tailscale.Peer) -> str {
+    if !peer.tags.is_empty() { return std.text.join([grayscale.devices.bare(tag) for tag in peer.tags], ", ") }
+    if w.is_mine(peer) { "Yours" } else { w.owner_name(peer) }
+}

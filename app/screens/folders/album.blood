@@ -9,7 +9,7 @@ pub struct Shot { pub key: str, pub image: ui.ImageId, pub w: u64, pub h: u64, p
 @derive(Eq, Show)
 pub enum Fate { Unclear, Heavy, Silent { why: str } }
 
-pub struct Album { pub shots: Vec<Shot> = [], pub fates: Map<str, Fate> = Map.new(), clock: u64 = 0 }
+pub struct Album { pub shots: Vec<Shot> = [], pub excerpts: Map<str, Words> = Map.new(), pub fates: Map<str, Fate> = Map.new(), clock: u64 = 0 }
 
 pub fn Shot.bytes(shot: Shot) -> u64 { shot.w * shot.h * 4 }
 
@@ -61,9 +61,49 @@ pub fn Album.trim(mut a: Album, seen: Vec<str>) -> Vec<ui.ImageId> {
     move gone
 }
 
+pub fn Album.only(mut a: Album, keys: Vec<str>) -> Vec<ui.ImageId> {
+    let gone = [shot.image for shot in a.shots if !keys.contains(shot.key)]
+    a.shots.retain { shot => keys.contains(shot.key) }
+    for key in a.excerpts.keys() { if !keys.contains(key) { let _ = a.excerpts.remove(key) } }
+    for key in a.fates.keys() { if !keys.contains(key) { let _ = a.fates.remove(key) } }
+    move gone
+}
+
+@derive(Eq, Show)
+pub struct Laid { pub name: str, pub size: u64, pub kind: Kind, pub saved: bool = false }
+
+priv fn Laid.is_same_file(a: Laid, b: Laid) -> bool { a.name == b.name && a.size == b.size }
+
+pub fn State.lay(mut s: State, move tray: Vec<Laid>, side: u64) {
+    if s.tray == tray { s.side = side; return }
+    let keys = [key_of(.Waiting(old.name.clone())) for old in s.tray if tray.any({ one => one.is_same_file(old) })]
+    s.freed.append_copy(s.album.only(keys))
+    s.tray = move tray
+    s.side = side
+    s.plan_tray()
+}
+
+priv fn State.plan_tray(mut s: State) {
+    if s.away { return }
+    let keys = [key_of(.Waiting(one.name.clone())) for one in s.tray]
+    s.call_off { errand => errand.fills() is .Some(source) && !keys.contains(key_of(source)) }
+    s.freed.append_copy(s.album.only(keys))
+    if s.is_viewing() || s.running.any({ glance => glance.errand.fills() is .Some(_) }) { return }
+    for sharp in [false, true] {
+        for i in 0..s.tray.len() {
+            let one = s.tray[i]
+            if one.saved || s.album.fates.contains(keys[i]) { continue }
+            if one.kind is .Words && !sharp && !s.album.excerpts.contains(keys[i]) { s.begin(.Excerpt { source: .Waiting(one.name.clone()), name: one.name.clone() }); return }
+            if !(one.kind is .Picture) { continue }
+            let wanted = match s.album.find(keys[i]) { .Some(shot) => sharp && shot.soft, .None => !sharp }
+            if wanted { s.begin(.Tile { source: .Waiting(one.name.clone()), side: s.side, sharp }); return }
+        }
+    }
+}
+
 pub fn State.plan(mut s: State, w: grayscale.World) {
     if s.away { return }
-    let .Some(room) = s.room() else { s.call_off { errand => errand is .Tile { .. } }; return }
+    let .Some(room) = s.room() else { s.plan_tray(); return }
     let shown = [choice for choice in room.pictures_shown()]
     let side = (room.tile * w.window.scale).to_u64()
     let sources: Vec<Source> = []
@@ -72,7 +112,7 @@ pub fn State.plan(mut s: State, w: grayscale.World) {
         sources.push(.Shared(room.path_to(item.name)))
     }
     let keys = [key_of(source) for source in sources]
-    s.call_off { errand => errand is .Tile { source, .. } && !keys.contains(key_of(source)) }
+    s.call_off { errand => errand.fills() is .Some(source) && !keys.contains(key_of(source)) }
     s.freed.append_copy(s.album.trim(keys))
     if s.is_viewing() { return }
     for sharp in [false, true] {

@@ -1,58 +1,31 @@
 namespace grayscale.files
 
-pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.headed_page(mut v, "Files", 6.0, { _v => () }, { mut v => draw_tabs(false, t, mut v) }) { mut v =>
-        draw_tiles(w, t, mut v)
-        draw_received(s, t, mut v)
-        draw_sent(s, t, mut v)
-    }
-}
+priv const APART: f32 = 30.0
 
-pub fn draw_tabs<Msg: grayscale.Asks>(folders: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    v.row("pages", ui.Box { pad: ui.Insets { left: grayscale.EDGE - grayscale.REACH, bottom: 10.0 } }) { mut v =>
-        t.tabs(mut v, "tabs", ["Send and receive", "Folders"], if folders { 1 } else { 0 }) { i => Msg.asking(.Folders(.Show(i == 1))) }
-    }
-}
-
-priv fn draw_tiles(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let open = receivers(w)
-    let others = w.devices().len() - open.len() > 1
-    let room = grayscale.tiles_across(w.column())
-    let all_fit = open.len() + (if others { 1 } else { 0 }) <= room
-    let count = if all_fit { open.len() } else { room - 1 }
-    t.section(mut v, "send", "Send to", { _v => () }) { mut v =>
-        if open.is_empty() { t.remark(mut v, "nobody", if others { "None of your other devices can receive files right now." } else { "Your other devices show up here when they use Tailscale too." }) }
-        if open.is_empty() && !others { return }
-        v.row("tiles", ui.Box { gap: grayscale.TILE_GAP }) { mut v =>
-            for i in 0..count {
-                let .Some(peer) = w.device(open[i]) else { continue }
-                t.tile(mut v, peer.id, grayscale.system_icon(peer), peer.name, .Send(.Some(peer.id.clone())))
-            }
-            if others || !all_fit { t.tile(mut v, "others", .More, "Others", .Send(.None)) }
+pub fn draw(s: State, f: grayscale.folders.State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let room = w.room(mut v)
+    let split = is_split(room.width)
+    let width = main_width(room.width)
+    let shelf = s.shelf(w)
+    let waiting = s.waiting().len()
+    let saved = shelf.cells.len() > waiting
+    t.wide_page(mut v, room, "Files", s.head(), 20.0, { mut v =>
+        v.row("save", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
+            if waiting > 1 { t.act(mut v, "all", "Save all", .Label, .SaveAll) }
+            t.word(mut v, "to", if waiting > 1 { "to" } else { "Save to" }, .Small, .Muted)
+            t.value(mut v, "folder", grayscale.Value { words: s.places.title(s.places.saves), name: "Folder for saved files", kind: .Label }, .Right, 250.0, folder_menu(s, saved))
         }
-    }
-}
-
-priv fn draw_received(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let waiting = s.waiting()
-    let saved = [i for i in 0..s.transfers.len() if s.transfers[i].is_save() && s.transfers[i].stage is .Over(.Saved(_))]
-    t.section(mut v, "received", "Received", { mut v =>
-        if waiting.len() > 1 { t.act(mut v, "all", "Save all", .Part, .SaveAll) }
-        t.word(mut v, "to", if waiting.len() > 1 { "to" } else { "Save to" }, .Fact, .Muted)
-        let folder = grayscale.Value { words: s.places.title(s.places.saves), name: "Folder for saved files" }
-        t.value(mut v, "folder", folder, .Right, 236.0, folder_menu(s, !saved.is_empty()))
     }) { mut v =>
-        for file in s.arriving { if !file.done { draw_arriving(file, t, mut v) } }
-        match s.inbox {
-            .Unread => t.remark(mut v, "reading", "")
-            .Failed(why) => t.row(mut v, "failed", grayscale.Row { icon: .Some(.Failed), ink: .Danger, name: "Can’t see received files", fact: why.clone(), still: true }, .None) { _v => () }
-            .Ready(_) => {
-                for file in waiting { draw_waiting(s, file, t, mut v) }
-                for i in saved { draw_saved(s.transfers[i], t, mut v) }
-                if waiting.is_empty() && saved.is_empty() && !s.arriving.any({ file => !file.done }) {
-                    t.remark(mut v, "nothing", "Files your devices send here show up by themselves.")
-                }
+        v.row("main", ui.Box { gap: BETWEEN - grayscale.EDGE, align: .Start }) { mut v =>
+            v.col("left", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 24.0 }) { mut v =>
+                draw_arrived(s, f, shelf, t, width, mut v)
+                draw_send(s, w, t, width, mut v)
+                draw_moving(s, t, width, mut v)
+                draw_failed(s, t, width, mut v)
+                draw_sent(s, w, t, mut v)
+                if !split { draw_folders(s, f, w, t, width, mut v) }
             }
+            if split { v.col("side", ui.Box { w: .Fixed(SIDE), gap: 24.0 }) { mut v => draw_folders(s, f, w, t, SIDE - 40.0, mut v) } }
         }
     }
 }
@@ -62,77 +35,59 @@ priv fn folder_menu(s: State, any_saved: bool) -> Vec<grayscale.Item> {
         grayscale.Item { words: "Open the folder", note: s.places.short(s.places.saves), ask: .Files(.Open(s.places.saves.clone())) }
         grayscale.Item { words: "Choose another…", ask: .Files(.ChangeFolder) }
     ].to_vec()
-    if any_saved { items.push(grayscale.Item { words: "Clear saved files from the list", ask: .Files(.Forget(true)) }) }
+    if any_saved { items.push(grayscale.Item { words: "Clear saved files from the page", ask: .Files(.Forget(true)) }) }
     move items
 }
 
-priv fn draw_arriving(file: tailscale.Incoming, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let size = file.size ?? 0
-    let got = grayscale.bytes(file.received.to_f64())
-    t.row(mut v, "file-${file.name}", grayscale.Row {
-        icon: .Some(.Download), ink: .Accent, name: file.name.clone(), still: true, moves: true
-        value: if size == 0 { "$got so far" } else { "$got of ${grayscale.bytes(size.to_f64())}" }
-        progress: .Some(if size == 0 { .Unknown } else { .Part((file.received.to_f64() / size.to_f64()).to_f32()) })
-    }, .None) { _v => () }
-}
-
-pub fn waiting_row(name: str) -> ui.Id { grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("body").child("received").child("file-$name") }
-
-priv fn draw_waiting(s: State, file: tailscale.WaitingFile, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let name = file.name.clone()
-    let key = "file-$name"
-    if s.saving(name) is .Some(x) { draw_moving(x, key, t, mut v); return }
-    let why = if s.try_at(name) is .Some(x) && x.stage is .Over(.Refused(_)) { x.fact(false) } else { "" }
-    let failed = !why.is_empty()
-    t.row(mut v, key, grayscale.Row {
-        icon: .Some(if failed { .Failed } else { .Document }), ink: if failed { .Danger } else { .Muted }, name: name.clone()
-        fact: why, fact_ink: .Danger, value: grayscale.bytes(file.size.to_f64()), acts: .Pointed, moves: true
-    }, .Some(.Look(name.clone()))) { mut v =>
-        t.act(mut v, "save", if failed { "Try again" } else { "Save" }, .Label, .Save(name.clone()))
-        t.sign(mut v, "delete", .Trash, "Delete", .AskDelete(name.clone()))
-    }
-}
-
-priv fn draw_saved(x: Transfer, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let .Over(.Saved(path)) = x.stage else { return }
-    t.row(mut v, "file-${x.load.name}-${x.load.id}", grayscale.Row {
-        icon: .Some(.Check), ink: .Success, name: x.load.name.clone(), fact: x.fact(false), value: x.value(), acts: .Pointed, moves: true
-    }, .Some(.Open(path.clone()))) { mut v =>
-        t.act(mut v, "open", "Open", .Label, .Open(path.clone()))
-        t.sign(mut v, "folder", .Files, "Open its folder", .Open(std.path.parent(path) ?? "/"))
-    }
-}
-
-priv fn draw_moving(x: Transfer, key: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let id = x.load.id
-    let over = v.hover_within(v.scope_id().child(key))
-    t.row(mut v, key, grayscale.Row {
-        icon: .Some(if x.is_save() { .Download } else { .Upload }), ink: .Accent, name: x.load.name.clone(), fact: x.fact(over), value: x.value()
-        acts: if x.stage is .Stopping { .Never } else { .Pointed }, progress: .Some(if x.stage is .Queued { .Part(0.0) } else { x.part() }), moves: true
-    }, .None) { mut v => t.act(mut v, "stop", "Stop", .Label, .Stop(id)) }
-}
-
-priv fn draw_sent(s: State, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    if !s.transfers.any({ x => x.is_send() }) { return }
-    t.section(mut v, "sent", "Sent", { mut v =>
-        if s.transfers.any({ x => x.is_send() && x.is_over() }) { t.act(mut v, "forget", "Clear", .Part, .Forget(false)) }
-    }) { mut v =>
-        for x in s.transfers {
-            if !x.is_send() { continue }
-            let key = "sent-${x.load.id}"
-            if !x.is_over() { draw_moving(x, key, t, mut v); continue }
-            draw_ended(x, key, t, mut v)
+priv fn draw_arrived(s: State, f: grayscale.folders.State, shelf: Shelf, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    if s.inbox is .Failed(why) { t.trouble(mut v, "failed", .Failed, .Danger, "Can’t see received files", why) { _v => () }; return }
+    if shelf.cells.is_empty() { return }
+    v.col("arrived", ui.Box { gap: 16.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        let count = shelf.end - shelf.first
+        for r in 0..(count + shelf.across - 1) / shelf.across {
+            v.row_ix(r, ui.Box { gap: TILE_GAP }) { mut v =>
+                for i in shelf.first + r * shelf.across..std.num.min(shelf.end, shelf.first + (r + 1) * shelf.across) { draw_cell(shelf.cells[i], s, f, t, shelf.tile, mut v) }
+            }
+        }
+        if count < shelf.cells.len() {
+            v.row("leaves", ui.Box { w: .Fixed(width + grayscale.REACH), h: .Fixed(28.0), gap: 4.0, align: .Center, justify: .End }) { mut v =>
+                t.word(mut v, "place", if count == 1 { "${shelf.end} of ${shelf.cells.len()}" } else { "${shelf.first + 1} to ${shelf.end} of ${shelf.cells.len()}" }, .Fact, .Muted)
+                t.sign(mut v, "before", .ChevronLeft, "Earlier files", .Leaf(-1))
+                t.sign(mut v, "after", .ChevronRight, "More files", .Leaf(1))
+            }
         }
     }
 }
 
-priv fn draw_ended(x: Transfer, key: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let id = x.load.id
-    let done = x.stage is .Over(.Sent)
-    let failed = x.stage is .Over(.Refused(_))
-    t.row(mut v, key, grayscale.Row {
-        icon: .Some(if done { .Check } else if failed { .Failed } else { .Close }), ink: if done { .Success } else if failed { .Danger } else { .Muted }
-        name: x.load.name.clone(), fact: x.fact(false), fact_ink: if failed { .Danger } else { .Muted }, value: x.value()
-        acts: if done { .Never } else { .Always }, still: done, moves: true
-    }, if done { .None } else { .Some(.Retry(id)) }) { mut v => t.act(mut v, "retry", "Try again", .Label, .Retry(id)) }
+priv fn draw_send(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let open = s.ranked(w)
+    let others = w.devices().len() - open.len() > 1
+    let across = grayscale.columns(width, 190.0, APART, 4)
+    let cell = grayscale.column_width(width, across, APART)
+    let shown = std.num.min(open.len(), across * 2)
+    v.col("send", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", "Send to", "") { mut v =>
+            if shown < open.len() || (others && !open.is_empty()) { t.act(mut v, "all", if shown < open.len() { "All ${open.len()}" } else { "All devices" }, .Part, .Send(.None)) }
+        }
+        if open.is_empty() { t.remark(mut v, "nobody", if others { "None of your other devices can receive files right now." } else { "Your other devices show up here when they use Tailscale too." }); return }
+        t.grid(mut v, "devices", shown, across, APART) { mut v, i => if w.device(open[i]) is .Some(peer) { draw_receiver(peer, w, t, cell, mut v) } }
+    }
+}
+
+priv fn draw_receiver(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child(peer.id)
+    let over = v.hover_within(id) || t.held == id
+    let lit = v.spring("${peer.id}-lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
+    let style = v.style(ui.Style { radius: grayscale.RADIUS_FLOAT, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: .Some(t.c.pressed) })
+    v.row(peer.id, ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(62.0), gap: 14.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style }) { mut v =>
+        v.on_click(.Send(.Some(peer.id.clone())))
+        v.describe(0, "Send files to ${peer.name}")
+        let disc = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.mix_srgb(t.c.layer, t.c.accent, lit)) })
+        v.row("disc", ui.Box { w: .Fixed(42.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: disc }) { mut v => t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, ui.Color.mix_srgb(t.c.text, t.c.on_accent, lit)) }
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            t.line(mut v, "name", peer.name, .Label, .Text)
+            t.line(mut v, "fact", if over { "Choose files" } else { whose(w, peer) }, .Fact, .Muted)
+        }
+    }
+    grayscale.holds(mut v, id)
 }

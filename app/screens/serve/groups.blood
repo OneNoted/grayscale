@@ -181,7 +181,7 @@ pub fn program_name(program: str) -> str {
 pub fn called(thing: exposure.Thing) -> str {
     match thing.what {
         .Listening { number, program } => if program is .Named(name) { program_name(name) } else { "Port $number" }
-        .Offered { entry, .. } => if entry.offer is .Share { name, .. } { name.clone() } else { entry.url.clone() }
+        .Offered { entry, .. } => if entry.offer is .Share { name, .. } { grayscale.folders.shown_name(name) } else { entry.url.clone() }
         .Tunnelled(tunnel) => grayscale.overview.tunnel_name(tunnel)
         .TailscaleSsh => "Tailscale SSH"
         .TailscaleWebClient => "Tailscale’s web page for this device"

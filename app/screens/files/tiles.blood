@@ -1,0 +1,99 @@
+namespace grayscale.files
+
+priv const LINE: f32 = 13.0
+priv const PRINT: f32 = 8.5
+
+priv fn sign_of(name: str) -> grayscale.Icon {
+    let ending = " ${grayscale.folders.ending_of(name)} "
+    if grayscale.folders.kind_of(name) is .Playable && !" pdf heic heif avif tif tiff ".contains(ending) { .Play } else { .Document }
+}
+
+priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
+    let name = cell.name.clone()
+    let key = "file-$name"
+    let tile = v.scope_id().child(key).child("tile")
+    let id = tile.child("picture")
+    let signs = id.child("signs").child("line")
+    let saved = !cell.path.is_empty()
+    let x: Option<Transfer> = if saved { .None } else { match s.try_at(name) { .Some(x) => .Some(x.to_owned()), .None => .None } }
+    let moving = x is .Some(going) && !going.is_over()
+    let why = if x is .Some(failed) && failed.stage is .Over(.Refused(_)) { failed.fact(false) } else { "" }
+    let over = v.hover_within(id) || t.held == signs || t.open == tile
+    let value = if x is .Some(going) && moving { going.value() } else { grayscale.bytes(cell.size.to_f64()) }
+    let menu = if saved {
+        [grayscale.Item { words: "Open", ask: .Files(.Open(cell.path.clone())) }, grayscale.Item { words: "Open its folder", ask: .Files(.Open(std.path.parent(cell.path) ?? "/")) }].to_vec()
+    } else {
+        [grayscale.Item { words: "Look at it", ask: .Files(.Look(name.clone())) }, grayscale.Item { words: "Save", ask: .Files(.Save(name.clone())) }, grayscale.Item { words: "Delete…", ask: .Files(.AskDelete(name.clone())) }].to_vec()
+    }
+    v.col(key, ui.Box { w: .Fixed(size.w) }) { mut v =>
+        v.stack("tile", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+            let frame = v.style(ui.Style { radius: 12.0, corners: .Squircle, clip_children: true, bg: .Some(if over { t.c.hover } else { t.c.panel }), focus_for: id })
+            v.stack("picture", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: frame }) { mut v =>
+                v.on_click(if saved { .Open(cell.path.clone()) } else { .Look(name.clone()) })
+                v.describe(0, "$name, ${if saved { "saved" } else { value }}")
+                draw_inside(name, f, t, size, mut v)
+                if x is .Some(going) && moving { draw_part(going, t, size, mut v) }
+                v.col("signs", ui.Box { pad: ui.Insets { top: 8.0, right: 8.0 } }) { mut v =>
+                    v.row("line", ui.Box { h: .Fixed(30.0), gap: 4.0, justify: .End }) { mut v =>
+                        if !over { return }
+                        if x is .Some(going) && moving { t.over_sign(mut v, "stop", .Close, "Stop saving $name", .Stop(going.load.id)) }
+                        else if saved { t.over_sign(mut v, "folder", .Files, "Open the folder of $name", .Open(std.path.parent(cell.path) ?? "/")) }
+                        else {
+                            t.over_sign(mut v, "save", if why.is_empty() { .Download } else { .Refresh }, if why.is_empty() { "Save $name" } else { "Try to save $name again" }, .Save(name.clone()))
+                            t.over_sign(mut v, "delete", .Trash, "Delete $name", .AskDelete(name.clone()))
+                        }
+                    }
+                }
+            }
+            v.on_input { move e => match e.kind {
+                .Down { button: .Right, .. } => .Send(.Ask(.Unfold { menu: tile, first: 0, back: id }))
+                .Focus => .Send(.Ask(.Hold(signs)))
+                .Blur => .Send(.Ask(.Release))
+                _ => .Pass
+            } }
+            t.menu_from(mut v, tile, .Right, 200.0, 46.0, menu)
+        }
+        v.row("name", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .End }) { mut v =>
+            if saved { t.icon(mut v, "saved", .Check, 16.0, t.c.success) }
+            let room = size.w - (if saved { 22.0 } else { 0.0 })
+            t.short_name(mut v, "words", name, .Label, .Text, room)
+        }
+        if !why.is_empty() { t.prose(mut v, "why", "$why.", .Fact, .Danger) }
+        else { t.line(mut v, "fact", if saved { "Saved to ${s.places.title(std.path.parent(cell.path) ?? "/")}" } else { value }, .Fact, .Muted) }
+    }
+}
+
+priv fn draw_inside(name: str, f: grayscale.folders.State, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
+    let key = grayscale.folders.key_of(.Waiting(name.clone()))
+    if f.album.find(key) is .Some(shot) { grayscale.folders.draw_covering(shot.image, shot.w.to_f32(), shot.h.to_f32(), size.w, size.h, mut v); return }
+    if f.album.excerpts.get_view(key) is .Some(words) && !words.text.trim().is_empty() {
+        let across = ((size.w - 26.0) / v.measure_text("0", ui.Font.sized(PRINT, ui.FACE_MONO))).to_u64()
+        let most = ((size.h - 20.0) / LINE).to_u64()
+        v.col("print", ui.Box { pad: ui.Insets { left: 13.0, right: 13.0, top: 12.0 }, style: v.style(ui.Style { opacity: 0.72 }) }) { mut v =>
+            for i in 0..std.num.min(most, words.lines.len()) {
+                let line = words.lines[i]
+                let end = std.num.min(line.to.to_u64(), words.text.floor_char_boundary(std.num.min(line.from.to_u64() + across, words.text.len())))
+                v.row_ix(i, ui.Box { h: .Fixed(LINE), align: .Center }) { mut v => grayscale.folders.draw_strip(words, grayscale.folders.Strip { line: i.to_u32(), from: line.from, to: end.to_u32() }, PRINT, LINE, t, mut v) }
+            }
+            v.decorative()
+        }
+        return
+    }
+    let kind = grayscale.folders.kind_of(name)
+    if kind is .Picture | .Words && !f.album.fates.contains(key) && !f.album.excerpts.contains(key) { return }
+    v.col("plain", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+        t.icon(mut v, "icon", sign_of(name), 28.0, t.c.muted)
+        let ending = std.text.upper(grayscale.folders.ending_of(name))
+        if !ending.is_empty() && ending.len() < 7 { t.word(mut v, "ending", ending, .Caption, .Muted) }
+        v.decorative()
+    }
+}
+
+priv fn draw_part(x: Transfer, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
+    let part = if x.part() is .Part(of) { ui.clamp01(of) } else { 0.0 }
+    let done = v.spring("part", part, ui.motion.GLIDE)
+    v.col("part", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.stack("track", ui.Box { w: .Fixed(size.w), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(t.c.canvas.with_alpha(0.7)) }) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(size.w * done), h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.accent) }) }) }
+        v.decorative()
+    }
+}

@@ -19,7 +19,7 @@ pub fn looking_at_folders() -> grayscale.State {
     s.folders.at = "127.0.0.1:9"
     s.world.known.may_open_folders = true
     told(mut s, .Ask(.Go(.Files)))
-    told(mut s, .Folders(.Show(true)))
+    told(mut s, .Folders(.Front))
     came(mut s, .Find("example.com"), .Found { shares: [], silent: [] })
     move s
 }
@@ -303,7 +303,7 @@ test "a folder that never answered says so and can be tried again" {
 test "access rules that forbid folders stop the search before it starts" {
     let s = connected()
     told(mut s, .Ask(.Go(.Files)))
-    told(mut s, .Folders(.Show(true)))
+    told(mut s, .Folders(.Front))
     assert s.folders.others is .Barred
     assert s.folders.running.is_empty()
 }

@@ -4,7 +4,7 @@ namespace grayscale.files
 pub struct Place { pub icon: grayscale.Icon, pub name: str, pub path: str }
 
 @derive(Eq, Show)
-pub struct Places { pub home: str = "/", pub saves: str = "/", pub last: str = "", pub list: Vec<Place> = [] }
+pub struct Places { pub home: str = "/", pub saves: str = "/", pub last: str = "", pub list: Vec<Place> = [], pub receivers: Vec<Receiver> = [] }
 
 priv const FOLDERS: [(str, str); 6] = [
     ("DESKTOP", "Desktop"), ("DOWNLOAD", "Downloads"), ("DOCUMENTS", "Documents")
@@ -28,6 +28,7 @@ pub fn find_places(settings: str) -> Places needs { std.sys.Env, std.sys.Fs } {
         for drive in std.sys.Fs.list(drives) ?? [] { places.add(.Server, drive.name, std.path.join(drives, drive.name)) }
     }
     if read_words(std.path.join(settings, "save-folder")) is .Some(kept) && is_folder(kept.trim()) { places.saves = kept.trim() }
+    places.receivers = read_receivers(read_words(std.path.join(settings, RECEIVERS)) ?? "")
     if read_words(std.path.join(settings, "send-folder")) is .Some(kept) && is_folder(kept.trim()) { places.last = kept.trim() }
     move places
 }

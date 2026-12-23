@@ -67,5 +67,5 @@ test "a press picks the line that was drawn, whatever was typed since" {
 test "the palette opens the folders other devices share" {
     let s = searched("shared folders")
     told(mut s, .Palette(.PickCurrent))
-    assert s.screen is .Files && s.folders.open
+    assert s.screen is .Files && s.folders.room() is .None
 }

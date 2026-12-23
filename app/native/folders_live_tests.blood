@@ -60,7 +60,7 @@ test "folders open from the front page down to a picture and a script" {
                 let s = at_home(den)?
                 s.folders.at = "127.0.0.1:${port.load(.Acquire)}"
                 told(mut s, .Ask(.Go(.Files)))
-                told(mut s, .Folders(.Show(true)))
+                told(mut s, .Folders(.Front))
                 look_on(mut s)
                 carry_on(mut s, den.path(".settings"))
                 let shares: Vec<tailscale.RemoteShare> = []

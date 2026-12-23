@@ -4,6 +4,7 @@ pub const EASY: u64 = 25_000_000
 priv const START: u64 = 131_072
 priv const MOST: u64 = 150_000_000
 priv const TILE_MS: u64 = 45_000
+pub const EXCERPT: u64 = 2_048
 
 @derive(Eq, Show)
 pub enum Source { Shared { path: Vec<str> }, Waiting { name: str } }
@@ -15,6 +16,11 @@ pub enum Errand {
     Tile { source: Source, side: u64, sharp: bool }
     Sheet { source: Source, bytes: u64, size: preview.Size }
     Read { source: Source, name: str }
+    Excerpt { source: Source, name: str }
+}
+
+pub fn Errand.fills(errand: Errand) -> Option<Source> {
+    match errand { .Tile { source, .. } | .Excerpt { source, .. } => .Some(source.clone()), _ => .None }
 }
 
 @derive(Eq, Show)
@@ -52,6 +58,10 @@ pub fn Glance.perform(g: Glance, purse: Purse, stop: std.sync.WaitFlag) -> Sight
             }
             .Read { source, name } => {
                 let .Some(piece) = g.piece(source, 0, WORDS_LIMIT, .None, stop)? else { return .Stopped }
+                if read_words(name, piece.bytes, piece.whole) is .Some(words) { .Read(words.clone()) } else { .Unclear }
+            }
+            .Excerpt { source, name } => {
+                let .Some(piece) = g.piece(source, 0, EXCERPT, .Some(TILE_MS), stop)? else { return .Stopped }
                 if read_words(name, piece.bytes, piece.whole) is .Some(words) { .Read(words.clone()) } else { .Unclear }
             }
         }

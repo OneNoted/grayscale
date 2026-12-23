@@ -56,7 +56,7 @@ priv fn draw_files_step(sending: Sending, s: State, w: grayscale.World, t: grays
     let picker = sending.picker
     let count = picker.chosen.len()
     let to = match w.device(sending.to) { .Some(peer) => peer.name.clone(), .None => "a device" }
-    let devices = device_menu(sending.to, w)
+    let devices = device_menu(sending.to, s, w)
     v.key(.Enter, ui.Mods { cmd: true }, .Go)
     draw_picker(picker, s, w, t, mut v) { mut v =>
         t.word(mut v, "title", "Send to", .Title, .Text)
@@ -68,9 +68,9 @@ priv fn draw_files_step(sending: Sending, s: State, w: grayscale.World, t: grays
     }
 }
 
-priv fn device_menu(to: str, w: grayscale.World) -> Vec<grayscale.Item> {
+priv fn device_menu(to: str, s: State, w: grayscale.World) -> Vec<grayscale.Item> {
     let items: Vec<grayscale.Item> = []
-    for id in receivers(w) {
+    for id in s.ranked(w) {
         let .Some(peer) = w.device(id) else { continue }
         if items.len() < BRIEF { items.push(grayscale.Item { words: peer.name.clone(), chosen: id == to, ask: .Files(.Choose(id.clone())) }) }
     }

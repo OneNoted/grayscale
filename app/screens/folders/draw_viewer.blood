@@ -223,7 +223,7 @@ priv fn draw_words(viewer: Viewer, subject: Subject, w: grayscale.World, t: gray
             v.list("list", ui.Box { w: .Fixed(width), h: .Fixed(height) }, shown) { mut v =>
                 for i in shown.first..shown.end {
                     v.row_at("line", i, ui.Box { h: .Fixed(LINE), align: .Center }) { mut v =>
-                        if i < viewer.strips.len() { draw_strip(words, viewer.strips[i], t, mut v) }
+                        if i < viewer.strips.len() { draw_strip(words, viewer.strips[i], 14.0, 20.0, t, mut v) }
                         else if words.is_cut() { t.word(mut v, "cut", "This is the first 1 MB. Save the file to read the rest.", .Small, .Muted) }
                     }
                 }
@@ -234,18 +234,18 @@ priv fn draw_words(viewer: Viewer, subject: Subject, w: grayscale.World, t: gray
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Eye(.Scroll(dy))), _ => .Pass } }
 }
 
-priv fn draw_strip(words: Words, strip: Strip, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn draw_strip<M>(words: Words, strip: Strip, size: f32, height: f32, t: grayscale.Theme, mut v: ui.View<M>) {
     let line = words.lines[strip.line.to_u64()]
     let from = strip.from.to_u64()
     let end = strip.to.to_u64()
     let at = line.marks.to_u64()
     let last = if strip.line.to_u64() + 1 < words.lines.len() { words.lines[strip.line.to_u64() + 1].marks.to_u64() } else { words.marks.len() }
-    let font = ui.Font.sized(14.0, ui.FACE_MONO)
+    let font = ui.Font.sized(size, ui.FACE_MONO)
     while at < last && from < end {
         let to = std.num.min(words.marks[at].end.to_u64(), end)
         if to > from {
             let run = words.text[from..to].clone()
-            v.text_box("run-$from", run, .Fixed(v.measure_text(run, font)), .Fixed(20.0), v.style(ui.Style { font, color: .Some(t.ink(tone_ink(words.marks[at].tone))) }))
+            v.text_box("run-$from", run, .Fixed(v.measure_text(run, font)), .Fixed(height), v.style(ui.Style { font, color: .Some(t.ink(tone_ink(words.marks[at].tone))) }))
             from = to
         }
         at += 1

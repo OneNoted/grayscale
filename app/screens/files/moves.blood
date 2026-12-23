@@ -1,0 +1,114 @@
+namespace grayscale.files
+
+priv const FEW: u64 = 6
+
+pub fn Transfer.progress_words(x: Transfer) -> str {
+    match x.stage {
+        .Moving(pace) => {
+            let words = part_of(pace.bytes, x.size)
+            if pace.speed >= 1.0 { words.push(", ${grayscale.speed_words(pace.speed.to_f32())}") }
+            if pace.left(x.size) is .Some(seconds) { words.push(", ${std.text.lower(left_words(seconds))}") }
+            words
+        }
+        _ => x.value()
+    }
+}
+
+pub fn part_of(got: u64, size: u64) -> str {
+    if size == 0 { return "${grayscale.bytes(got.to_f64())} so far" }
+    let (some, whole) = (grayscale.bytes(got.to_f64()), grayscale.bytes(size.to_f64()))
+    let unit = whole.split(" ")[1].clone()
+    if some.ends_with(" $unit") { "${some[0..some.len() - unit.len() - 1]} of $whole" } else { "$some of $whole" }
+}
+
+priv fn draw_moving(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let coming = [file.clone() for file in s.arriving if !file.done]
+    let going = [x.clone() for x in s.transfers if x.is_send() && !x.is_over()]
+    if coming.is_empty() && going.is_empty() { return }
+    v.col("moving", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", "On the way", "${coming.len() + going.len()}") { _v => () }
+        for file in coming {
+            let part: grayscale.Progress = if file.size is .Some(size) && size > 0 { .Part((file.received.to_f64() / size.to_f64()).to_f32()) } else { .Unknown }
+            draw_move(Moving { key: "in-${file.name}", name: file.name.clone(), fact: "to this computer", value: part_of(file.received, file.size ?? 0), part }, t, width, mut v)
+        }
+        for x in going { draw_move(Moving { key: "out-${x.load.id}", name: x.load.name.clone(), fact: "to ${x.load.peer}", value: x.progress_words(), part: if x.stage is .Queued { .Part(0.0) } else { x.part() }, stop: if x.stage is .Stopping { .None } else { .Some(x.load.id) } }, t, width, mut v) }
+    }
+}
+
+struct Moving { key: str, name: str, fact: str, value: str, part: grayscale.Progress, stop: Option<u64> = .None }
+
+priv fn draw_move(one: Moving, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let (key, name, fact, value) = (one.key.clone(), one.name.clone(), one.fact.clone(), one.value.clone())
+    let id = v.scope_id().child(key)
+    let acts = id.child("line").child("acts")
+    let over = v.hover_within(id) || t.held == acts
+    let right = v.measure_text(value, grayscale.Type.Fact.font())
+    let room = std.f32.max(width - right - v.measure_text(fact, grayscale.Type.Fact.font()) - 90.0, 80.0)
+    let short = grayscale.shortened(mut v, name, grayscale.Type.Label.font(), room)
+    v.col(key, ui.Box { h: .Fixed(50.0), gap: 4.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 6.0 } }) { mut v =>
+        v.describe(0, "$name $fact, $value")
+        v.row("line", ui.Box { h: .Fixed(28.0), gap: 10.0, align: .Center }) { mut v =>
+            t.word(mut v, "name", short, .Label, .Text)
+            t.line(mut v, "fact", fact, .Fact, .Muted)
+            t.word(mut v, "value", value, .Fact, .Secondary)
+            if one.stop is .Some(load) { v.row("acts", ui.Box { w: .Hug, align: .Center }) { mut v => if over { t.act(mut v, "stop", "Stop", .Part, .Stop(load)) } else { t.quiet_act(mut v, "stop", "Stop", .Part, .Stop(load)) } } }
+        }
+        let track = v.style(ui.Style { bg: .Some(t.c.line), corners: .Capsule, clip_children: true })
+        v.stack("track", ui.Box { w: .Fixed(width), h: .Fixed(4.0), style: track }) { mut v =>
+            match one.part {
+                .Part(of) => { let done = v.spring("part", ui.clamp01(of), ui.motion.GLIDE); t.bar(mut v, "bar", width * done, t.c.accent) }
+                .Unknown => v.canvas("sweep", ui.Size { w: width, h: 4.0 }) { mut c, _time =>
+                    let drift: ui.canvas.Drift = if t.calm { .Breathe { period_ns: 1_600_000_000, low: 0.45 } } else { .Slide { period_ns: 1_600_000_000 } }
+                    c.line(ui.canvas.Pt.new(0.0, 2.0), ui.canvas.Pt.new(width, 2.0), ui.canvas.StrokeStyle { width: 4.0, ink: t.c.accent, s0: 0.0, s1: if t.calm { 1.0 } else { 0.25 }, drift })
+                }
+            }
+            v.decorative()
+        }
+    }
+}
+
+priv fn draw_failed(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let failed = [x.clone() for x in s.transfers if x.is_send() && x.stage is .Over(.Refused(_) | .Stopped)]
+    if failed.is_empty() { return }
+    v.col("failed-sends", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", "Didn’t get there", "${failed.len()}") { mut v => t.act(mut v, "forget", "Clear", .Part, .Forget(false)) }
+        for x in failed {
+            let id = x.load.id
+            let refused = x.stage is .Over(.Refused(_))
+            t.row(mut v, "ended-$id", grayscale.Row {
+                icon: .Some(if refused { .Failed } else { .Close }), ink: if refused { .Danger } else { .Muted }, name: x.load.name.clone(), name_type: .Label
+                fact: if refused { x.fact(false) } else { "to ${x.load.peer}, stopped" }, fact_ink: if refused { .Danger } else { .Muted }, value: x.value(), acts: .Always, moves: true, width
+            }, .Some(.Retry(id))) { mut v => t.act(mut v, "retry", "Try again", .Label, .Retry(id)) }
+        }
+    }
+}
+
+pub fn sent_name(one: Sent) -> str {
+    let first = one.names[0].clone()
+    if one.names.len() == 1 { first } else { "$first and ${one.names.len() - 1} more" }
+}
+
+priv fn draw_sent(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let sent = s.sent_by(w.account())
+    if sent.is_empty() { return }
+    let shown = if s.all_sent || sent.len() <= FEW + 1 { sent.len() } else { FEW }
+    let today = !sent.any({ one => w.from_when(one.at) != w.clock(one.at) })
+    v.col("sent", ui.Box {}) { mut v =>
+        t.heading(mut v, "head", if today { "Sent today" } else { "Sent" }, "${sent.len()}") { mut v => t.act(mut v, "forget", "Clear", .Part, .Forget(false)) }
+        for i in 0..shown {
+            let one = sent[i]
+            let name = sent_name(one)
+            let fact = "to ${one.peer}, ${grayscale.bytes(one.size.to_f64())}"
+            let when = w.from_when(one.at)
+            t.table_row(mut v, "sent-${sent.len() - i}", "$name $fact, $when. Send more", false, .Send(.Some(one.device.clone()))) { mut v =>
+                t.icon(mut v, "icon", .Check, 16.0, t.c.success)
+                v.row("words", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                    t.word(mut v, "name", name, .Label, .Text)
+                    t.line(mut v, "fact", fact, .Fact, .Muted)
+                }
+                t.word(mut v, "when", when, .Fact, .Muted)
+            }
+        }
+        if sent.len() > FEW + 1 { v.row("rest", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.act(mut v, "more", if s.all_sent { "Show fewer" } else { "Show ${sent.len() - FEW} more" }, .Part, .ToggleSent) } }
+    }
+}

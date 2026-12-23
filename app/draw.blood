@@ -63,8 +63,8 @@ priv fn draw_files(s: State, t: Theme, mut v: ui.View<Msg>) {
     let grown = v.spring("viewer-grown", if s.folders.is_viewing() { 1.0 } else { 0.0 }, ui.motion.GLIDE)
     v.stack("files-space", ui.Box.fill()) { mut v =>
         if grown < 0.995 {
-            if s.folders.open { v.scope("folders", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw(s.folders, s.files, s.world, t, mut v) } }
-            else { v.scope("files", { move msg => Msg.Files(move msg) }) { mut v => files.draw(s.files, s.world, t, mut v) } }
+            if s.folders.room() is .Some(_) { v.scope("folders", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw(s.folders, s.files, s.world, t, mut v) } }
+            else { v.scope("files", { move msg => Msg.Files(move msg) }) { mut v => files.draw(s.files, s.folders, s.world, t, mut v) } }
         }
         v.scope("viewing", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw_viewer(s.folders, s.files, s.world, t, grown, mut v) }
         if s.folders.settling { shield(mut v, Msg.Folders(.Settle)) }

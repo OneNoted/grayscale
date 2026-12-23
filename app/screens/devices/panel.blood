@@ -150,7 +150,7 @@ priv fn draw_folders(peer: tailscale.Peer, folders: grayscale.folders.State, t: 
     let .Ready { shares, .. } = folders.others else { return }
     let own = [share.clone() for share in shares if share.device == peer.name]
     if own.is_empty() { return }
-    let whole: grayscale.Ask = if own.len() == 1 && folders.home_of(own[0]) is .Some(path) { .Folders(.Enter(path.clone())) } else { .Folders(.Show(true)) }
+    let whole: grayscale.Ask = if own.len() == 1 && folders.home_of(own[0]) is .Some(path) { .Folders(.Enter(path.clone())) } else { .Folders(.Front) }
     t.task(mut v, "folders", grayscale.Task { icon: .Files, words: if own.len() == 1 { "Browse “${own[0].name}”" } else { "Browse ${own.len()} shared folders" } }, whole)
 }
 
