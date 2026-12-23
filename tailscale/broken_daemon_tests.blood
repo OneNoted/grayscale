@@ -1,0 +1,99 @@
+namespace tailscale.tests
+
+fn answer_once(den: Den, reply: str) needs { std.sys.Unix, std.sys.Net } {
+    try {
+        let listener = std.sys.Unix.listen(den.socket, 1)?
+        defer std.sys.Net.close_quiet(move listener)
+        den.ready.notify_all()
+        let client = std.sys.Unix.accept(listener)?
+        defer std.sys.Net.close_quiet(move client)
+        let asked = std.bytes.Bytes.new()
+        while asked.view_of().find(0, asked.len(), b"\r\n\r\n") == asked.len() {
+            if std.sys.Net.recv_upto(client, mut asked, 4096)? == 0 { return }
+        }
+        std.sys.Net.send(client, std.bytes.of_str(reply))?
+    } catch { std.sys.IoError { .. } => den.ready.notify_all() }
+}
+
+fn status_from(reply: str) -> tailscale.ApiError needs { std.sys.Env, std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("grayscale")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let den = Den.at(folder.path())
+    let error = tailscale.ApiError.TimedOut
+    scope {
+        let server = fork { answer_once(den, reply) }
+        let _ = den.ready.wait_timeout(2_000_000_000)
+        provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+            error = try { let _ = tailscale.status()?; tailscale.ApiError.TimedOut } catch { e => move e }
+        }
+        std.tasks.Task.join_ok(move server)
+    }
+    move error
+}
+
+test "a daemon that is not there is offline" {
+    provide { std.sys.Host, tailscale.Daemon.Unix("/nonexistent/grayscale.sock") } {
+        let asked = try tailscale.status()
+        assert asked is .Err(.Offline)
+        let never = std.sync.WaitFlag.new()
+        defer never.close()
+        let watched = try tailscale.watch(never) { move _ => () }
+        assert watched is .Err(.Offline)
+    }
+}
+
+test "malformed and truncated replies are garbled, not guessed at" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert status_from("SSH-2.0-OpenSSH\r\n\r\n")? is .Garbled(_)
+        assert status_from("")? is .Garbled(_)
+        assert status_from("HTTP/1.0 200 OK\r\nContent-Ty")? is .Garbled(_)
+        assert status_from("HTTP/1.0 200 OK\r\nContent-Length: 90\r\n\r\n{\"BackendState\":\"Running\"}")? is .Garbled(_)
+        assert status_from("HTTP/1.0 200 OK\r\n\r\n{\"BackendState\":\"Runn")? is .Garbled(_)
+        assert status_from("HTTP/1.0 200 OK\r\n\r\n{\"BackendState\":7}")? is .Garbled(_)
+    }
+}
+
+test "a refusal keeps the daemon's own words" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert status_from("HTTP/1.0 403 Forbidden\r\n\r\nstatus access denied\n")? == tailscale.ApiError.Forbidden("status access denied")
+        assert status_from("HTTP/1.0 500 Oops\r\n\r\n{\"error\":\"netMap is nil\"}")? == tailscale.ApiError.Refused { status: 500, message: "netMap is nil" }
+        assert status_from("HTTP/1.0 400 Oops\r\n\r\n{\"Error\":\"no\"}")? == tailscale.ApiError.Refused { status: 400, message: "no" }
+    }
+}
+
+test "a bus line that makes no sense ends the stream" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { answer_once(den, "HTTP/1.0 200 OK\r\n\r\n{\"State\":6,\"Novelty\":{\"a\":[1]}}\n{\"State\":\n") }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let seen: Vec<tailscale.Notice> = []
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let outcome = try tailscale.watch(den.stop) { move notice => seen.push(move notice) }
+                assert outcome is .Err(.Garbled(_))
+            }
+            std.tasks.Task.join_ok(move server)
+            assert seen == [tailscale.Notice.StateChanged(.Running)]
+        }
+    }
+}
+
+test "a download that ends early is removed" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { answer_once(den, "HTTP/1.0 200 OK\r\nContent-Length: 500\r\n\r\nhalf a file") }
+            defer std.tasks.Task.join_ok(move server)
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let cut = try { let _ = tailscale.save_waiting("tide.csv", den.folder, den.stop) { _ => () }?; false } catch { tailscale.ApiError.Garbled(_) => true, _ => ? }
+                assert cut
+            }
+            assert !std.sys.Fs.exists(den.path("tide.csv"))?
+        }
+    }
+}

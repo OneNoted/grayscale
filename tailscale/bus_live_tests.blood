@@ -1,0 +1,142 @@
+namespace tailscale.tests
+
+test "the bus starts with a picture and announces a change" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let done = std.sync.WaitFlag.new()
+                defer done.close()
+                let seen: Vec<tailscale.Notice> = []
+                let asked = false
+                tailscale.watch(done) { move notice =>
+                    if notice is .PrefsChanged(_) && !asked {
+                        asked = true
+                        let _ = tailscale.edit(.Running(false)) ?? tailscale.Prefs {}
+                    }
+                    if notice is .StateChanged(state) && state is .Stopped { done.notify_all() }
+                    seen.push(move notice)
+                }?
+                assert seen[0] == tailscale.Notice.StateChanged(.Running)
+                assert seen.any { notice => notice is .HealthChanged(warnings) && warnings.is_empty() }
+                assert seen.any { notice => notice is .ExitNodeSuggested(id) && id == "n000018CNTRL" }
+                assert seen.any { notice => notice is .PrefsChanged(prefs) && !prefs.running }
+            }
+        }
+    }
+}
+
+test "traffic grows and an arriving file is announced until it waits" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let done = std.sync.WaitFlag.new()
+                defer done.close()
+                let totals: Vec<u64> = []
+                let progress: Vec<u64> = []
+                tailscale.watch(done) { move notice =>
+                    match move notice {
+                        .TrafficMoved(traffic) => totals.push(traffic.received)
+                        .Receiving(files) => for file in files { progress.push(file.received) }
+                        .FilesWaiting => done.notify_all()
+                        _ => ()
+                    }
+                }?
+                assert totals.len() > 2
+                assert totals[totals.len() - 1] > totals[0]
+                assert progress.len() == 6
+                assert progress[5] == 2_400_000
+                assert tailscale.waiting_files()?.any { file => file.name == "harbour at dusk.jpg" }
+            }
+        }
+    }
+}
+
+test "health warnings arrive with a remedy" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Unhealthy) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let done = std.sync.WaitFlag.new()
+                defer done.close()
+                let warnings: Vec<tailscale.Warning> = []
+                tailscale.watch(done) { move notice =>
+                    if move notice is .HealthChanged(found) {
+                        warnings = move found
+                        done.notify_all()
+                    }
+                }?
+                assert warnings.len() == 3
+                assert warnings[0].blocks_traffic
+                assert warnings[2].severity is .Low
+                assert warnings[2].remedy is .Some(remedy) && remedy.url == "https://example.com/changelog"
+                assert tailscale.check_for_update()? == tailscale.Update.Available { version: "1.108.0", urgent: false }
+            }
+        }
+    }
+}
+
+fn stop_later(quit: std.sync.WaitFlag, asked_at: std.sync.Atomic<u64>) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(150))
+    asked_at.store(std.sys.Clock.now(), .Release)
+    quit.notify_all()
+}
+
+test "a quiet stream returns soon after it is told to stop" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Stopped) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let quit = std.sync.WaitFlag.new()
+                defer quit.close()
+                let asked_at = std.sync.Atomic.new<u64>(0)
+                let stopper = fork { stop_later(quit, asked_at) }
+                let ended = try tailscale.watch(quit) { move _ => () }
+                let waited = std.sys.Clock.now() - asked_at.load(.Acquire)
+                std.tasks.Task.join_ok(move stopper)
+                assert ended is .Ok(_)
+                assert waited < 500_000_000
+            }
+        }
+    }
+}
+
+test "a daemon that goes away ends the stream with an error" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Stopped) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let never = std.sync.WaitFlag.new()
+                defer never.close()
+                let outcome = try tailscale.watch(never) { move _ => den.stop.notify_all() }
+                assert outcome is .Err(.Offline)
+            }
+        }
+    }
+}
