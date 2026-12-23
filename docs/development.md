@@ -7,7 +7,9 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, 
 | `mise run check` | Type check and lint |
 | `mise run test` | Run every test |
 | `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
-| `mise run build` | Build the optimised `dist/grayscale` in about thirty |
+| `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
+| `mise run faked` | Build the pretend daemon |
+| `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
 | `dist/grayscale-dev --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
 
 Name test files when you run `blood test` by hand, such as `blood test tailscale/*_tests.blood`. A folder target gives the same result but rescans the whole workspace, which takes about 22 seconds after an edit instead of 2.
@@ -16,7 +18,7 @@ Name test files when you run `blood test` by hand, such as `blood test tailscale
 
 - `tailscale` speaks the LocalAPI over the daemon's Unix socket. Every call goes through the `tailscale.Daemon` service, so a test can answer in its place.
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
-- `app` holds the state, the background worker and the interface. Its tests run on Blood's virtual machine, because a native test can't find the vendored `wgpu-native`.
+- `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. The ones in `app/native` need real sockets and the real text engine, so `test:window` runs them natively.
 
 The interface never waits for the daemon. A worker owns the connection, posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
 
@@ -34,6 +36,10 @@ curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/
 The scenes are `home`, `large`, `signed-out`, `needs-approval`, `stopped` and `unhealthy`. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `dist/faked netcheck` prints a network report, so `tailscale.Netcheck.Command("dist/faked")` works without the real command.
 
 A test calls `faked.run` in a `fork` with a shorter tick. See `tailscale/live_support_tests.blood`.
+
+## Screens
+
+Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` and `draw`. A screen appears in the sidebar, the palette and the Ctrl number shortcuts once its `BUILT` is `true`. A screen reaches the rest of the app by returning an `Ask`. Anything slow is a `Job` for the worker.
 
 ## Pinned dependencies
 

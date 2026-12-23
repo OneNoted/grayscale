@@ -46,7 +46,7 @@ priv fn Theme.plot(t: Theme, mut c: ui.canvas.Ctx, area: ui.Rect, samples: [Samp
 pub const AXIS: f32 = 72.0
 
 pub fn Theme.area_graph<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, traffic: Traffic, scrub: Option<f32>) {
-    let top = v.spring("${key}-top", round_up(peak(traffic.total)), ui.motion.REFLOW)
+    let top = round_up(peak(traffic.total))
     let count = traffic.count.to_f32()
     let shift = count - v.spring("${key}-shift", count, ui.motion.REFLOW)
     let plot = ui.Rect.new(0.0, 0.0, size.w - AXIS, size.h)
@@ -64,9 +64,8 @@ pub fn Theme.area_graph<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.S
             }
         }
         v.col("axis", ui.Box { w: .Fixed(AXIS - 8.0), h: .Fill, justify: .SpaceBetween }) { mut v =>
-            let peak = round_up(peak(traffic.total))
-            t.line(mut v, "top", speed_words(peak), .Caption, .Muted)
-            t.line(mut v, "middle", speed_words(peak * 0.5), .Caption, .Muted)
+            t.line(mut v, "top", speed_words(top), .Caption, .Muted)
+            t.line(mut v, "middle", speed_words(top * 0.5), .Caption, .Muted)
             t.line(mut v, "floor", "0", .Caption, .Muted)
         }
     }

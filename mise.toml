@@ -17,22 +17,39 @@ description = "Test the Tailscale client against the pretend daemon"
 depends = ["setup"]
 run = "blood test $(ls tailscale/*_tests.blood faked/*_tests.blood 2>/dev/null)"
 
+[tasks."test:window"]
+description = "Test the interface against the pretend daemon and the real text engine"
+depends = ["setup"]
+run = "LIBRARY_PATH=$PWD/app/vendor/lib LD_LIBRARY_PATH=$PWD/app/vendor/lib blood test app/native/*_tests.blood app/fixtures_tests.blood"
+
 [tasks.test]
 description = "Run every test"
-depends = ["test:app", "test:client"]
+depends = ["test:app", "test:client", "test:window"]
+
+[tasks.resources]
+hide = true
+depends = ["setup"]
+run = """
+install -Dm755 app/vendor/lib/libwgpu_native.so dist/lib/libwgpu_native.so
+install -Dm644 -t dist/fonts assets/fonts/*
+"""
 
 [tasks.dev]
 description = "Build quickly without optimisation"
+depends = ["resources"]
+run = "blood build --dev grayscale.main -o dist/grayscale-dev"
+
+[tasks.faked]
+description = "Build the pretend daemon"
 depends = ["setup"]
-run = [
-  "install -Dm755 app/vendor/lib/libwgpu_native.so dist/lib/libwgpu_native.so",
-  "blood build --dev grayscale.main -o dist/grayscale-dev",
-]
+run = "mkdir -p dist && blood build --dev faked.main -o dist/faked"
 
 [tasks.build]
 description = "Build the optimised app into dist"
-depends = ["setup"]
-run = [
-  "install -Dm755 app/vendor/lib/libwgpu_native.so dist/lib/libwgpu_native.so",
-  "blood build grayscale.main -o dist/grayscale",
-]
+depends = ["resources"]
+run = "blood build grayscale.main -o dist/grayscale"
+
+[tasks.install]
+description = "Install Grayscale for this user"
+depends = ["build"]
+run = "./scripts/install.sh"

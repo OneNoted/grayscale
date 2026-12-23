@@ -84,6 +84,6 @@ pub fn main() -> u8 {
         if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
         let settings = settings_folder()
         let state = State.start(options, remembered_choice(settings))
-        run(options, settings, "assets/fonts", move state)
+        run(options, settings, font_folder(), move state)
     }
 }

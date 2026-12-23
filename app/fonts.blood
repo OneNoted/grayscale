@@ -11,3 +11,10 @@ pub fn fonts(folder: str) -> ui.app.FontSet {
     set.add(HEADING, std.path.join(folder, "NotesSans-Heading.ttf"))
     move set
 }
+
+pub fn font_folder() -> str needs { std.sys.Process } {
+    let folder = try { std.path.parent(std.sys.Process.self_path()?)? } catch {
+        std.sys.IoError { .. } | NotFound {} => "."
+    }
+    std.path.join(folder, "fonts")
+}

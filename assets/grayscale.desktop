@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Grayscale
+GenericName=Tailscale
+Comment=Manage your Tailscale network
+Exec=grayscale
+Icon=grayscale
+Terminal=false
+Categories=Network;
+Keywords=vpn;tailnet;exit node;taildrop;
