@@ -89,19 +89,17 @@ priv fn steady(ground: ui.Color) -> ui.Color {
 priv const TELLS_APART: f32 = 0.07
 priv const UNLIKE: f32 = 0.12
 
-priv fn second(good: Option<u32>, spare: Vec<u32>, accent: ui.Color, troubles: [ui.Color], canvas: ui.Color, pole: ui.Color) -> Option<ui.Color> {
-    if good is .Some(rgb) {
+priv fn second(good: Option<u32>, spare: Vec<u32>, accent: ui.Color, lead: ui.Color, canvas: ui.Color, pole: ui.Color) -> Option<ui.Color> {
+    let wanted: Vec<(u32, f32)> = [(rgb, UNLIKE) for rgb in spare]
+    if good is .Some(rgb) { wanted.insert(0, (rgb, TELLS_APART)) ?? () }
+    for (rgb, least) in wanted {
         let c = reaching(hex(rgb), [canvas], 3.2, pole)
-        if looks_good(c) && difference(c, accent) >= TELLS_APART { return .Some(c) }
-    }
-    for rgb in spare {
-        let c = reaching(hex(rgb), [canvas], 3.2, pole)
-        let nearest = difference(c, accent)
-        if vividness(c) >= COLOURLESS { for trouble in troubles { nearest = std.f32.min(nearest, difference(c, trouble)) } }
-        if nearest >= UNLIKE { return .Some(c) }
+        if !is_warm(c) && std.f32.min(difference(c, accent), difference(hex(rgb), lead)) >= least { return .Some(c) }
     }
     .None
 }
+
+priv fn is_warm(c: ui.Color) -> bool { vividness(c) >= COLOURLESS && hue(c) >= REDS.least && hue(c) <= 108.0 }
 
 priv fn listed_tones(first: Option<u32>, rest: Vec<u32>, last: Vec<u32> = []) -> Vec<u32> {
     let all: Vec<u32> = []
@@ -155,7 +153,7 @@ pub fn Palette.dressed(t: Tones) -> Palette {
         solid: text, on_solid: canvas
         on_accent: over(accent, canvas, text), on_danger: over(danger, canvas, text)
         focus: reaching(ui.Color.mix_srgb(accent, text, 0.3), [canvas, panel], 3.2, pole)
-        other: second(t.good, t.spare, accent, [danger, warning], canvas, pole) ?? secondary
+        other: second(t.good, t.spare, accent, wanted, canvas, pole) ?? secondary
     }
 }
 
