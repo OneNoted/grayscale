@@ -307,7 +307,7 @@ test "the dead ones land together from Overview, and the button says how many it
     let g = s.serve.groups(s.world)
     assert g.empty.len() == 2 && g.gone.len() == 1 && g.empty[0].entry.funnel
     assert led(s) == "Anyone who has the address can open it without signing in."
-    assert s.world.dead_entries().len() == 2
+    assert s.serve.stops(g.empty).len() == 2
     assert grayscale.serve.stop_words(2, 3) == "Stop sharing 2 of them" && grayscale.serve.stop_words(8, 8) == "Stop sharing all 8"
     s.screen = .Overview
     told(mut s, .Ask(grayscale.overview.place(s.world, .Serve(.ShowEmpty))))
@@ -412,7 +412,7 @@ test "the title and the panel only promise that nothing is public when everythin
             for seen in 0..5u64 {
                 for part in 0..blind.len() {
                     let things: Vec<exposure.Thing> = match seen { 0 => [], 1 => [listening(22, "sshd", .Networks), listening(3000, "node", .ThisComputer)], 2 => [tunnelling()], 3 => [far.clone()], _ => [behind.clone()] }
-                    let s = showing([], exposure.Report { things, unseen: [blind[part].clone()] })
+                    let s = showing([], exposure.Report { things, unseen: [blind[part]] })
                     s.serve.shares = match shares { 0 => .Ready([]), 1 => .Ready([shared(443, "/", false)]), 2 => .Ready([shared(443, "/", true)]), 3 => .Failed("no"), _ => .Unread }
                     s.world.watch.entries = [shared(8443, "/", false)]
                     match state { 0 => {}, 1 => lost(mut s, .Offline), 2 => turned_to(mut s, .Starting), 3 => turned_to(mut s, .Stopped), _ => told(mut s, .Ask(.Connect(false))) }
