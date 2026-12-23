@@ -1,0 +1,131 @@
+namespace grayscale
+
+@inline
+pub fn Theme.panel<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: .Some(t.c.panel), radius: RADIUS_PANEL, corners: .Squircle, pad: ui.Insets.all(8.0) })
+    v.col(key, ui.Box { style }) { mut v => body(mut v) }
+}
+
+@inline
+pub fn Theme.section<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        v.row("head", ui.Box { pad: ui.Insets.xy(16.0, 0.0) }) { mut v => t.line(mut v, "title", title, .Label, .Secondary) }
+        t.panel(mut v, "panel") { mut v => body(mut v) }
+    }
+}
+
+@inline
+pub fn Theme.row<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, height: f32, chosen: bool, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style {
+        radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.xy(12.0, 0.0)
+        bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if chosen { t.c.selected } else { t.c.hover })
+        pressed_bg: .Some(if chosen { t.c.selected } else { t.c.pressed })
+    })
+    v.row(key, ui.Box { h: .Fixed(height), gap: 12.0, align: .Center, style }) { mut v =>
+        v.on_click(move msg)
+        body(mut v)
+    }
+}
+
+pub fn Theme.fact<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, ink: Ink) {
+    v.row(key, ui.Box { gap: 12.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+        t.label(mut v, label)
+        t.prose(mut v, "value", value, .Small, ink)
+    }
+}
+
+pub fn Theme.label<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
+    let style = v.style(t.type_style(.Small, .Secondary))
+    v.text_box("name", words, .Fixed(96.0), .Hug, style)
+}
+
+pub fn Theme.badge<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, ink: Ink) {
+    let colour = t.ink(ink)
+    let style = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.over_srgb(t.c.panel, colour, 0.12)), pad: ui.Insets.xy(8.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center, style }) { mut v => t.word(mut v, "text", words, .Caption, ink) }
+}
+
+pub fn Theme.dot<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, lit: bool) {
+    let style = if lit { ui.Style { corners: .Circle, bg: .Some(t.c.success) } } else { ui.Style { corners: .Circle, border_w: 1.5, border: .Some(t.c.edge) } }
+    v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(style) })
+    v.decorative()
+}
+
+pub fn Theme.avatar<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, size: f32) {
+    let style = v.style(ui.Style { corners: .Circle, bg: .Some(t.c.selected) })
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style }) { mut v =>
+        t.word(mut v, "initials", initials(name), .Caption, .Accent)
+        v.decorative()
+    }
+}
+
+pub fn initials(name: str) -> str {
+    let out = ""
+    for word in name.trim().split(" ") {
+        if word.is_empty() || out.len() >= 4 { continue }
+        out.push(word[0..std.text.decode_char(word, 0).len])
+        if name.contains("@") { break }
+    }
+    std.text.upper(out)
+}
+
+pub fn Theme.skeleton<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, w: f32, h: f32) {
+    v.canvas(key, ui.Size { w, h }) { mut c, _time =>
+        let half = h * 0.5
+        c.line(ui.canvas.Pt.new(half, half), ui.canvas.Pt.new(w - half, half), ui.canvas.StrokeStyle {
+            width: h, ink: t.c.layer, caps: ui.CAP_ROUND, drift: .Breathe { period_ns: 1_600_000_000, low: 0.45 }
+        })
+    }
+    v.decorative()
+}
+
+@inline
+pub fn Theme.empty<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, title: str, words: str, actions: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
+        v.col("inner", ui.Box { max_w: 400.0, gap: 8.0, align: .Center }) { mut v =>
+            t.icon(mut v, "icon", icon, 24.0, t.c.muted)
+            t.centred(mut v, "title", title, 400.0, .Strong, .Text)
+            t.centred(mut v, "words", words, 400.0, .Small, .Secondary)
+            v.row("actions", ui.Box { gap: 8.0, justify: .Center, pad: ui.Insets { top: 8.0 } }) { mut v => actions(mut v) }
+        }
+    }
+}
+
+pub fn Theme.centred<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32, kind: Type, ink: Ink) {
+    let style = ui.Style { text_align: .Some(.Center), ..t.type_style(kind, ink) }
+    v.col(key, ui.Box { w: .Fixed(width) }) { mut v =>
+        let lines = broken(mut v, words, width, kind.font())
+        for i in 0..lines.len() { v.text_box("line-${i}", lines[i], .Fill, .Fixed(kind.line()), v.style(style)) }
+    }
+}
+
+priv fn broken<Msg>(mut v: ui.View<Msg>, words: str, width: f32, font: ui.Font) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in words.split(" ") {
+        let longer = if line.is_empty() { word.clone() } else { "${line} ${word}" }
+        if !line.is_empty() && v.measure_text(longer, font) > width {
+            lines.push(std.mem.replace(mut line, word.clone()))
+        } else { line = longer }
+    }
+    lines.push(move line)
+    move lines
+}
+
+@inline
+pub fn Theme.notice<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, ink: Ink, words: str, actions: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style {
+        radius: RADIUS_CONTROL, corners: .Squircle, bg: .Some(ui.Color.over_srgb(t.c.panel, t.ink(ink), 0.08))
+        border_w: 1.0, border: .Some(ui.Color.over_srgb(t.c.panel, t.ink(ink), 0.3)), pad: ui.Insets.xy(12.0, 10.0)
+    })
+    v.row(key, ui.Box { gap: 12.0, align: .Center, style }) { mut v =>
+        t.icon(mut v, "icon", icon, 20.0, t.ink(ink))
+        t.prose(mut v, "words", words, .Small, .Text)
+        actions(mut v)
+    }
+}
+
+pub fn Theme.cell<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32) {
+    v.text_box(key, words, .Fixed(width), .Fixed(Type.Small.line()), v.style(t.type_style(.Small, .Secondary)))
+}

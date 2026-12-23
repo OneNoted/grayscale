@@ -1,0 +1,121 @@
+namespace grayscale
+
+priv const REGIONS: [(str, str); 28] = [
+    ("ams", "Amsterdam"), ("blr", "Bangalore"), ("dbi", "Dubai"), ("den", "Denver"), ("dfw", "Dallas")
+    ("fra", "Frankfurt"), ("hel", "Helsinki"), ("hkg", "Hong Kong"), ("hnl", "Honolulu"), ("iad", "Ashburn")
+    ("jnb", "Johannesburg"), ("lax", "Los Angeles"), ("lhr", "London"), ("mad", "Madrid"), ("mia", "Miami")
+    ("nai", "Nairobi"), ("nue", "Nuremberg"), ("nyc", "New York"), ("ord", "Chicago"), ("par", "Paris")
+    ("sao", "São Paulo"), ("sea", "Seattle"), ("sfo", "San Francisco"), ("sin", "Singapore"), ("syd", "Sydney")
+    ("tok", "Tokyo"), ("tor", "Toronto"), ("waw", "Warsaw")
+]
+
+pub fn place(code: str) -> str {
+    for entry in REGIONS { if entry.0 == code { return entry.1.clone() } }
+    std.text.upper(code)
+}
+
+pub fn amount(count: u64, one: str, many: str) -> str {
+    if count == 1 { "1 ${one}" } else { "${count} ${many}" }
+}
+
+pub fn bytes(count: f64) -> str {
+    let units: [str; 5] = ["B", "KB", "MB", "GB", "TB"]
+    let value = count
+    let unit: u64 = 0
+    while value >= 999.5 && unit < 4 {
+        value = value / 1000.0
+        unit += 1
+    }
+    let decimals: u64 = if unit > 0 && value < 9.95 { 1 } else { 0 }
+    "${std.text.fmt_f64_fixed(value, decimals)} ${units[unit]}"
+}
+
+pub fn speed_words(per_second: f32) -> str { "${bytes(per_second.to_f64())}/s" }
+
+priv fn span(seconds: i64) -> str {
+    let s = std.num.max(seconds, 0).to_u64()
+    if s < 60 { "less than a minute" }
+    else if s < 3600 { amount(s / 60, "minute", "minutes") }
+    else if s < 86400 { amount(s / 3600, "hour", "hours") }
+    else if s < 86400 * 60 { amount(s / 86400, "day", "days") }
+    else if s < 86400 * 730 { amount(s / (86400 * 30), "month", "months") }
+    else { amount(s / (86400 * 365), "year", "years") }
+}
+
+priv fn seconds_since(now: std.time.Timestamp, stamp: str) -> Option<i64> {
+    if stamp.is_empty() || stamp.starts_with("0001-") { return .None }
+    let at = std.time.parse_rfc3339(stamp) catch { std.Malformed { .. } => { return .None } }
+    .Some((now.ns - at.ns) / 1_000_000_000)
+}
+
+pub fn since(now: std.time.Timestamp, then: std.time.Timestamp) -> str { "${span((now.ns - then.ns) / 1_000_000_000)} ago" }
+
+pub fn seen(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
+    if peer.online { return "Online now" }
+    match seconds_since(now, peer.last_seen) {
+        .Some(seconds) => if seconds < 60 { "Last seen just now" } else { "Last seen ${span(seconds)} ago" }
+        .None => "Offline"
+    }
+}
+
+pub enum Expiry { Never, Soon { words: str }, Later { words: str }, Past { words: str } }
+
+pub fn expiry(now: std.time.Timestamp, peer: tailscale.Peer) -> Expiry {
+    let .Some(since) = seconds_since(now, peer.key_expiry) else {
+        return if peer.expired { .Past("Expired") } else { .Never }
+    }
+    if since >= 0 || peer.expired { return .Past("Expired ${span(since)} ago") }
+    let words = "In ${span(-since)}"
+    if since > -86400 * 14 { .Soon(move words) } else { .Later(move words) }
+}
+
+pub fn created(now: std.time.Timestamp, peer: tailscale.Peer) -> Option<str> {
+    match seconds_since(now, peer.created) {
+        .Some(seconds) => .Some("${span(seconds)} ago")
+        .None => .None
+    }
+}
+
+pub fn system_name(os: str) -> str {
+    match os {
+        "linux" => "Linux"
+        "windows" => "Windows"
+        "android" => "Android"
+        "freebsd" => "FreeBSD"
+        "" => "Unknown system"
+        _ => os.clone()
+    }
+}
+
+pub fn system_icon(peer: tailscale.Peer) -> Icon {
+    match peer.os {
+        "linux" | "freebsd" => if peer.tags.is_empty() { .Desktop } else { .Server }
+        "windows" | "macOS" => .Laptop
+        "iOS" => if peer.name.contains("ipad") { .Tablet } else { .Phone }
+        "android" => .Phone
+        "tvOS" => .Television
+        _ => .Desktop
+    }
+}
+
+pub fn path_words(route: tailscale.Route) -> str {
+    match route {
+        .Idle => "No traffic right now"
+        .Direct(_) => "Direct"
+        .PeerRelay(_) => "Through a relay in your tailnet"
+        .Derp(code) => if code.is_empty() { "Relayed" } else { "Relayed through ${place(code)}" }
+    }
+}
+
+pub fn path_detail(route: tailscale.Route) -> str {
+    match route {
+        .Idle => "Tailscale connects when either device sends something."
+        .Direct(address) => "This device talks straight to ${address}."
+        .PeerRelay(_) => "One of your own devices passes the traffic along. It stays encrypted."
+        .Derp(_) => "The devices can’t reach each other directly, so Tailscale passes the traffic along. It stays encrypted, but can be slower."
+    }
+}
+
+pub fn without_dot(name: str) -> str {
+    if name.ends_with(".") { name[0..name.len() - 1].clone() } else { name.clone() }
+}

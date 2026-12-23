@@ -1,0 +1,75 @@
+namespace grayscale.tests
+
+fn press(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, key: ui.KeyIn, mods: ui.Mods) { feed(mut w, mut s, .Key { key, mods }) }
+
+fn feed(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, ev: ui.Input) {
+    w.input_with(mut s, ev, grayscale.draw, { mut s, move msg, move cmds =>
+        grayscale.update(mut s, move msg, mut cmds)
+        move cmds
+    })
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+}
+
+fn crowd() -> grayscale.State {
+    let status = network(.Running)
+    for i in 0..395u64 { status.peers.push(device("m${i}", "edge-${i + 1000}", i % 3 != 0)) }
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    move s
+}
+
+fn opened(mut s: grayscale.State) -> ui.Scene<grayscale.Msg> {
+    let w = ui.Scene.open<grayscale.Msg>(1024, 1100.0, 720.0)
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
+    move w
+}
+
+test "Ctrl K opens the palette and Escape closes it" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert s.overlay is .Palette(_)
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .None
+    assert s.screen is .Devices
+}
+
+test "the keyboard walks the device list and closes the details" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: '2' }, ui.Mods { cmd: true })
+    assert s.screen is .Devices
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert s.devices.chosen == .Some("n5")
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.devices.chosen is .None
+}
+
+test "Tab reaches the palette button first, never the switch" {
+    let s = connected()
+    let w = opened(mut s)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Space, ui.Mods {})
+    assert s.overlay is .Palette(_)
+    assert s.jobs.is_empty()
+}
+
+test "the wheel scrolls a long list and stops at its end" {
+    let s = crowd()
+    let w = opened(mut s)
+    feed(mut w, mut s, .Wheel { x: 600.0, y: 400.0, dy: 560.0 })
+    assert s.devices.list.shown().anchor == 10
+    feed(mut w, mut s, .Wheel { x: 600.0, y: 400.0, dy: 900_000.0 })
+    assert s.devices.list.shown().end == 400
+}
+
+test "clicking a row opens its details" {
+    let s = crowd()
+    let w = opened(mut s)
+    feed(mut w, mut s, .Move { x: 600.0, y: 150.0 })
+    feed(mut w, mut s, .Down { x: 600.0, y: 150.0 })
+    feed(mut w, mut s, .Up { x: 600.0, y: 150.0 })
+    assert s.devices.chosen == .Some("n4")
+}

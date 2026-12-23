@@ -1,0 +1,29 @@
+namespace grayscale
+
+@derive(Copy, Eq)
+pub enum Glow { Full, Dim, Working }
+
+priv const BANDS: [f32; 4] = [1.0, 0.72, 0.46, 0.24]
+
+pub fn Theme.mark<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: f32, glow: Glow) {
+    let level = v.spring("${key}-level", if glow is .Full { 1.0 } else { 0.32 }, ui.motion.REFLOW)
+    let disc = v.style(ui.Style { corners: .Circle, clip_children: true, bg: .Some(t.c.canvas) })
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: disc }) { mut v =>
+        v.row("bands", ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+            for i in 0..4u64 {
+                let ink = ui.Color.over_srgb(t.c.canvas, t.c.text, BANDS[i] * level)
+                v.rect("band-${i}", ui.Box { w: .Fixed(size / 4.0), h: .Fixed(size), style: v.style(ui.Style { bg: .Some(ink) }) })
+            }
+        }
+        if glow is .Working && !t.calm {
+            v.canvas("sweep", ui.Size { w: size, h: size }) { mut c, _time =>
+                let half = size * 0.5
+                c.line(ui.canvas.Pt.new(-size, half), ui.canvas.Pt.new(size * 1.2, half), ui.canvas.StrokeStyle {
+                    width: size, ink: t.c.text.with_alpha(0.85), s0: 0.0, s1: 0.3, tail_feather_px: size * 0.6
+                    drift: .Slide { period_ns: 1_300_000_000 }
+                })
+            }
+        }
+    }
+    v.decorative()
+}

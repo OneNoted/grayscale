@@ -1,0 +1,14 @@
+namespace grayscale.exits
+
+pub const BUILT: bool = false
+
+@derive(Copy)
+pub struct State {}
+
+pub enum Msg { Ask { ask: grayscale.Ask } }
+
+pub fn update(mut _s: State, move msg: Msg, _w: grayscale.World) -> Option<grayscale.Ask> {
+    match move msg { .Ask(ask) => .Some(move ask) }
+}
+
+pub fn draw(_s: State, _w: grayscale.World, _t: grayscale.Theme, mut _v: ui.View<Msg>) {}

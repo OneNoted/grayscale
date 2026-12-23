@@ -1,0 +1,44 @@
+namespace grayscale
+
+pub const USAGE: str = "usage: grayscale [options]\n\n  --socket PATH     Talk to the Tailscale daemon at PATH\n  --theme NAME      dark, light or desktop\n  --screen NAME     Open a screen, such as devices, devices/nas or palette\n  --size WxH        Open the window at this size\n  --every MS        How often to ask Tailscale for news\n  --calm            Reduce motion\n  --help            Print this text\n"
+
+@derive(Eq, Show)
+pub struct Options {
+    pub socket: str = tailscale.SOCKET
+    pub choice: Option<Choice> = .None
+    pub open: str = ""
+    pub w: f32 = 1100.0
+    pub h: f32 = 720.0
+    pub every_ms: u64 = 2000
+    pub calm: bool = false
+    pub help: bool = false
+    pub drawing: bool = false
+}
+
+pub fn Options.parse(words: [str]) -> Options {
+    let o = Options {}
+    let at: u64 = 0
+    while at < words.len() {
+        let value = if at + 1 < words.len() { words[at + 1].clone() } else { "" }
+        at += 1
+        match words[at - 1] {
+            "--socket" => { o.socket = value; at += 1 }
+            "--theme" => { o.choice = Choice.named(value); at += 1 }
+            "--screen" => { o.open = value; at += 1 }
+            "--size" => { o.resize(value); at += 1 }
+            "--every" => { o.every_ms = std.num.max(std.num.parse_u64(value) ?? 2000, 1); at += 1 }
+            "--calm" => o.calm = true
+            "--headless-render" => { o.drawing = true; at += 1 }
+            "--help" | "-h" => o.help = true
+            _ => {}
+        }
+    }
+    move o
+}
+
+priv fn Options.resize(mut o: Options, size: str) {
+    let sides = size.split("x")
+    if sides.len() != 2 { return }
+    o.w = (std.num.parse_f64(sides[0]) ?? 1100.0).to_f32()
+    o.h = (std.num.parse_f64(sides[1]) ?? 720.0).to_f32()
+}

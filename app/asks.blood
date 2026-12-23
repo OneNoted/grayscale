@@ -1,0 +1,25 @@
+namespace grayscale
+
+@derive(Eq)
+pub enum Ask {
+    Go { screen: Screen }
+    Reveal { device: str }
+    Connect { on: bool }
+    SignIn
+    StartService
+    Retry
+    Copy { text: str }
+    OpenPage { url: str }
+    Ping { device: str, address: str }
+    UseExit { device: str }
+    Paint { choice: Choice }
+    BrowseExits
+    FindDevice
+    OpenPalette
+    ShowOperator
+    ShowShortcuts
+    Dismiss
+}
+
+pub const ADMIN: str = "https://login.tailscale.com/admin/machines"
+pub const OPERATOR: str = "sudo tailscale set --operator=$$USER"

@@ -1,8 +1,10 @@
 namespace grayscale
 
 pub enum Event {
-    Synced { status: tailscale.Status }
-    Lost { error: tailscale.ApiError }
+    Synced { status: tailscale.Status, now: std.time.Timestamp, tick: u64 }
+    Lost { error: tailscale.ApiError, now: std.time.Timestamp }
+    Warned { warnings: Vec<tailscale.Warning> }
+    Finished { job: Job, answer: Answer }
 }
 
 priv shareable extern service Wake {
@@ -10,6 +12,9 @@ priv shareable extern service Wake {
 }
 
 priv const WAKE: u64 = 64
+priv const GROUP_MS: i64 = 60
+priv const RETRY_NS: u64 = 250_000_000
+priv const LONGEST_RETRY_NS: u64 = 8_000_000_000
 
 pub struct Mailbox {
     events: std.sync.Sink<Event>
@@ -22,20 +27,59 @@ pub fn Mailbox.post(m: Mailbox, move event: Event) needs { Wake } {
     if window != 0 { let _ = Wake.post_event(window, WAKE, 0, 0, 0) }
 }
 
-priv fn refresh(mailbox: Mailbox) needs { tailscale.Daemon, Wake } {
-    let event = try { Event.Synced(tailscale.status()?) } catch { error => Event.Lost(move error) }
-    mailbox.post(move event)
-}
-
-pub fn watch(mailbox: Mailbox, stop: std.sync.WaitFlag) needs { tailscale.Daemon, Wake } {
-    loop {
-        refresh(mailbox)
-        if stop.wait_timeout(2_000_000_000) { return }
-    }
-}
-
 pub fn Mailbox.close(move m: Mailbox) {
     let Mailbox { events, window } = move m
     std.sync.Sink.release(move events)
     std.sync.Shared.release_atomic(move window)
+}
+
+priv fn refresh(mailbox: Mailbox) needs { tailscale.Daemon, std.sys.Clock, Wake } {
+    let event = try {
+        let status = tailscale.status()?
+        Event.Synced { status: move status, now: std.sys.Clock.wall(), tick: std.sys.Clock.now() }
+    } catch { error => Event.Lost { error: move error, now: std.sys.Clock.wall() } }
+    mailbox.post(move event)
+}
+
+pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64)
+    needs { tailscale.Daemon, std.sys.Clock, Wake }
+{
+    loop {
+        refresh(mailbox)
+        match nudges.recv_timeout(every_ms * 1_000_000) {
+            .Ok(_) => std.sys.Clock.sleep(std.time.millis(GROUP_MS))
+            .Err(.Closed) => return
+            .Err(_) => {}
+        }
+    }
+}
+
+pub fn work(mailbox: Mailbox, jobs: std.sync.Channel<Job>, nudges: std.sync.Channel<bool>, settings: str)
+    needs { tailscale.Daemon, std.sys.Process, std.sys.Fs, Wake }
+{
+    loop {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let answer = job.perform(settings)
+        mailbox.post(.Finished { job: move job, answer: move answer })
+        let _ = nudges.try_send(true)
+    }
+}
+
+pub fn listen(mailbox: Mailbox, nudges: std.sync.Channel<bool>, stop: std.sync.WaitFlag) needs { tailscale.Daemon, Wake } {
+    let pause = RETRY_NS
+    while !stop.is_set() {
+        let heard = false
+        let outcome = try tailscale.watch(stop) { move notice =>
+            heard = true
+            match move notice {
+                .HealthChanged(warnings) => mailbox.post(.Warned(move warnings))
+                .StateChanged(_) | .NetworkChanged | .PrefsChanged(_) | .SignInAt(_) | .SignedIn => { let _ = nudges.try_send(true) }
+                _ => {}
+            }
+        }
+        if outcome is .Err(_) { mailbox.post(.Warned([])) }
+        if heard { pause = RETRY_NS }
+        if stop.wait_timeout(pause) { return }
+        pause = std.num.min(pause * 2, LONGEST_RETRY_NS)
+    }
 }

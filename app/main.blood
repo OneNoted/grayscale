@@ -1,77 +1,89 @@
 namespace grayscale
 
-pub struct State {
-    pub status: Option<tailscale.Status> = .None
-    pub lost: Option<tailscale.ApiError> = .None
-}
-
-pub enum Msg { Arrived { event: Event } }
-
-pub fn update(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    match move msg {
-        .Arrived(event) => match move event {
-            .Synced(status) => { s.status = .Some(move status); s.lost = .None }
-            .Lost(error) => s.lost = .Some(move error)
+fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, "Grayscale", ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size { w: s.world.window.w, h: s.world.window.h }
+            min: .Some(ui.app.Size { w: 720.0, h: 480.0 })
         }
+        theme: s.theme.chrome()
+        motion: if s.calm { .Reduced } else { .Full }
+        capacity: 1024
+    })
+    sh.on_change { info => .Resized(info) }
+}
+
+priv fn hand_over(mut state: State, mut runner: ui.app.Runner<ui.app.Main, Msg>, jobs: std.sync.Channel<Job>) needs { ui.WindowHost } {
+    if std.mem.replace(mut state.clipboard, .None) is .Some(text) {
+        let _ = runner.with_window(ui.app.MAIN) { mut window => let _ = window.clipboard_write(text) }
     }
+    for job in std.mem.replace(mut state.jobs, []) { let _ = jobs.try_send(job.clone()) }
 }
 
-pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let page = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x11111B, 1.0)), pad: ui.Insets.all(32.0) })
-    let title = v.style(ui.Style { font: ui.Font.sized(32.0, HEADING), color: .Some(ui.Color.from_rgb(0xF5F6FA, 1.0)) })
-    let muted = v.style(ui.Style { font: ui.Font.sized(16.0, TEXT), color: .Some(ui.Color.from_rgb(0xA0A5B9, 1.0)) })
-    v.col("page", ui.Box { h: .Fill, gap: 8.0, style: page }) { mut v =>
-        if s.status is .Some(status) {
-            let online: u64 = 0
-            for peer in status.peers { if peer.online { online += 1 } }
-            v.text("title", std.text.show(status.backend), title)
-            v.text("count", "${online} of ${status.peers.len()} devices online", muted)
-        } else {
-            v.text("title", "Looking for Tailscale", title)
-        }
-    }
-}
-
-fn shell(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
-    sh.window(ui.app.MAIN, "Grayscale", 960.0, 640.0)
-}
-
-fn run(socket: str, font_folder: str) -> u8 needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+fn run(options: Options, settings: str, font_folder: str, move state: State) -> u8
+    needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
+{
     let inbox = std.sync.Channel.unbounded<Event>()
+    let jobs = std.sync.Channel.unbounded<Job>()
+    let nudges = std.sync.Channel.new<bool>(1)
     let stop = std.sync.WaitFlag.new()
     let window = std.sync.Shared.new_atomic<u64>(0)
     let code: u8 = 0
     scope {
         let watcher = fork {
-            provide { tailscale.Daemon.Unix(socket.clone()) } {
+            provide { tailscale.Daemon.Unix(options.socket.clone()) } {
                 let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                watch(mailbox, stop)
+                poll(mailbox, nudges, options.every_ms)
                 mailbox.close()
             }
         }
-        let r = ui.app.Runner.open<ui.app.Main, Msg>()
-        r.set_fonts(fonts(font_folder))
-        let state = State {}
-        while r.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
-            if !r.is_open(ui.app.MAIN) { code = 2; break }
-            window.with { w => w.store(r.window_handle(ui.app.MAIN), .Release) }
-            while inbox.try_recv() is .Ok(event) {
-                let _ = r.send(mut state, ui.app.MAIN, .Arrived(move event), update)
+        let listener = fork {
+            provide { tailscale.Daemon.Unix(options.socket.clone()) } {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                listen(mailbox, nudges, stop)
+                mailbox.close()
             }
         }
+        let hands = fork {
+            provide { tailscale.Daemon.Unix(options.socket.clone()) } {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                work(mailbox, jobs, nudges, settings)
+                mailbox.close()
+            }
+        }
+        let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+        runner.set_fonts(fonts(font_folder))
+        while runner.next(mut state, shell, { _, s, mut v => draw(s, mut v) }, update) {
+            if !runner.is_open(ui.app.MAIN) { code = 2; break }
+            if !options.drawing { window.with { w => w.store(runner.window_handle(ui.app.MAIN), .Release) } }
+            while inbox.try_recv() is .Ok(event) {
+                let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
+            }
+            hand_over(mut state, mut runner, jobs)
+        }
         window.with { w => w.store(0, .Release) }
+        jobs.close()
+        nudges.close()
         stop.notify_all()
-        r.close()
+        runner.close()
+        std.tasks.Task.join_ok(move hands)
         std.tasks.Task.join_ok(move watcher)
+        std.tasks.Task.join_ok(move listener)
     }
     window.release_atomic()
     stop.close()
+    jobs.release()
+    nudges.release()
     inbox.release()
     code
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Wake, std.tasks.PoolTasks } {
-        run(tailscale.SOCKET, "assets/fonts")
+        let options = Options.parse(std.os.args())
+        if options.help { std.sys.Stdio.write_out(USAGE) ?? (); return 0 }
+        let settings = settings_folder()
+        let state = State.start(options, remembered_choice(settings))
+        run(options, settings, "assets/fonts", move state)
     }
 }

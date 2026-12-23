@@ -1,0 +1,46 @@
+namespace grayscale.tests
+
+fn titles(s: grayscale.State) -> Vec<str> {
+    match s.overlay {
+        .Palette(state) => [state.entries[i].title.clone() for i in state.hits]
+        .None | .Operator | .Shortcuts => []
+    }
+}
+
+fn searched(query: str) -> grayscale.State {
+    let s = connected()
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search(query.clone())))
+    move s
+}
+
+test "the palette finds devices, screens and actions" {
+    assert titles(searched("nas"))[0] == "nas"
+    assert titles(searched("devices"))[0] == "Devices"
+    assert titles(searched("disconn"))[0] == "Disconnect"
+    assert titles(searched("amstexit")).contains("Use amsterdam-exit as exit node")
+    assert titles(searched("zzzz")).is_empty()
+}
+
+test "opening a palette result closes it and shows the device" {
+    let s = searched("jonas")
+    told(mut s, .Palette(.PickCurrent))
+    assert s.overlay is .None
+    assert s.screen is .Devices
+    assert s.devices.chosen == .Some("n3")
+}
+
+test "the palette wraps around with the arrow keys" {
+    let s = searched("")
+    told(mut s, .Palette(.Step(-1)))
+    let .Palette(state) = s.overlay else { assert false; return }
+    assert state.at == state.hits.len() - 1
+}
+
+test "the palette offers to connect when Tailscale is off" {
+    let s = grayscale.State {}
+    synced(mut s, network(.Stopped))
+    told(mut s, .Ask(.OpenPalette))
+    assert titles(s).contains("Connect")
+    assert !titles(s).contains("Disconnect")
+}

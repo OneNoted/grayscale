@@ -1,4 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#ea580c"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">G</text>
+  <clipPath id="disc"><circle cx="32" cy="32" r="20"/></clipPath>
+  <rect width="64" height="64" rx="14" fill="#11111b"/>
+  <g clip-path="url(#disc)">
+    <path fill="#f5f6fa" d="M12 12h10v40H12z"/>
+    <path fill="#b5b6bc" d="M22 12h10v40H22z"/>
+    <path fill="#7a7b82" d="M32 12h10v40H32z"/>
+    <path fill="#484851" d="M42 12h10v40H42z"/>
+  </g>
 </svg>

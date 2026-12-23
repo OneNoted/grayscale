@@ -1,0 +1,54 @@
+namespace grayscale.tests
+
+fn carry_out(mut s: grayscale.State) needs { tailscale.Daemon, std.sys.Process, std.sys.Fs } fails { tailscale.ApiError } {
+    for job in std.mem.replace(mut s.jobs, []) {
+        let answer = job.perform("")
+        told(mut s, .Arrived(.Finished { job: job.clone(), answer: move answer }))
+    }
+    synced(mut s, tailscale.status()?)
+}
+
+test "the switch, exit nodes and ping reach the daemon" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let socket = folder.join("d.sock")?
+        let ready = std.sync.WaitFlag.new()
+        defer ready.close()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        scope {
+            let server = fork { faked.run(socket, .Home, 20, ready, stop) ?? () }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(socket.clone()) } {
+                let s = grayscale.State {}
+                synced(mut s, tailscale.status()?)
+                assert s.world.journey() is .Connected
+                let exit = ""
+                for peer in s.world.devices() { if peer.offers_exit && peer.online { exit = peer.id.clone() } }
+
+                told(mut s, .Ask(.UseExit(exit.clone())))
+                carry_out(mut s)?
+                assert s.world.exit_node() is .Some(node) && node.id == exit
+                let .Some(toast) = s.toast else { assert false; return }
+                let .Some(undo) = toast.undo else { assert false; return }
+                told(mut s, .Ask(undo.clone()))
+                carry_out(mut s)?
+                assert s.world.exit_node() is .None
+
+                let .Some(peer) = s.world.device(exit) else { assert false; return }
+                told(mut s, .Ask(.Ping { device: exit.clone(), address: peer.ips[0].clone() }))
+                carry_out(mut s)?
+                assert s.world.ping is .Some(pong) && pong.reached
+
+                told(mut s, .Ask(.Connect(false)))
+                carry_out(mut s)?
+                assert s.world.journey() is .Stopped
+                told(mut s, .Ask(.Connect(true)))
+                carry_out(mut s)?
+                assert s.world.is_on()
+            }
+        }
+    }
+}
