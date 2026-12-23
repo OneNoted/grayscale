@@ -1,0 +1,162 @@
+namespace faked
+
+@derive(Copy, Eq, Show)
+pub enum Scene { Home, Large, SignedOut, NeedsApproval, Stopped, Unhealthy }
+
+pub fn Scene.from_name(name: str) -> Option<Scene> {
+    match name {
+        "home" => .Some(.Home)
+        "large" => .Some(.Large)
+        "signed-out" => .Some(.SignedOut)
+        "needs-approval" => .Some(.NeedsApproval)
+        "stopped" => .Some(.Stopped)
+        "unhealthy" => .Some(.Unhealthy)
+        _ => .None
+    }
+}
+
+priv fn new_world(scene: Scene, born: std.time.Timestamp) -> World {
+    let world = World { born, accounts: [home(), studio()], current: .Some(0) }
+    world.waiting = [Waiting { name: "ferry-tickets.pdf", size: 184_320 }, Waiting { name: "sourdough notes.txt", size: 2_048 }]
+    match scene {
+        .Home => ()
+        .Large => world.accounts[0].peers = crowd(400)
+        .SignedOut => {
+            world.accounts = []
+            world.current = .None
+            world.waiting = []
+        }
+        .NeedsApproval => world.accounts[0].approved = false
+        .Stopped => set(mut world.accounts[0].prefs, "WantRunning", .Bool(false))
+        .Unhealthy => world.warnings = [
+            Warning {
+                code: "no-derp-connection", severity: "medium", title: "Relay server unavailable", blocks_traffic: true
+                text: "Tailscale could not connect to the Helsinki relay server. Your internet connection might be down, or the server might be temporarily unavailable."
+            }
+            Warning {
+                code: "dns-read-os-config-failed", severity: "low", title: "Failed to read system DNS configuration"
+                text: "The system DNS configuration could not be read, so names on your local network may not resolve."
+            }
+            Warning {
+                code: "update-available", severity: "low", title: "Update available", url: "https://example.com/changelog"
+                text: "An update from version 1.106.6 to 1.108.0 is available."
+            }
+        ]
+    }
+    move world
+}
+
+priv fn default_prefs(host_name: str) -> std.json.Value {
+    let text = """
+        {"ControlURL":"https://control.example.com","RouteAll":true,"ExitNodeID":"","ExitNodeIP":"","InternalExitNodePrior":"",
+        "ExitNodeAllowLANAccess":false,"CorpDNS":true,"RunSSH":false,"RunWebClient":false,"WantRunning":true,"LoggedOut":false,
+        "ShieldsUp":false,"AdvertiseTags":null,"Hostname":"","NotepadURLs":false,"AdvertiseRoutes":null,"AdvertiseServices":null,
+        "Sync":null,"NoSNAT":false,"NetfilterMode":2,"AutoUpdate":{"Check":true,"Apply":null},"AppConnector":{"Advertise":false},
+        "PostureChecking":false,"NetfilterKind":"","DriveShares":null}
+        """
+    let prefs = std.json.Value.parse(text) ?? std.json.Value.Null
+    set(mut prefs, "Hostname", .Str(host_name.clone()))
+    move prefs
+}
+
+priv fn home() -> Account {
+    let maya: u64 = 1001
+    let theo: u64 = 1002
+    let shared: u64 = 1999
+    Account {
+        id: "a1b2"
+        tailnet: "Harbour Finch"
+        suffix: "harbour-finch.example.com"
+        owner: maya
+        people: [
+            Person { id: maya, login: "maya@example.com", name: "Maya Lindqvist" }
+            Person { id: theo, login: "theo@example.com", name: "Theo Okafor" }
+            Person { id: shared, login: "tagged-devices", name: "Tagged Devices" }
+        ]
+        this: Device { number: 10, name: "aurora", os: "linux", owner: maya, home: 2, ssh: true }
+        peers: [
+            Device { number: 11, name: "pebble", os: "iOS", owner: maya, home: 2, busy: 3 }
+            Device { number: 12, name: "lantern", os: "macOS", owner: maya, home: 2, busy: 9, ssh: true }
+            Device { number: 13, name: "attic-nas", os: "linux", owner: maya, home: 2, busy: 40, ssh: true, subnets: ["192.168.10.0/24"], offers_exit: true }
+            Device { number: 14, name: "juniper", os: "android", owner: theo, home: 3, busy: 2, path: .Derp }
+            Device { number: 15, name: "quill", os: "windows", owner: theo, home: 3, online: false, away_seconds: 11_400 }
+            Device { number: 16, name: "garden-pi", os: "linux", owner: shared, home: 2, tags: ["tag:home"], subnets: ["10.20.0.0/24"], ssh: true }
+            Device { number: 17, name: "kettle", os: "linux", owner: shared, home: 4, busy: 14, path: .PeerRelay, tags: ["tag:server", "tag:web"], ssh: true }
+            Device { number: 18, name: "harbour-fra", os: "linux", owner: shared, home: 1, busy: 1, tags: ["tag:exit"], offers_exit: true, place: .Some(Place { country: "Germany", code: "DE", city: "Frankfurt", city_code: "FRA", latitude: 50.11, longitude: 8.68 }) }
+            Device { number: 19, name: "harbour-nyc", os: "linux", owner: shared, home: 5, tags: ["tag:exit"], offers_exit: true, place: .Some(Place { country: "USA", code: "US", city: "New York", city_code: "NYC", latitude: 40.71, longitude: -74.0 }) }
+            Device { number: 20, name: "harbour-tyo", os: "linux", owner: shared, home: 6, tags: ["tag:exit"], offers_exit: true, place: .Some(Place { country: "Japan", code: "JP", city: "Tokyo", city_code: "TYO", latitude: 35.68, longitude: 139.69 }) }
+            Device { number: 21, name: "harbour-sto", os: "linux", owner: shared, home: 2, tags: ["tag:exit"], offers_exit: true, place: .Some(Place { country: "Sweden", code: "SE", city: "Stockholm", city_code: "STO", latitude: 59.33, longitude: 18.07 }) }
+            Device { number: 22, name: "old-macbook", os: "macOS", owner: maya, home: 2, online: false, away_seconds: 5_184_000, expired: true }
+            Device { number: 23, name: "living-room", os: "tvOS", owner: theo, home: 2 }
+            Device { number: 24, name: "build-box", os: "linux", owner: shared, home: 1, tags: ["tag:ci"], online: false, away_seconds: 93_600, ssh: true }
+        ]
+        prefs: default_prefs("aurora")
+        serve: std.json.Value.parse("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"aurora.harbour-finch.example.com:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}") ?? std.json.Value.Null
+    }
+}
+
+priv fn studio() -> Account {
+    let maya: u64 = 2001
+    let ines: u64 = 2002
+    Account {
+        id: "c3d4"
+        tailnet: "Paper Kite Studio"
+        suffix: "paper-kite.example.com"
+        owner: maya
+        people: [
+            Person { id: maya, login: "maya@studio.example.com", name: "Maya Lindqvist" }
+            Person { id: ines, login: "ines@studio.example.com", name: "Ines Duarte" }
+        ]
+        this: Device { number: 40, name: "aurora", os: "linux", owner: maya, home: 2 }
+        peers: [
+            Device { number: 41, name: "easel", os: "macOS", owner: ines, home: 4, busy: 5 }
+            Device { number: 42, name: "render-one", os: "linux", owner: maya, home: 1, busy: 60, ssh: true }
+            Device { number: 43, name: "plotter", os: "windows", owner: ines, home: 4, online: false, away_seconds: 7_200 }
+        ]
+        prefs: default_prefs("aurora")
+        serve: .Null
+    }
+}
+
+priv fn guest() -> Account {
+    let maya: u64 = 3001
+    Account {
+        id: "e5f6"
+        tailnet: "Tide Pool"
+        suffix: "tide-pool.example.com"
+        owner: maya
+        people: [Person { id: maya, login: "maya@tide-pool.example.com", name: "Maya Lindqvist" }]
+        this: Device { number: 60, name: "aurora", os: "linux", owner: maya, home: 2 }
+        peers: [Device { number: 61, name: "driftwood", os: "linux", owner: maya, home: 3, busy: 1 }]
+        prefs: default_prefs("aurora")
+        serve: .Null
+    }
+}
+
+priv fn crowd(count: u64) -> Vec<Device> {
+    let colours = ["amber", "azure", "coral", "indigo", "jade", "olive", "pearl", "rust", "slate", "violet"]
+    let birds = ["finch", "heron", "kestrel", "lark", "magpie", "osprey", "puffin", "robin", "swift", "wren"]
+    let systems = ["linux", "macOS", "windows", "iOS", "android"]
+    let owners: Vec<u64> = [1001, 1002, 1999]
+    let devices: Vec<Device> = []
+    for i in 0..count {
+        let owner = owners[i % 3]
+        let online = i % 4 != 3
+        devices.push(Device {
+            number: 100 + i
+            name: "${colours[i % 10]}-${birds[i / 10 % 10]}-${i / 100 + 1}"
+            os: if owner == 1999 { "linux" } else { systems[i % 5].clone() }
+            owner
+            tags: if owner == 1999 { ["tag:server"] } else { [] }
+            home: i % 6 + 1
+            online
+            away_seconds: if online { 0 } else { i * 977 + 60 }
+            busy: if i % 9 == 0 { i % 30 + 1 } else { 0 }
+            path: match i % 3 { 0 => .Direct, 1 => .Derp, _ => .PeerRelay }
+            offers_exit: i % 50 == 8
+            place: if i % 50 == 8 { .Some(Place { country: "Sweden", code: "SE", city: "Stockholm", city_code: "STO", latitude: 59.33, longitude: 18.07 }) } else { .None }
+            ssh: i % 5 == 0
+        })
+    }
+    move devices
+}

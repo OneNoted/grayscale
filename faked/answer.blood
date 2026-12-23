@@ -1,0 +1,211 @@
+namespace faked
+
+priv fn answer(mut w: World, asked: Asked, body: [u8]) -> Reply {
+    let path = asked.path.replace("/localapi/v0/", "")
+    let get = asked.method == "GET"
+    let post = asked.method == "POST"
+    if path.starts_with("profiles/") { return answer_profiles(mut w, asked.method, unescaped(path.replace("profiles/", ""))) }
+    if path.starts_with("files/") { return answer_files(mut w, asked.method, unescaped(path.replace("files/", ""))) }
+    match path {
+        "status" => json_reply(status_json(w))
+        "prefs" if get => json_reply(prefs_of(w).encode())
+        "prefs" if asked.method == "PATCH" => edit_prefs(mut w, body)
+        "derpmap" => json_reply(derp_map())
+        "login-interactive" if post => {
+            w.sign_in_due = .Some(w.tick + 3)
+            announce(mut w, ANYONE) { mut j => pair(mut j, "BrowseToURL", SIGN_IN_URL) }
+            Reply { status: 204 }
+        }
+        "logout" if post => {
+            if w.current is .Some(index) { let _ = w.accounts.remove(index) ?? home() }
+            w.current = .None
+            announce_all(mut w)
+            Reply { status: 204 }
+        }
+        "suggest-exit-node" => suggest(w)
+        "ping" if post => pong(w, query_value(asked.query, "ip"), query_value(asked.query, "type"))
+        "whois" if get => who(w, query_value(asked.query, "addr"))
+        "file-targets" if get => file_targets(w)
+        "serve-config" if get => serve_config(w)
+        "serve-config" if post => set_serve_config(mut w, asked.etag, body)
+        "update/check" if get => json_reply(if w.warnings.is_empty() { "{\"RunningLatest\":true}" } else { "{\"LatestVersion\":\"1.108.0\",\"Notify\":true}" })
+        "tka/status" if get => json_reply(lock_json(w))
+        "login-interactive" | "logout" | "ping" => refuse(400, "want POST")
+        "prefs" | "whois" | "file-targets" | "serve-config" | "update/check" | "tka/status" => refuse(405, "method not allowed")
+        _ => refuse(404, "404 page not found")
+    }
+}
+
+priv fn prefs_of(w: World) -> std.json.Value {
+    if w.current is .Some(index) { return w.accounts[index].prefs.clone() }
+    let prefs = default_prefs("aurora")
+    set(mut prefs, "WantRunning", .Bool(false))
+    set(mut prefs, "LoggedOut", .Bool(true))
+    move prefs
+}
+
+priv fn edit_prefs(mut w: World, body: [u8]) -> Reply {
+    let change = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return refuse(400, "invalid JSON body") }
+    let .Some(index) = w.current else { return json_reply(prefs_of(w).encode()) }
+    let before = backend_of(w)
+    let next = w.accounts[index].prefs.clone()
+    merge_masked(mut next, change)
+    let choosing_exit = is_on(change, "ExitNodeIDSet") || is_on(change, "AutoExitNodeSet")
+    if choosing_exit && !is_on(change, "AutoExitNodeSet") { set(mut next, "AutoExitNode", .Str("")) }
+    if choosing_exit && !word(next, "AutoExitNode").is_empty() && suggested(w) is .Some(device) {
+        set(mut next, "ExitNodeID", .Str(id_of(device)))
+    }
+    let uses_exit = !word(next, "ExitNodeID").is_empty() || !word(next, "ExitNodeIP").is_empty()
+    if next.get_view("AdvertiseRoutes") is .Some(.List { items }) {
+        for i in 0..items.len() {
+            let route = items[i].as_str() ?? ""
+            if !route.contains("/") { return refuse(400, "netip.ParsePrefix(\"$route\"): no '/'") }
+            if uses_exit && route.ends_with("/0") {
+                return refuse_json(400, "Error", "Cannot advertise an exit node and use an exit node at the same time.")
+            }
+        }
+    }
+    if is_on(next, "ShieldsUp") && funnel_on(w.accounts[index].serve) {
+        return refuse_json(400, "Error", "Cannot enable shields-up when Funnel is enabled.")
+    }
+    w.accounts[index].prefs = next.clone()
+    announce(mut w, ANYONE) { mut j => pair_value(mut j, "Prefs", next) }
+    if before != backend_of(w) { announce_all(mut w) }
+    else if choosing_exit { announce_network(mut w) }
+    json_reply(next.encode())
+}
+
+priv fn answer_profiles(mut w: World, method: str, id: str) -> Reply {
+    if id.is_empty() && method == "GET" {
+        let j = std.json.Writer.new()
+        j.array { mut a => for account in w.accounts { profile(account, mut a) } }
+        return json_reply(j.finish())
+    }
+    if id.is_empty() && method == "PUT" {
+        w.current = .None
+        announce_all(mut w)
+        return Reply { status: 201 }
+    }
+    if id == "current" && method == "GET" {
+        let .Some(index) = w.current else { return json_reply("{\"ID\":\"\",\"Name\":\"\"}") }
+        let j = std.json.Writer.new()
+        profile(w.accounts[index], mut j)
+        return json_reply(j.finish())
+    }
+    let found = w.accounts.find_index { account => account.id == id }
+    match method {
+        "POST" => {
+            if found is .None { return refuse(500, "profile not found") }
+            w.current = found
+            announce_all(mut w)
+            Reply { status: 204 }
+        }
+        "DELETE" => {
+            if found is .Some(index) {
+                let _ = w.accounts.remove(index) ?? home()
+                if w.current is .Some(current) {
+                    if current == index { w.current = .None } else if current > index { w.current = .Some(current - 1) }
+                }
+                if w.current is .None { announce_all(mut w) }
+            }
+            Reply { status: 204 }
+        }
+        _ => refuse(405, "use POST or DELETE")
+    }
+}
+
+priv fn suggested(w: World) -> Option<Device> {
+    let .Some(index) = w.current else { return .None }
+    let account = w.accounts[index]
+    for device in account.peers {
+        if device.offers_exit && device.online && device.place is .Some(_) { return .Some(device.clone()) }
+    }
+    .None
+}
+
+priv fn suggest(w: World) -> Reply {
+    let .Some(index) = w.current else { return refuse_json(500, "error", "no preferred DERP, try again later") }
+    if !(backend_of(w) is .Running) { return refuse_json(500, "error", "no preferred DERP, try again later") }
+    let j = std.json.Writer.new()
+    j.object { mut j =>
+        if suggested(w) is .Some(device) {
+            pair(mut j, "ID", id_of(device))
+            pair(mut j, "Name", "${device.name}.${w.accounts[index].suffix}.")
+            if device.place is .Some(place) { location(mut j, place) }
+        } else {
+            pair(mut j, "ID", "")
+            pair(mut j, "Name", "")
+        }
+    }
+    json_reply(j.finish())
+}
+
+priv fn device_at(w: World, address: str) -> Option<Device> {
+    let .Some(index) = w.current else { return .None }
+    let account = w.accounts[index]
+    if ip_of(account.this) == address || ip6_of(account.this) == address { return .Some(account.this.clone()) }
+    for device in account.peers {
+        if ip_of(device) == address || ip6_of(device) == address { return .Some(device.clone()) }
+    }
+    .None
+}
+
+priv fn pong(w: World, ip: str, kind: str) -> Reply {
+    if !ip.contains(".") && !ip.contains(":") { return refuse(400, "invalid IP") }
+    let j = std.json.Writer.new()
+    let silent = false
+    j.object { mut j =>
+        pair(mut j, "IP", ip)
+        let found = device_at(w, ip)
+        if !(backend_of(w) is .Running) { pair(mut j, "Err", "no matching peer") }
+        else if found is .Some(device) {
+            pair(mut j, "NodeIP", ip)
+            pair(mut j, "NodeName", device.name)
+            silent = !device.online
+            let is_self = w.current is .Some(index) && w.accounts[index].this.number == device.number
+            pair(mut j, "Err", if is_self { "$ip is local Tailscale IP" } else { "" })
+            j.key("LatencySeconds")
+            j.f64(0.0021 * (1 + device.home * device.home + w.tick % 4).to_f64())
+            let plain = kind == "disco"
+            pair(mut j, "Endpoint", if plain && device.path is .Direct { "198.51.100.${device.number % 250 + 1}:41641" } else { "" })
+            pair(mut j, "PeerRelay", if plain && device.path is .PeerRelay { "198.51.100.${device.number % 250 + 1}:41641:vni:7" } else { "" })
+            let relayed = plain && device.path is .Derp
+            pair_number(mut j, "DERPRegionID", if relayed { REGIONS[device.home % REGIONS.len()].id } else { 0 })
+            pair(mut j, "DERPRegionCode", if relayed { REGIONS[device.home % REGIONS.len()].code } else { "" })
+        } else { pair(mut j, "Err", "no matching peer") }
+    }
+    if silent { Reply { status: SILENCE } } else { json_reply(j.finish()) }
+}
+
+priv const SILENCE: u64 = 0
+
+priv fn who(w: World, address: str) -> Reply {
+    if address.is_empty() { return refuse(400, "missing 'addr' parameter") }
+    let ip = if address.contains(".") { address.split(":")[0].clone() } else { address.clone() }
+    let .Some(device) = device_at(w, ip) else { return refuse(404, "no match for IP:port") }
+    let .Some(index) = w.current else { return refuse(404, "no match for IP:port") }
+    let account = w.accounts[index]
+    let j = std.json.Writer.new()
+    j.object { mut j =>
+        j.key("Node")
+        node(account, mut j, device)
+        for person in account.people {
+            if person.id == device.owner {
+                j.key("UserProfile")
+                person_profile(mut j, person)
+            }
+        }
+        j.key("CapMap")
+        j.null()
+    }
+    json_reply(j.finish())
+}
+
+priv fn lock_json(w: World) -> str {
+    let key = digits(9, 64)
+    if w.current is .Some(1) {
+        "{\"Enabled\":true,\"PublicKey\":\"nlpub:$key\",\"NodeKeySigned\":true,\"TrustedKeys\":[{\"Kind\":\"25519\",\"Key\":\"nlpub:$key\",\"Votes\":1}],\"FilteredPeers\":[{\"Name\":\"plotter.paper-kite.example.com.\"}]}"
+    } else {
+        "{\"Enabled\":false,\"PublicKey\":\"nlpub:$key\",\"NodeKeySigned\":false,\"TrustedKeys\":null,\"FilteredPeers\":null}"
+    }
+}

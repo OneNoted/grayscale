@@ -1,0 +1,103 @@
+namespace faked
+
+priv const SIGN_IN_URL: str = "https://login.example.com/a/5c0ffee5"
+
+priv fn announce(mut w: World, wanted_by: u64, fill: |mut std.json.Writer|) {
+    let j = std.json.Writer.new()
+    j.object { mut j => fill(mut j) }
+    let line = j.finish()
+    line.push("\n")
+    w.announcements.push(Announcement { wanted_by, line })
+}
+
+priv fn announce_state(mut w: World) {
+    let state = backend_number(backend_of(w))
+    announce(mut w, ANYONE) { mut j => pair_number(mut j, "State", state) }
+}
+
+priv fn announce_all(mut w: World) {
+    if backend_of(w) is .Running { announce(mut w, ANYONE) { mut j => pair_number(mut j, "State", 5) } }
+    announce_state(mut w)
+    let prefs = prefs_of(w)
+    announce(mut w, ANYONE) { mut j => pair_value(mut j, "Prefs", prefs) }
+    announce_network(mut w)
+}
+
+priv fn announce_network(mut w: World) {
+    if w.current is .Some(index) {
+        let account = w.accounts[index].clone()
+        announce(mut w, ANYONE) { mut j =>
+            j.key("SelfChange")
+            node(account, mut j, account.this)
+        }
+    }
+}
+
+priv fn announce_sending(mut w: World) {
+    let files = w.outgoing.clone()
+    let started = ago(w, 0)
+    announce(mut w, ANYONE) { mut j => outgoing_files(mut j, files, started) }
+}
+
+priv fn first_notice(w: World, mask: u64, session: str) -> str {
+    let j = std.json.Writer.new()
+    j.object { mut j =>
+        pair(mut j, "Version", VERSION)
+        if mask & 2 != 0 {
+            pair(mut j, "SessionID", session)
+            pair_number(mut j, "State", backend_number(backend_of(w)))
+            if w.sign_in_due is .Some(_) { pair(mut j, "BrowseToURL", SIGN_IN_URL) }
+        }
+        if mask & 4 != 0 { pair_value(mut j, "Prefs", prefs_of(w)) }
+        if mask & 64 != 0 { outgoing_files(mut j, w.outgoing, ago(w, 0)) }
+        if mask & 128 != 0 { health(w, mut j) }
+        if mask & 1024 != 0 && suggested(w) is .Some(device) { pair(mut j, "SuggestedExitNode", id_of(device)) }
+    }
+    let line = j.finish()
+    line.push("\n")
+    move line
+}
+
+priv fn health(w: World, mut j: std.json.Writer) {
+    j.key("Health")
+    j.object { mut h =>
+        h.key("Warnings")
+        h.object { mut all =>
+            for warning in w.warnings {
+                all.key(warning.code)
+                all.object { mut one =>
+                    pair(mut one, "WarnableCode", warning.code)
+                    pair(mut one, "Severity", warning.severity)
+                    pair(mut one, "Title", warning.title)
+                    pair(mut one, "Text", warning.text)
+                    if warning.blocks_traffic { pair_bool(mut one, "ImpactsConnectivity", true) }
+                    if !warning.url.is_empty() {
+                        one.key("PrimaryAction")
+                        one.object { mut a =>
+                            pair(mut a, "URL", warning.url)
+                            pair(mut a, "Label", "See what changed")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn outgoing_files(mut j: std.json.Writer, files: Vec<Transfer>, started: str) {
+    j.key("OutgoingFiles")
+    j.array { mut a =>
+        for file in files {
+            a.object { mut f =>
+                pair(mut f, "ID", digits(file.id, 30))
+                pair(mut f, "PeerID", file.peer_id)
+                pair(mut f, "Name", file.name)
+                pair(mut f, "Started", started)
+                pair_number(mut f, "DeclaredSize", file.size)
+                pair_number(mut f, "Sent", file.sent)
+                pair_bool(mut f, "Finished", file.finished)
+                pair_bool(mut f, "Succeeded", file.finished)
+            }
+        }
+    }
+}

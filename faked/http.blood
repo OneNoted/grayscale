@@ -1,0 +1,80 @@
+namespace faked
+
+priv struct Asked {
+    method: str
+    path: str
+    query: str = ""
+    etag: str = ""
+    host: str = ""
+    length: u64 = 0
+    start: u64 = 0
+}
+
+priv fn read_head(bytes: [u8]) -> Option<Asked> {
+    let end = bytes.find(0, bytes.len(), b"\r\n\r\n")
+    if end == bytes.len() { return .None }
+    let lines = (std.text.from_utf8_slice(bytes[0..end]) ?? "").split("\r\n")
+    let words = lines[0].split(" ")
+    if words.len() < 3 { return .Some(Asked { method: "", path: "", start: end + 4 }) }
+    let mark = words[1].find("?") ?? words[1].len()
+    let asked = Asked { method: words[0].clone(), path: words[1][0..mark].clone(), start: end + 4 }
+    if mark < words[1].len() { asked.query = words[1][mark + 1..words[1].len()].clone() }
+    for line in lines {
+        let colon = line.find(": ") ?? 0
+        if colon == 0 { continue }
+        let value = line[colon + 2..line.len()].clone()
+        match line[0..colon].clone() {
+            "If-Match" => asked.etag = value
+            "Host" => asked.host = value
+            "Content-Length" => asked.length = std.num.parse_u64(value) ?? 0
+            _ => ()
+        }
+    }
+    .Some(move asked)
+}
+
+priv fn query_value(query: str, name: str) -> str {
+    for part in query.split("&") {
+        if part.starts_with("$name=") { return unescaped(part.replace("$name=", "")) }
+    }
+    ""
+}
+
+priv fn unescaped(part: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_lossy(mut out, part)
+    move out
+}
+
+priv struct Reply { status: u64 = 200, etag: str = "", body: Vec<u8> = [] }
+
+priv fn json_reply(body: str) -> Reply { Reply { body: std.bytes.of_str(body) } }
+
+priv fn refuse(status: u64, message: str) -> Reply { Reply { status, body: std.bytes.of_str("$message\n") } }
+
+priv fn refuse_json(status: u64, key: str, message: str) -> Reply {
+    let j = std.json.Writer.new()
+    j.object { mut j => pair(mut j, key, message) }
+    Reply { status, body: j.finish_bytes().into_vec() }
+}
+
+priv fn encode_reply(reply: Reply) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(256 + reply.body.len())
+    let name = match reply.status {
+        200 => "OK"
+        201 => "Created"
+        204 => "No Content"
+        400 => "Bad Request"
+        403 => "Forbidden"
+        404 => "Not Found"
+        405 => "Method Not Allowed"
+        412 => "Precondition Failed"
+        502 => "Bad Gateway"
+        _ => "Internal Server Error"
+    }
+    out.push_str("HTTP/1.1 ${reply.status} $name\r\nConnection: close\r\nTailscale-Version: $VERSION\r\n")
+    if !reply.etag.is_empty() { out.push_str("Etag: ${reply.etag}\r\n") }
+    out.push_str("Content-Length: ${reply.body.len()}\r\n\r\n")
+    out.push_bytes(reply.body)
+    move out
+}

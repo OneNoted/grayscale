@@ -1,0 +1,45 @@
+namespace faked
+
+priv struct Region { id: u64, code: str, name: str, latitude: f64, longitude: f64 }
+
+priv const REGIONS: [Region; 7] = [
+    Region { id: 1, code: "ams", name: "Amsterdam", latitude: 52.37, longitude: 4.9 }
+    Region { id: 2, code: "fra", name: "Frankfurt", latitude: 50.11, longitude: 8.68 }
+    Region { id: 3, code: "hel", name: "Helsinki", latitude: 60.17, longitude: 24.94 }
+    Region { id: 4, code: "lhr", name: "London", latitude: 51.51, longitude: -0.13 }
+    Region { id: 5, code: "mad", name: "Madrid", latitude: 40.42, longitude: -3.7 }
+    Region { id: 6, code: "nyc", name: "New York City", latitude: 40.71, longitude: -74.01 }
+    Region { id: 7, code: "tok", name: "Tokyo", latitude: 35.68, longitude: 139.69 }
+]
+
+priv fn derp_map() -> str {
+    let j = std.json.Writer.new()
+    j.object { mut j =>
+        j.key("Regions")
+        j.object { mut all =>
+            for place in REGIONS {
+                all.key(std.text.show(place.id))
+                all.object { mut r =>
+                    pair_number(mut r, "RegionID", place.id)
+                    pair(mut r, "RegionCode", place.code)
+                    pair(mut r, "RegionName", place.name)
+                    r.key("Latitude")
+                    r.f64(place.latitude)
+                    r.key("Longitude")
+                    r.f64(place.longitude)
+                    r.key("Nodes")
+                    r.array { mut nodes =>
+                        nodes.object { mut n =>
+                            pair(mut n, "Name", "${place.id}a")
+                            pair_number(mut n, "RegionID", place.id)
+                            pair(mut n, "HostName", "derp${place.id}.example.com")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    j.finish()
+}
+
+pub const NETCHECK: str = "{\"UDP\":true,\"IPv4\":true,\"IPv6\":false,\"MappingVariesByDestIP\":false,\"UPnP\":true,\"PMP\":false,\"PCP\":false,\"PreferredDERP\":3,\"RegionLatency\":{\"1\":21400000,\"2\":31800000,\"3\":9300000,\"4\":27100000,\"5\":44600000,\"6\":92500000,\"7\":241000000},\"GlobalV4\":\"203.0.113.7:41641\",\"GlobalV6\":\"\",\"CaptivePortal\":false}\n"
