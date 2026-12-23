@@ -86,6 +86,15 @@ test "a warning looks like one, whatever a theme calls yellow" {
     assert grayscale.hue(online.success) > 112.0
 }
 
+test "what goes up is drawn in the theme's green, and never like a warning or an error" {
+    let grove = grayscale.Palette.dressed(grayscale.Tones { ground: 0x282828, text: 0xD4BE98, accent: 0x7DAEA3, good: .Some(0xA9B665), warn: .Some(0xD8A657), bad: .Some(0xEA6962), spare: [0x7DAEA3, 0x89B482, 0xD3869B, 0xD8A657] })
+    assert grayscale.difference(grove.other, grove.success) < 0.05
+    let same = grayscale.Palette.dressed(grayscale.Tones { good: .Some(0x5AA0E0), spare: [0xE07A7A, 0xE0B468], ..dusk() })
+    assert same.other == same.secondary
+    let plum = grayscale.Palette.dressed(grayscale.Tones { good: .Some(0x5AA0E0), spare: [0xE07A7A, 0xE0B468, 0x9A6CE0], ..dusk() })
+    assert grayscale.difference(plum.other, grayscale.hex(0x9A6CE0)) < 0.05
+}
+
 test "a chosen row is lit up on a softer dark page too, and a warm theme keeps its own yellow" {
     let soft = grayscale.Palette.dressed(grayscale.Tones { ground: 0x2C333E, text: 0xDCE0E8, accent: 0x84A2C0, chosen: .Some(0x4A5468) })
     assert grayscale.brightness(soft.selected) > grayscale.brightness(soft.canvas) && unreadable(soft) == ""

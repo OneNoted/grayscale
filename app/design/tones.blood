@@ -86,10 +86,19 @@ priv fn steady(ground: ui.Color) -> ui.Color {
     settled
 }
 
-priv fn beyond(wanted: Vec<u32>, accent: ui.Color, canvas: ui.Color, pole: ui.Color) -> Option<ui.Color> {
-    for rgb in wanted {
+priv const TELLS_APART: f32 = 0.07
+priv const UNLIKE: f32 = 0.12
+
+priv fn second(good: Option<u32>, spare: Vec<u32>, accent: ui.Color, troubles: [ui.Color], canvas: ui.Color, pole: ui.Color) -> Option<ui.Color> {
+    if good is .Some(rgb) {
         let c = reaching(hex(rgb), [canvas], 3.2, pole)
-        if difference(c, accent) >= 0.12 { return .Some(c) }
+        if looks_good(c) && difference(c, accent) >= TELLS_APART { return .Some(c) }
+    }
+    for rgb in spare {
+        let c = reaching(hex(rgb), [canvas], 3.2, pole)
+        let nearest = difference(c, accent)
+        if vividness(c) >= COLOURLESS { for trouble in troubles { nearest = std.f32.min(nearest, difference(c, trouble)) } }
+        if nearest >= UNLIKE { return .Some(c) }
     }
     .None
 }
@@ -146,7 +155,7 @@ pub fn Palette.dressed(t: Tones) -> Palette {
         solid: text, on_solid: canvas
         on_accent: over(accent, canvas, text), on_danger: over(danger, canvas, text)
         focus: reaching(ui.Color.mix_srgb(accent, text, 0.3), [canvas, panel], 3.2, pole)
-        other: beyond(listed_tones(t.good, t.spare), accent, canvas, pole) ?? secondary
+        other: second(t.good, t.spare, accent, [danger, warning], canvas, pole) ?? secondary
     }
 }
 
