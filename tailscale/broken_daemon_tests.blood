@@ -120,3 +120,38 @@ test "a question to a stalled daemon can be given up at any moment" {
         }
     }
 }
+
+fn complain_and_hold(den: Den, quit: std.sync.WaitFlag) needs { std.sys.Unix, std.sys.Net } {
+    try {
+        let listener = std.sys.Unix.listen(den.socket, 1)?
+        defer std.sys.Net.close_quiet(move listener)
+        den.ready.notify_all()
+        let client = std.sys.Unix.accept(listener)?
+        defer std.sys.Net.close_quiet(move client)
+        std.sys.Net.send(client, std.bytes.of_str("HTTP/1.0 500 Oops\r\n\r\nhalf a compl"))?
+        let _ = quit.wait_timeout(3_000_000_000)
+    } catch { std.sys.IoError { .. } => den.ready.notify_all() }
+}
+
+test "stopping while an error is still being told is a stop, not an error" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let halt = std.sync.WaitFlag.new()
+        defer halt.close()
+        let done = std.sync.WaitFlag.new()
+        defer done.close()
+        scope {
+            let server = fork { complain_and_hold(den, done) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let impatient = fork { let _ = halt.wait_timeout(300_000_000); halt.notify_all() }
+            let outcome: Result<Option<Vec<u8>>, tailscale.ApiError> = .Ok(.None)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } { outcome = try tailscale.read_waiting("tide.csv", 100, halt) }
+            done.notify_all()
+            std.tasks.Task.join_ok(move impatient)
+            std.tasks.Task.join_ok(move server)
+            assert outcome == .Ok(.None)
+        }
+    }
+}

@@ -16,6 +16,7 @@ pub struct Choice {
     pub query: str = ""
     pub rows: Vec<str> = []
     pub open: u64 = 0
+    pub chosen: str = ""
     pub roll: grayscale.Roll = grayscale.Roll.of(48.0)
 }
 
@@ -28,8 +29,8 @@ pub enum Aim {
 
 pub fn Choice.update(mut c: Choice, move aim: Aim, w: grayscale.World, height: f32) {
     match move aim {
-        .Search(query) => { c.query = move query; c.roll.to(0); c.arrange(w, height) }
-        .Step(by) => { c.arrange(w, height); c.roll.step(by) }
+        .Search(query) => { c.query = move query; c.chosen = ""; c.arrange(w, height); c.move_to(0) }
+        .Step(by) => { c.arrange(w, height); if by != 0 { c.roll.step(by); c.move_to(c.roll.at) } }
         .Scroll(dy) => c.roll.scroll(dy)
     }
 }
@@ -41,10 +42,18 @@ pub fn Choice.arrange(mut c: Choice, w: grayscale.World, height: f32) {
     c.open = c.rows.len()
     for id in closed { if named(w, id).contains(query) { c.rows.push(id.clone()) } }
     c.roll.fit(c.rows.len(), height)
+    if c.rows.find_index({ id => id == c.chosen }) is .Some(row) { c.roll.at = row } else { c.chosen = "" }
+}
+
+pub fn Choice.move_to(mut c: Choice, row: u64) {
+    if row >= c.rows.len() { return }
+    c.roll.to(row)
+    c.chosen = c.rows[row].clone()
 }
 
 pub fn Choice.current(c: Choice) -> Option<str> {
-    if c.roll.at < c.open { .Some(c.rows[c.roll.at].clone()) } else { .None }
+    let .Some(row) = c.rows.find_index { id => id == c.chosen } else { return .None }
+    if row < c.open { .Some(c.chosen.clone()) } else { .None }
 }
 
 priv fn named(w: grayscale.World, id: str) -> str { match w.device(id) { .Some(peer) => std.text.lower(peer.name), .None => "" } }

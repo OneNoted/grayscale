@@ -41,11 +41,15 @@ priv fn parse_head(bytes: [u8]) -> Option<Head> fails { ApiError } {
             head.start = at
             return .Some(move head)
         }
-        if std.text.lower(line).starts_with("transfer-encoding:") { fail .Garbled("a response in pieces") }
-        if line.starts_with("Content-Range: ") { head.span = line.replace("Content-Range: ", "") }
-        if line.starts_with("Etag: ") { head.etag = line.replace("Etag: ", "") }
-        if line.starts_with("Content-Length: ") {
-            head.length = .Some(std.num.parse_u64(line.replace("Content-Length: ", "")) catch { _ => fail .Garbled("a content length") })
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() { continue }
+        let value = line[colon + 1..line.len()].trim()
+        match std.text.lower(line[0..colon]) {
+            "transfer-encoding" => fail .Garbled("a response in pieces")
+            "content-range" => head.span = value
+            "etag" => head.etag = value
+            "content-length" => head.length = .Some(std.num.parse_u64(value) catch { _ => fail .Garbled("a content length") })
+            _ => ()
         }
     }
     .None

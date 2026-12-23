@@ -92,3 +92,37 @@ test "folders list real files with their sizes and explain what they can’t sho
         assert why == "This folder isn’t there any more."
     }
 }
+
+layer Switching: tailscale.Daemon needs { tailscale.Daemon } {
+    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> tailscale.Ending fails { tailscale.ApiError } {
+        let ending = tailscale.Daemon.download(path, stop, { chunk => on_chunk(chunk) })?
+        tailscale.switch_account("c3d4")?
+        ending
+    }
+    ..
+}
+
+test "a file of another account is neither saved nor deleted" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host() }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let go = std.sync.WaitFlag.new()
+                defer go.close()
+                let load = grayscale.files.Load { id: 1, account: "c3d4", name: "ferry-tickets.pdf", peer: "saved", errand: .Save(den.path("saved")) }
+                assert load.carry(go) { _ => () } == .Refused("this device switched accounts")
+                assert !std.sys.Fs.exists(den.path("saved"))?
+                assert tailscale.waiting_files()?.len() == 2
+                load.account = "a1b2"
+                provide { Switching } { assert load.carry(go) { _ => () } is .Saved(_) }
+                assert tailscale.waiting_files()?.len() == 2
+                assert load.carry(go) { _ => () } == .Refused("this device switched accounts")
+            }
+        }
+    }
+}

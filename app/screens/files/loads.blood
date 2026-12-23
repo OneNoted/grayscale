@@ -7,7 +7,7 @@ pub enum Errand {
 }
 
 @derive(Eq, Show)
-pub struct Load { pub id: u64, pub name: str, pub peer: str, pub errand: Errand }
+pub struct Load { pub id: u64, pub account: str = "", pub name: str, pub peer: str, pub errand: Errand }
 
 @derive(Eq, Show)
 pub enum Ending {
@@ -35,6 +35,10 @@ priv fn in_short(error: tailscale.ApiError) -> str {
     }
 }
 
+priv fn is_still(account: str) -> bool needs { tailscale.Daemon } fails { tailscale.ApiError } {
+    account.is_empty() || (tailscale.current_account()? is .Some(now) && now.id == account)
+}
+
 pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending needs { tailscale.Daemon, std.sys.Fs } {
     if halt.is_set() { return .Stopped }
     match load.errand {
@@ -48,10 +52,11 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
             error => .Refused(in_short(error))
         }
         .Save(folder) => try {
+            if !is_still(load.account)? { return .Refused("this device switched accounts") }
             std.sys.Fs.make_dir_all(folder)?
             let saved = tailscale.save_waiting(load.name, folder, halt) { got => report(got) }?
             if saved is .Some(path) {
-                tailscale.delete_waiting(load.name) ?? ()
+                if is_still(load.account) ?? false { tailscale.delete_waiting(load.name) ?? () }
                 Ending.Saved(path.clone())
             } else { .Stopped }
         } catch {

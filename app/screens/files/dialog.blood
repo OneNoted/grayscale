@@ -101,7 +101,7 @@ priv fn draw_device(choice: Choice, row: u64, w: grayscale.World, t: grayscale.T
     let why = if reach(w, peer) is .Closed(why) { why.clone() } else { "" }
     let open = row < choice.open
     let ink: grayscale.Ink = if open { .Text } else { .Muted }
-    v.row("device", ui.Box { h: .Fixed(42.0), gap: 14.0, align: .Center, style: v.style(t.picked(row == choice.roll.at)) }) { mut v =>
+    v.row("device", ui.Box { h: .Fixed(42.0), gap: 14.0, align: .Center, style: v.style(t.picked(peer.id == choice.chosen)) }) { mut v =>
         v.on_click(.Choose(peer.id.clone()))
         v.describe(if open { 0 } else { ui.DISABLED }, if open { peer.name.clone() } else { "${peer.name}, $why" })
         t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, if open { t.c.secondary } else { t.c.muted })

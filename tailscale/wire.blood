@@ -59,7 +59,13 @@ fn Wire.receive_head(mut w: Wire, stop: std.sync.WaitFlag) -> Option<Head> needs
                 w.received.consume(head.start)
                 return .Some(move head)
             }
-            while w.received.len() < head.start + HEAD_LIMIT && w.receive(stop)? is .More {}
+            while w.received.len() < head.start + HEAD_LIMIT {
+                match w.receive(stop)? {
+                    .More => ()
+                    .Stopped => return .None
+                    .End => break
+                }
+            }
             let _ = accept(parse_response(w.received.view_of())?)?
         }
         if w.received.len() > HEAD_LIMIT { fail .Garbled("a response without an end to its headers") }

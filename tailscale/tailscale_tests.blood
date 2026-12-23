@@ -36,3 +36,12 @@ test "Mullvad’s servers are never mistaken for devices" {
     assert status.has_mullvad
     assert !tailscale.decode_status(std.bytes.of_str("{\"Self\":{\"CapMap\":{\"https\":null}}}"))?.has_mullvad
 }
+
+test "header names are read in any case, with any space after the colon" {
+    let response = tailscale.parse_response(std.bytes.of_str("HTTP/1.1 200 OK\r\ncontent-LENGTH:4\r\nETag:   v7  \r\nX-Odd\r\n\r\nfour and more"))?
+    assert response.etag == "v7"
+    let early = try tailscale.parse_response(std.bytes.of_str("HTTP/1.1 200 OK\r\ncontent-length:   90\r\n\r\nfour"))
+    assert early is .Err(.Garbled(_))
+    let pieces = try tailscale.parse_response(std.bytes.of_str("HTTP/1.1 200 OK\r\nTRANSFER-ENCODING:chunked\r\n\r\n0\r\n\r\n"))
+    assert pieces is .Err(.Garbled(_))
+}

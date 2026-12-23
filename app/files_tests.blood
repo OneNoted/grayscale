@@ -339,3 +339,34 @@ test "the picker opens where the last files came from, and at home when that fol
     answered(mut s, .Unlisted { folder: "/home/mira/Boat", why: "This folder isn’t there any more." })
     assert folder_of(s) == "/home/mira"
 }
+
+test "Enter sends to the device that was selected, whoever comes online meanwhile" {
+    let s = sharing()
+    told(mut s, .Ask(.Files(.Send(.None))))
+    told(mut s, .Files(.Aim(.Step(1))))
+    let .Send(asking) = s.files.dialog else { assert false; return }
+    assert asking.step is .Device(choice) && choice.current() == .Some("n6")
+    let busier = mine()
+    busier.peers.push(tailscale.Peer { accepts_files: true, ..device("n8", "attic", true) })
+    synced(mut s, busier)
+    told(mut s, .Files(.ChooseCurrent))
+    let .Send(chosen) = s.files.dialog else { assert false; return }
+    assert chosen.to == "n6"
+}
+
+test "a selected device that goes to sleep is not swapped for its neighbour" {
+    let s = sharing()
+    told(mut s, .Ask(.Files(.Send(.None))))
+    told(mut s, .Files(.Aim(.Step(1))))
+    let quieter = mine()
+    for peer in mut quieter.peers { if peer.id == "n6" { peer.online = false } }
+    synced(mut s, quieter.clone())
+    told(mut s, .Files(.ChooseCurrent))
+    let .Send(asleep) = s.files.dialog else { assert false; return }
+    assert asleep.step is .Device(_) && asleep.to.is_empty()
+    quieter.peers.retain { peer => peer.id != "n6" }
+    synced(mut s, quieter)
+    told(mut s, .Files(.ChooseCurrent))
+    let .Send(gone) = s.files.dialog else { assert false; return }
+    assert gone.step is .Device(_) && gone.to.is_empty()
+}

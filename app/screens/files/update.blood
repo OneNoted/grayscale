@@ -10,8 +10,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Go => return s.send(w)
         .Pick(pick) => return s.with_picker { mut picker => picker.update(pick, pick_height(w)) }
         .Aim(aim) => s.aim(move aim, w)
-        .Save(name) => s.save(name, s.size_of(name))
-        .SaveAll => for file in s.waiting() { s.save(file.name, file.size) }
+        .Save(name) => s.save(name, s.size_of(name), w.account())
+        .SaveAll => for file in s.waiting() { s.save(file.name, file.size, w.account()) }
         .AskDelete(name) => return [.Confirm(grayscale.Question {
             title: "Delete this file?", words: "“$name” hasn’t been saved. Deleting it removes the only copy on this device. You can’t undo this."
             verb: "Delete file", ask: Box.new(grayscale.Ask.Files(.Delete(name.clone())))
@@ -23,7 +23,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         }
         .UseFolder => return s.use_folder()
         .Stop(id) => s.stop(id)
-        .Retry(id) => s.retry(id)
+        .Retry(id) => s.retry(id, w.account())
         .Forget(saves) => s.transfers.retain { x => !x.is_over() || x.is_save() != saves }
         .Open(path) => return [.Run(.Files(.Open(move path)))]
         .Close => s.dialog = .None
@@ -34,6 +34,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
 priv fn all_devices(w: grayscale.World) -> Choice {
     let choice = Choice {}
     choice.arrange(w, aim_height(w))
+    choice.move_to(0)
     move choice
 }
 
@@ -113,7 +114,7 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     let moved = folder != s.places.last
     s.places.last = folder.clone()
     s.dialog = .None
-    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name) }
+    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account()) }
     if moved { [.Run(.Files(.Recall(folder)))] } else { [] }
 }
 
@@ -122,14 +123,14 @@ priv fn State.size_of(s: State, name: str) -> u64 {
     0
 }
 
-priv fn State.save(mut s: State, name: str, size: u64) {
+priv fn State.save(mut s: State, name: str, size: u64, account: str) {
     if s.saving(name) is .Some(_) { return }
-    s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves))
+    s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves), account)
 }
 
-priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str) {
+priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str, account: str) {
     s.last += 1
-    let load = Load { id: s.last, name: name.clone(), peer: peer.clone(), errand: move errand }
+    let load = Load { id: s.last, account: account.clone(), name: name.clone(), peer: peer.clone(), errand: move errand }
     s.commands.push(.Start(load.clone()))
     s.transfers.insert(0, Transfer { load, size }) ?? ()
     while s.transfers.len() > HISTORY && s.transfers[s.transfers.len() - 1].is_over() { s.transfers.truncate(s.transfers.len() - 1) }
@@ -143,10 +144,10 @@ priv fn State.stop(mut s: State, id: u64) {
     }
 }
 
-priv fn State.retry(mut s: State, id: u64) {
+priv fn State.retry(mut s: State, id: u64, account: str) {
     let .Some(at) = s.transfers.find_index { x => x.load.id == id && x.is_over() } else { return }
     let .Some(old) = s.transfers.try_remove(at) else { return }
-    if old.is_save() { s.save(old.load.name, old.size) } else { s.start(old.load.name, old.load.errand.clone(), old.size, old.load.peer) }
+    if old.is_save() { s.save(old.load.name, old.size, account) } else { s.start(old.load.name, old.load.errand.clone(), old.size, old.load.peer, account) }
 }
 
 priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {
