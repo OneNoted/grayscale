@@ -10,7 +10,7 @@ case "$(uname -m)" in
 esac
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-stamp="$blood_rev $wgpu_tag $wgpu_arch"
+stamp="$blood_rev $wgpu_tag $wgpu_arch without tests"
 if [ "$(cat "$root/pkg/.stamp" 2>/dev/null || true)" = "$stamp" ]; then
   exit 0
 fi
@@ -40,7 +40,8 @@ fi
 
 rm -rf "$root/pkg" "$root/app/vendor"
 mkdir -p "$root/pkg" "$root/app/vendor/lib"
-cp -r "$source/pkg/abi" "$source/pkg/fuzzy" "$source/pkg/ui" "$source/pkg/verify" "$root/pkg/"
+tar -C "$source/pkg" --exclude='*_tests.blood' -cf - abi fuzzy ui verify | tar -C "$root/pkg" -xf -
+find "$root/pkg" -name package.blood -exec sed -i '/Batch { name: "tests"/d' {} +
 cp "$source/LICENSE" "$root/pkg/LICENSE"
 cp -r "$wgpu/include/webgpu" "$root/pkg/ui/linux/third_party/"
 cp "$wgpu/lib/libwgpu_native.so" "$root/app/vendor/lib"

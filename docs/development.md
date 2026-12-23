@@ -1,6 +1,14 @@
 # Development
 
-You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. Run `mise run setup` once. It fetches the two dependencies below and takes a few seconds.
+You need [mise](https://mise.jdx.dev), [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and D-Bus. Run `mise run setup` once. It fetches the two dependencies below and takes a few seconds.
+
+On Ubuntu 24.04, `sudo .github/dependencies.sh` installs the system packages, `.github/blood.sh` installs Blood, and `export BLOOD_CC=clang-19` points Blood at the right compiler. CI uses the same two scripts.
+
+On Arch:
+
+```sh
+sudo pacman -S --needed clang lld mise unzip wayland libxcb libxkbcommon freetype2 harfbuzz fontconfig dbus vulkan-icd-loader
+```
 
 | Command | What it does |
 | --- | --- |
@@ -10,6 +18,7 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, 
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
 | `mise run faked` | Build the pretend daemon |
 | `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about ten seconds |
+| `mise run package` | Pack `dist` into the archive a release offers |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
 | `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
 
@@ -56,4 +65,8 @@ A control inside a virtual list sets `listed: true`. The focus ring needs an inp
 
 ## Pinned dependencies
 
-Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, unmodified, so it builds as part of this workspace. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.
+Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. The same script downloads `wgpu-native` and checks its SHA-256 digest. Neither is committed.
+
+## Releases
+
+Change `VERSION` in `app/version.blood`, commit, then push a tag with the same number, such as `v0.1.0`. The release workflow runs every test, builds for any x86-64 processor and publishes the archive with its SHA-256 digest.
