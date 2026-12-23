@@ -1,0 +1,138 @@
+namespace tailscale
+
+priv const ENGINE: u64 = 1
+priv const STATE: u64 = 2
+priv const PREFS: u64 = 4
+priv const OUTGOING: u64 = 64
+priv const HEALTH: u64 = 128
+priv const HEALTH_ACTIONS: u64 = 512
+priv const SUGGESTED_EXIT: u64 = 1024
+priv const PEER_CHANGES: u64 = 4096
+priv const PEER_PATCHES: u64 = 32_768
+
+@derive(Eq, Show)
+pub struct PeerTraffic { pub public_key: str, pub received: u64, pub sent: u64, pub last_handshake: str = "" }
+
+@derive(Eq, Show)
+pub struct Traffic { pub received: u64, pub sent: u64, pub peers: Vec<PeerTraffic> = [] }
+
+@derive(Eq, Show)
+pub struct Incoming { pub name: str, pub received: u64, pub size: Option<u64> = .None, pub done: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Delivery { Sending, Delivered, Failed }
+
+@derive(Eq, Show)
+pub struct Outgoing { pub id: str, pub peer_id: str, pub name: str, pub sent: u64, pub size: Option<u64> = .None, pub delivery: Delivery = .Sending }
+
+@derive(Eq, Show)
+pub enum Notice {
+    StateChanged { backend: Backend }
+    PrefsChanged { prefs: Prefs }
+    NetworkChanged
+    SignInAt { url: str }
+    SignedIn
+    TrafficMoved { traffic: Traffic }
+    HealthChanged { warnings: Vec<Warning> }
+    FilesWaiting
+    Receiving { files: Vec<Incoming> }
+    Sending { files: Vec<Outgoing> }
+    ExitNodeSuggested { id: str }
+    Problem { message: str }
+}
+
+pub fn watch(stop: std.sync.WaitFlag, on_notice: |move Notice|) needs { Daemon } fails { ApiError } {
+    let mask = ENGINE | STATE | PREFS | OUTGOING | HEALTH | HEALTH_ACTIONS | SUGGESTED_EXIT | PEER_CHANGES | PEER_PATCHES
+    let garbled = false
+    Daemon.follow("watch-ipn-bus?mask=$mask", stop) { line =>
+        let notices = read_notices(std.json.Cursor.new(line)) catch { std.json.Bad { .. } => { garbled = true; [] } }
+        for notice in move notices { on_notice(move notice) }
+        !garbled
+    }?
+    if garbled { fail .Garbled("a notification") }
+}
+
+priv fn read_notices(c: std.json.Cursor) -> Vec<Notice> fails { std.json.Bad } {
+    let notices: Vec<Notice> = []
+    if c.opt_str("ErrMessage")? is .Some(message) { notices.push(.Problem(message)) }
+    if c.opt_u64("State")? is .Some(state) { notices.push(.StateChanged(Backend.from_number(state))) }
+    if c.opt_field("Prefs")? is .Some(prefs) { notices.push(.PrefsChanged(read_prefs(prefs)?)) }
+    if c.opt_field("LoginFinished")? is .Some(_) { notices.push(.SignedIn) }
+    if network_changed(c)? { notices.push(.NetworkChanged) }
+    if c.opt_str("BrowseToURL")? is .Some(url) && !url.is_empty() { notices.push(.SignInAt(url)) }
+    if c.opt_field("Engine")? is .Some(engine) { notices.push(.TrafficMoved(read_traffic(engine)?)) }
+    if c.opt_field("Health")? is .Some(health) { notices.push(.HealthChanged(read_warnings(health)?)) }
+    if c.opt_field("FilesWaiting")? is .Some(_) { notices.push(.FilesWaiting) }
+    if c.opt_field("IncomingFiles")? is .Some(files) { notices.push(.Receiving(read_incoming(mut files)?)) }
+    if c.opt_field("OutgoingFiles")? is .Some(files) { notices.push(.Sending(read_outgoing(mut files)?)) }
+    if c.opt_str("SuggestedExitNode")? is .Some(id) && !id.is_empty() { notices.push(.ExitNodeSuggested(id)) }
+    move notices
+}
+
+priv fn network_changed(c: std.json.Cursor) -> bool fails { std.json.Bad } {
+    for key in ["SelfChange", "PeersChanged", "PeersRemoved", "PeerChangedPatch"] {
+        if c.opt_field(key)? is .Some(_) { return true }
+    }
+    false
+}
+
+pub fn Backend.from_number(state: u64) -> Backend {
+    match state {
+        2 => .NeedsLogin
+        3 => .NeedsApproval
+        4 => .Stopped
+        5 => .Starting
+        6 => .Running
+        _ => .NoState
+    }
+}
+
+priv fn read_traffic(c: std.json.Cursor) -> Traffic fails { std.json.Bad } {
+    let traffic = Traffic { received: c.u64_or("RBytes", 0)?, sent: c.u64_or("WBytes", 0)? }
+    if c.opt_field("LivePeers")? is .Some(peers) {
+        while peers.next_field()? is .Some(entry) {
+            traffic.peers.push(PeerTraffic {
+                public_key: entry.key_str()?
+                received: entry.value.u64_or("RxBytes", 0)?
+                sent: entry.value.u64_or("TxBytes", 0)?
+                last_handshake: moment(entry.value, "LastHandshake")?
+            })
+        }
+    }
+    move traffic
+}
+
+priv fn read_incoming(mut c: std.json.Cursor) -> Vec<Incoming> fails { std.json.Bad } {
+    let files: Vec<Incoming> = []
+    while c.next_elem()? is .Some(file) {
+        files.push(Incoming {
+            name: file.str_or("Name", "")?
+            received: file.u64_or("Received", 0)?
+            size: declared_size(file)?
+            done: file.bool_or("Done", false)?
+        })
+    }
+    move files
+}
+
+priv fn read_outgoing(mut c: std.json.Cursor) -> Vec<Outgoing> fails { std.json.Bad } {
+    let files: Vec<Outgoing> = []
+    while c.next_elem()? is .Some(file) {
+        let sent = file.u64_or("Sent", 0)?
+        let size = declared_size(file)?
+        let whole = file.bool_or("Succeeded", false)? && (size ?? sent) <= sent
+        files.push(Outgoing {
+            id: file.str_or("ID", "")?
+            peer_id: file.str_or("PeerID", "")?
+            name: unescaped(file.str_or("Name", "")?)
+            sent, size
+            delivery: if !file.bool_or("Finished", false)? { .Sending } else if whole { .Delivered } else { .Failed }
+        })
+    }
+    move files
+}
+
+priv fn declared_size(file: std.json.Cursor) -> Option<u64> fails { std.json.Bad } {
+    let size = file.i64_or("DeclaredSize", -1)?
+    if size < 0 { .None } else { .Some(size.to_u64()) }
+}
