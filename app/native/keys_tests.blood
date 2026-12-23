@@ -78,6 +78,36 @@ test "clicking a row opens its details" {
     assert s.devices.chosen == .Some("n4")
 }
 
+test "Enter in the sign out dialog cancels, because Cancel has the focus" {
+    let s = connected()
+    let w = opened(mut s)
+    w.input_with(mut s, .Key { key: .Char { ch: '1' }, mods: ui.Mods { cmd: true } }, grayscale.draw, { mut s, move _msg, move cmds =>
+        let ask = grayscale.accounts.ask_to_sign_out(s.world)
+        grayscale.update(mut s, .Ask(move ask), mut cmds)
+        move cmds
+    })
+    wait(mut w, mut s)
+    assert s.overlay is .Confirm(_)
+    assert w.focused() == grayscale.cancel_id()
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .None
+    assert s.jobs.is_empty()
+}
+
+test "Enter saves a setting from its field" {
+    let s = connected()
+    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
+    s.screen = .Settings
+    let w = opened(mut s)
+    feed(mut w, mut s, .Move { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Down { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Up { x: 620.0, y: 168.0 })
+    feed(mut w, mut s, .Commit { text: "2" })
+    assert s.settings.name is .Some(_)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.jobs.len() == 1
+}
+
 test "typing works as soon as the palette is open" {
     let s = connected()
     let w = opened(mut s)
@@ -104,18 +134,4 @@ test "Down and Enter use an exit node from the keyboard" {
     press(mut w, mut s, .Down, ui.Mods {})
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.jobs == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
-}
-
-test "Enter saves a setting from its field" {
-    let s = connected()
-    told(mut s, .Arrived(.Prefs(tailscale.Prefs { host_name: "workbench" })))
-    s.screen = .Settings
-    let w = opened(mut s)
-    feed(mut w, mut s, .Move { x: 620.0, y: 168.0 })
-    feed(mut w, mut s, .Down { x: 620.0, y: 168.0 })
-    feed(mut w, mut s, .Up { x: 620.0, y: 168.0 })
-    feed(mut w, mut s, .Commit { text: "2" })
-    assert s.settings.name is .Some(_)
-    press(mut w, mut s, .Enter, ui.Mods {})
-    assert s.jobs.len() == 1
 }

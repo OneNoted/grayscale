@@ -1,6 +1,6 @@
 namespace grayscale.accounts
 
-pub const BUILT: bool = false
+pub const BUILT: bool = true
 
 @derive(Copy)
 pub struct State {}

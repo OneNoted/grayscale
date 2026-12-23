@@ -4,7 +4,7 @@ priv fn draw_sidebar(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     let style = v.style(ui.Style { bg: .Some(t.c.panel), pad: ui.Insets.all(12.0) })
     if s.world.is_narrow() {
-        v.col("sidebar", ui.Box { w: .Fixed(RAIL), h: .Fill, gap: 4.0, align: .Center, style }) { mut v => draw_rail(s, mut v) }
+        v.col("sidebar", ui.Box { w: .Fixed(RAIL), h: .Fill, gap: if s.world.is_short() { 2.0 } else { 4.0 }, align: .Center, style }) { mut v => draw_rail(s, mut v) }
         return
     }
     v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR), h: .Fill, gap: 4.0, style }) { mut v =>
@@ -14,7 +14,7 @@ priv fn draw_sidebar(s: State, mut v: ui.View<Msg>) {
         }
         t.find_button(mut v)
         v.spacer("gap", .Fill, .Fixed(8.0))
-        for screen in screens() { draw_link(s, screen, mut v) }
+        for screen in screens() { if !(screen is .Accounts) { draw_link(s, screen, mut v) } }
         v.spacer("push", .Fill, .Fill)
         draw_connection(s, mut v)
         draw_account(s, mut v)
@@ -49,7 +49,7 @@ priv fn draw_link(s: State, screen: Screen, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning(_) { .Busy } else if w.can_turn() { .Ready } else { .Off } }
+priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning(_) || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
 
 priv fn draw_connection(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
@@ -59,7 +59,7 @@ priv fn draw_connection(s: State, mut v: ui.View<Msg>) {
     v.row("connection", ui.Box { gap: 8.0, align: .Center, style }) { mut v =>
         v.col("words", ui.Box { w: .Fill }) { mut v =>
             t.line(mut v, "state", w.journey().short(), .Label, .Text)
-            t.line(mut v, "tailnet", if w.known.tailnet.is_empty() { "Tailscale" } else { w.known.tailnet.clone() }, .Caption, .Muted)
+            t.line(mut v, "tailnet", w.tailnet_name(), .Caption, .Muted)
         }
         t.toggle(mut v, "switch", if on { "Disconnect Tailscale" } else { "Connect Tailscale" }, on, w.switch_phase(), .Ask(.Connect(!on)))
     }
@@ -67,44 +67,62 @@ priv fn draw_connection(s: State, mut v: ui.View<Msg>) {
 
 priv fn draw_account(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
-    v.row("account", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
-        if s.world.me() is .Some(me) {
-            t.avatar(mut v, "avatar", me.name, 32.0)
-            v.col("who", ui.Box { w: .Fill }) { mut v =>
-                t.line(mut v, "name", me.name, .Label, .Text)
-                t.line(mut v, "login", me.login, .Caption, .Muted)
-            }
-        } else if s.world.link is .Looking {
-            t.skeleton(mut v, "avatar", 32.0, 32.0)
-            v.col("who", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                t.skeleton(mut v, "name", 96.0, 12.0)
-                t.skeleton(mut v, "login", 128.0, 8.0)
-            }
-        } else { v.space() }
+    let chosen = s.screen is .Accounts
+    v.row("account", ui.Box { h: .Fixed(48.0), gap: 4.0, align: .Center }) { mut v =>
+        let base = t.button_style(.Plain, .Ready)
+        let style = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0), bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() }), ..base })
+        v.row("open", ui.Box { w: .Fill, h: .Fixed(48.0), gap: 8.0, align: .Center, style }) { mut v =>
+            v.on_click(.Ask(.Go(.Accounts)))
+            v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), "Accounts")
+            draw_person(s.world, t, mut v)
+        }
         let next = s.choice.next()
         t.icon_button(mut v, "theme", IconButton { icon: s.choice.icon(), name: next.invitation(), tip: .Above }, .Ask(.Paint(next)))
+    }
+}
+
+priv fn draw_person(w: World, t: Theme, mut v: ui.View<Msg>) {
+    if w.link is .Looking {
+        t.skeleton(mut v, "avatar", 32.0, 32.0)
+        v.col("who", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            t.skeleton(mut v, "name", 96.0, 12.0)
+            t.skeleton(mut v, "login", 128.0, 8.0)
+        }
+        return
+    }
+    let (name, login) = if w.moving is .Switching { to, .. } { (to.clone(), "Switching…") }
+        else if w.me() is .Some(me) { (me.name.clone(), me.login.clone()) }
+        else { ("Accounts", "Not signed in") }
+    t.avatar(mut v, "avatar", name, 32.0)
+    v.col("who", ui.Box { w: .Fill }) { mut v =>
+        t.line(mut v, "name", name, .Label, .Text)
+        t.line(mut v, "login", login, .Caption, .Muted)
     }
 }
 
 priv fn draw_rail(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     let w = s.world
-    v.row("brand", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v =>
-        t.mark(mut v, "mark", 28.0, w.journey().glow())
+    let h: f32 = if w.is_short() { 36.0 } else { 40.0 }
+    if !w.is_short() {
+        v.row("brand", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center }) { mut v =>
+            t.mark(mut v, "mark", 28.0, w.journey().glow())
+        }
     }
-    t.icon_button(mut v, "find", rail_button(.Search, "Search", false), .Ask(.OpenPalette))
+    t.icon_button(mut v, "find", rail_button(.Search, "Search", false, h), .Ask(.OpenPalette))
     for screen in screens() {
-        t.icon_button(mut v, screen.title(), rail_button(screen.icon(), screen.title(), s.screen == screen), .Ask(.Go(screen)))
+        if screen is .Accounts { continue }
+        t.icon_button(mut v, screen.title(), rail_button(screen.icon(), screen.title(), s.screen == screen, h), .Ask(.Go(screen)))
     }
     v.spacer("push", .Fill, .Fill)
     let next = s.choice.next()
-    t.icon_button(mut v, "theme", rail_button(s.choice.icon(), next.invitation(), false), .Ask(.Paint(next)))
-    v.col("connection", ui.Box { w: .Fixed(48.0), h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v =>
+    t.icon_button(mut v, "theme", rail_button(s.choice.icon(), next.invitation(), false, h), .Ask(.Paint(next)))
+    v.col("connection", ui.Box { w: .Fixed(48.0), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
         t.toggle(mut v, "switch", if w.is_on() { "Disconnect Tailscale" } else { "Connect Tailscale" }, w.is_on(), w.switch_phase(), .Ask(.Connect(!w.is_on())))
     }
-    if w.me() is .Some(me) { t.avatar(mut v, "avatar", me.name, 32.0) }
+    t.icon_button(mut v, "account", rail_button(.Person, "Accounts", s.screen is .Accounts, h), .Ask(.Go(.Accounts)))
 }
 
-priv fn rail_button(icon: Icon, move name: str, chosen: bool) -> IconButton {
-    IconButton { icon, name: move name, tip: .Beside, chosen, w: 48.0, h: 40.0 }
+priv fn rail_button(icon: Icon, move name: str, chosen: bool, h: f32) -> IconButton {
+    IconButton { icon, name: move name, tip: .Beside, chosen, w: 48.0, h }
 }
