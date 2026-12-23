@@ -1,0 +1,35 @@
+namespace grayscale
+
+test "a broken theme is tried once and waited for, not read again and again" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Wake } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let colours = folder.join("theme/colors.toml")?
+        let generation = folder.join("theme.generation")?
+        std.sys.Fs.make_dir_all(folder.join("theme")?)?
+        std.sys.write_text(colours, tests.FOREST)?
+        std.sys.write_text(generation, "1")?
+        let w = Wardrobe { omarchy: [folder.path().clone()] }
+        let inbox = std.sync.Channel.unbounded<Event>()
+        defer inbox.release()
+        let window = std.sync.Shared.new_atomic<u64>(1)
+        defer window.release_atomic()
+        let stop = std.sync.WaitFlag.new()
+        defer stop.close()
+        scope {
+            let heeding = fork {
+                let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
+                heed(mailbox, w, stop)
+                mailbox.close()
+            }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move heeding) }
+            std.sys.Clock.sleep(std.time.millis(100))
+            std.sys.write_text(colours, "accent = ")?
+            std.sys.write_text(generation, "2")?
+            assert inbox.recv_timeout(3_000_000_000) is .Ok(.Dressed(tones)) && tones is .None
+            assert inbox.recv_timeout(1_600_000_000) is .Err(_)
+            std.sys.write_text(colours, tests.FOREST)?
+            assert inbox.recv_timeout(3_000_000_000) is .Ok(.Dressed(tones)) && tones is .Some(_)
+        }
+    }
+}

@@ -41,14 +41,18 @@ priv fn listed_folders(own: str, shared: Vec<str>) -> Vec<str> {
 pub fn Wardrobe.mark(w: Wardrobe) -> str needs { std.sys.Fs } {
     for folder in w.omarchy {
         let generation = std.path.join(folder, "theme.generation")
-        if read_small(generation) is .Some(words) { return "omarchy ${words.trim()}" }
+        if read_small(generation) is .Some(words) { return "omarchy ${words.trim()} ${mark_of(std.path.join(folder, "theme/colors.toml"))}" }
     }
-    let marks: Vec<str> = []
-    for path in w.colour_files() {
-        let stat: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
-        if stat is .Some(stat) { marks.push("${stat.modified.ns} ${stat.len} ${stat.inode}") }
-    }
-    std.text.join(marks, ",")
+    std.text.join([mark_of(path) for path in w.colour_files()], ",")
+}
+
+priv fn look_at(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    let stat: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    stat
+}
+
+priv fn mark_of(path: str) -> str needs { std.sys.Fs } {
+    match look_at(path) { .Some(stat) => "${stat.modified.ns} ${stat.len} ${stat.inode}", .None => "" }
 }
 
 priv fn Wardrobe.colour_files(w: Wardrobe) -> Vec<str> {
@@ -62,12 +66,14 @@ pub fn Wardrobe.tones(w: Wardrobe) -> Option<Tones> needs { std.sys.Fs } {
         if read_small(std.path.join(folder, "theme/colors.toml")) is .Some(words) && omarchy_tones(words) is .Some(tones) { return .Some(tones.clone()) }
     }
     let sheets = [read_small(path) ?? "" for path in w.kde]
-    for sheet in sheets { if kde_tones(sheet, sheet) is .Some(tones) { return .Some(tones.clone()) } }
+    let chosen = ""
+    for sheet in sheets { if chosen.is_empty() && !ini_value(sheet, "General", "AccentColor").is_empty() { chosen = sheet.clone() } }
     for sheet in sheets {
+        if kde_tones(sheet, chosen) is .Some(tones) { return .Some(tones.clone()) }
         let name = ini_value(sheet, "General", "ColorScheme")
         if name.is_empty() || name.contains("/") { continue }
         for folder in w.schemes {
-            if read_small(std.path.join(folder, "$name.colors")) is .Some(words) && kde_tones(words, sheet) is .Some(tones) { return .Some(tones.clone()) }
+            if read_small(std.path.join(folder, "$name.colors")) is .Some(words) && kde_tones(words, chosen) is .Some(tones) { return .Some(tones.clone()) }
         }
     }
     .None
@@ -89,8 +95,11 @@ pub fn heed(mailbox: Mailbox, wardrobe: Wardrobe, stop: std.sync.WaitFlag) needs
         if mailbox.is_unseen() { continue }
         let now = wardrobe.mark()
         if now == mark { continue }
-        if wardrobe.is_half_written() && stop.wait_timeout(HALF_NS) { return }
-        mark = if wardrobe.is_half_written() { "" } else { now }
+        if wardrobe.is_half_written() {
+            if stop.wait_timeout(HALF_NS) { return }
+            now = wardrobe.mark()
+        }
+        mark = now
         mailbox.post(.Dressed(wardrobe.tones()))
     }
 }
@@ -99,7 +108,8 @@ priv const LARGEST: u64 = 262_144
 
 priv fn read_small(path: str) -> Option<str> needs { std.sys.Fs } {
     try {
-        if std.sys.Fs.stat(path)?.len > LARGEST { return .None }
+        let .Some(stat) = look_at(path) else { return .None }
+        if !(stat.kind is .File) || stat.len > LARGEST { return .None }
         .Some(std.sys.Fs.read_text(path)?)
     } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
 }
@@ -169,8 +179,11 @@ pub fn kde_tones(sheet: str, chosen: str) -> Option<Tones> {
     })
 }
 
+priv fn is_hex(c: u8) -> bool { (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+
 pub fn read_tone(words: str) -> Option<u32> {
     let digits = words.trim().replace("#", "").replace("0x", "")
+    for i in 0..digits.len() { if !is_hex(digits.byte(i)) { return .None } }
     if digits.len() == 3 { digits = "${digits[0..1]}${digits[0..1]}${digits[1..2]}${digits[1..2]}${digits[2..3]}${digits[2..3]}" }
     if digits.len() == 8 { digits = digits[0..6].clone() }
     if digits.len() != 6 { return .None }

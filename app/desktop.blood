@@ -186,7 +186,7 @@ priv fn setting(reply: str, name: str, kind: str) -> str {
     let at = reply.find(marker) catch { NotFound {} => { return "" } }
     let value = reply.find_from("\"data\":", at) catch { NotFound {} => { return "" } }
     let from = value + 7
-    reply[from..std.num.min(from + 8, reply.len())].clone()
+    reply[from..reply.floor_char_boundary(std.num.min(from + 8, reply.len()))].clone()
 }
 
 pub fn Choice.icon(c: Choice) -> Icon {

@@ -46,6 +46,16 @@ test "an older or home-made theme with only some roles still works" {
     for strange in ["", "background = ", "background = \"#1B2420\"", "accent = \"blue\"\nbackground = \"#000000\"\nforeground = \"#ffffff\"", "[[", "\0"] { assert grayscale.omarchy_tones(strange) is .None }
 }
 
+test "a colour that isn’t one is skipped, whatever letters it has" {
+    for odd in ["€", "#12345éa", "éé", "#€€", "ää", "#12345g", "+12345", "🦀🦀"] {
+        assert grayscale.read_tone(odd) is .None
+        assert grayscale.omarchy_tones(FOREST.replace("#8AB4A0", odd)) is .None
+        assert grayscale.omarchy_tones(FOREST.replace("#D8B868", odd)) is .Some(tones) && tones.warn is .None
+        assert grayscale.kde_tones(PLASMA.replace("70,150,220", odd), PLASMA) is .None
+    }
+    assert grayscale.desktop_from("{\"color-scheme\":{\"type\":\"u\",\"data\":2,ééééé") is .Desktop { scheme, .. } && scheme is .Light
+}
+
 test "a KDE colour scheme is read, and the accent someone chose comes first" {
     let .Some(tones) = grayscale.kde_tones(PLASMA, PLASMA) else { assert false; return }
     assert tones.ground == 0x181A1E && tones.side == .Some(0x26292E) && tones.accent == 0x4696DC

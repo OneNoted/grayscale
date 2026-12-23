@@ -62,6 +62,43 @@ test "the first desktop with colours wins, and a switch is noticed from one smal
         assert w.mark() != before
         std.sys.write_text("/state/omarchy/current/theme/colors.toml", "mode = \"da")?
         assert w.is_half_written()
+        let broken = w.mark()
+        assert w.mark() == broken
+        std.sys.write_text("/state/omarchy/current/theme/colors.toml", "mode = \"dark")?
+        assert w.mark() != broken
         assert w.tones() is .Some(tones) && tones.ground == 0x0A0A0A
+    }
+}
+
+test "a scheme someone chose wins over the colours their system came with, and so does their accent" {
+    provide { std.sys.MemFs } {
+        let w = wardrobe()
+        std.sys.Fs.make_dir_all("/config/kdedefaults")?
+        std.sys.Fs.make_dir_all("/share/color-schemes")?
+        std.sys.write_text("/share/color-schemes/Mine.colors", PLASMA.replace("24,26,30", "10,10,10"))?
+        std.sys.write_text("/config/kdedefaults/kdeglobals", PLASMA)?
+        std.sys.write_text("/config/kdeglobals", "[General]\nColorScheme=Mine\n")?
+        assert w.tones() is .Some(tones) && tones.ground == 0x0A0A0A
+        std.sys.write_text("/config/kdeglobals", "[General]\nAccentColor=200,60,120\n")?
+        assert w.tones() is .Some(tones) && tones.ground == 0x181A1E && tones.accent == 0xC83C78
+    }
+}
+
+test "only an ordinary file is read, also through a link, and a change behind the link is noticed" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let link = folder.join("kdeglobals")?
+        let real = folder.join("dotfiles")?
+        let pipe = folder.join("pipe")?
+        std.sys.write_text(real, PLASMA)?
+        std.sys.Fs.symlink(real, link)?
+        let w = grayscale.Wardrobe { kde: [link.clone()] }
+        assert w.tones() is .Some(tones) && tones.ground == 0x181A1E
+        let before = w.mark()
+        std.sys.write_text(real, PLASMA.replace("24,26,30", "101,101,101"))?
+        assert w.mark() != before
+        assert grayscale.set_going("mkfifo", [pipe.clone()], 2_000_000_000) is .Done
+        for odd in [pipe, folder.path().clone(), "/dev/zero"] { assert (grayscale.Wardrobe { kde: [odd.clone()] }).tones() is .None }
     }
 }
