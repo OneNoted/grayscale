@@ -42,7 +42,15 @@ pub enum What {
 pub enum Life { Unknown, Running, Nothing }
 
 @derive(Eq, Show)
-pub struct About { pub title: str = "", pub program: str = "", pub folder: str = "", pub since: Option<std.time.Timestamp> = .None, pub life: Life = .Unknown }
+pub struct About {
+    pub title: str = ""
+    pub program: str = ""
+    pub folder: str = ""
+    pub since: Option<std.time.Timestamp> = .None
+    pub life: Life = .Unknown
+    pub keeper: Keeper = .Nobody
+    pub mark: str = ""
+}
 
 @derive(Eq, Show)
 pub struct Thing {
@@ -75,13 +83,14 @@ pub fn report(seen: Seen, tailnet: Tailnet) -> Report {
     for port in seen.ports {
         let own = tailnet.own_ports.contains(port.number) || entries.any({ entry => entry.listens == port.number })
         let sockets = [socket.clone() for socket in port.sockets if !(own && addresses.contains(socket.ip))]
-        if !sockets.is_empty() { ports.push(Port { number: port.number, program: port.program.clone(), sockets }) }
+        if !sockets.is_empty() { ports.push(Port { sockets, ..port.clone() }) }
     }
     let offered: Vec<bool> = [false for _ in ports]
     for entry in entries {
-        let thing = Thing { what: .Offered { entry: entry.clone(), behind: .None }, reach: if entry.public { .Internet } else { .Tailnet }, on_tailnet: true }
-        if behind(entry, ports) is .Some(at) {
+        let thing = Thing { what: .Offered { entry: entry.clone(), behind: .None }, reach: if entry.public { .Internet } else { .Tailnet }, on_tailnet: true, about: About { life: life_without(entry, seen) } }
+        if behind(entry, ports, addresses) is .Some(at) {
             offered[at] = true
+            thing.about = about(ports[at])
             thing.what = .Offered { entry: entry.clone(), behind: .Some(ports[at].program.clone()) }
             thing.places = places(ports[at], addresses)
             thing.firewall_may_block = is_on_a_network(thing.places)
@@ -133,8 +142,38 @@ priv fn listening(port: Port, tailnet: Tailnet, addresses: Vec<str>) -> Thing {
     Thing {
         what: .Listening { number: port.number, program: port.program.clone() }
         reach: if on_a_network { .Networks } else if on_tailnet { .Tailnet } else { .ThisComputer }
-        places, on_tailnet, firewall_may_block: on_a_network
+        places, on_tailnet, firewall_may_block: on_a_network, about: about(port)
     }
+}
+
+priv fn about(port: Port) -> About {
+    let worker = port.worker.clone()
+    About { program: program_name(port.program), folder: worker.folder, since: worker.since, life: .Running, keeper: worker.keeper, mark: worker.mark }
+}
+
+priv fn life_without(entry: Entry, seen: Seen) -> Life {
+    match entry.offer {
+        .App(address) => {
+            let .Some((host, _)) = host_and_port(address) else { return .Unknown }
+            if seen.sees_listeners && (host == "localhost" || is_loopback(host) || is_everywhere(host)) { .Nothing } else { .Unknown }
+        }
+        .Text(_) | .Redirect(_) => .Running
+        .Folder(_) | .Share { .. } => .Unknown
+    }
+}
+
+pub fn Report.look_at_folders(mut r: Report, proc: str) needs { std.sys.Fs } {
+    let root = "$proc/self/root"
+    if !(std.sys.Fs.exists(root) ?? false) { return }
+    for thing in mut r.things {
+        let .Offered { entry, .. } = thing.what else { continue }
+        let path = match entry.offer { .Folder(path) | .Share { path, .. } => path.clone(), _ => continue }
+        if path.starts_with("/") { thing.about.life = life_of_folder("$root$path") }
+    }
+}
+
+priv fn life_of_folder(path: str) -> Life needs { std.sys.Fs } {
+    try { let _ = std.sys.Fs.stat(path)?; Life.Running } catch { e => if e.kind is .NotFound { .Nothing } else { .Unknown } }
 }
 
 priv fn is_on_a_network(places: Vec<Place>) -> bool { places.any { place => place is .Everywhere | .Address(_) } }
@@ -153,13 +192,18 @@ priv fn plain(ip: str) -> str {
     parsed.text()
 }
 
-priv fn behind(entry: Entry, ports: Vec<Port>) -> Option<u64> {
+priv fn behind(entry: Entry, ports: Vec<Port>, addresses: Vec<str>) -> Option<u64> {
     let .App(address) = entry.offer else { return .None }
     let .Some((host, number)) = host_and_port(address) else { return .None }
-    let local = host == "localhost" || is_loopback(host) || is_everywhere(host)
-    ports.find_index { port => port.number == number && port.sockets.any({ socket =>
-        socket.protocol is .Tcp && (socket.ip == host || is_everywhere(socket.ip) && local || is_loopback(socket.ip) && local)
-    }) }
+    ports.find_index { port => port.number == number && port.sockets.any({ socket => socket.protocol is .Tcp && answers(host, socket.ip, addresses) }) }
+}
+
+priv fn answers(host: str, ip: str, addresses: Vec<str>) -> bool {
+    if ip == host { return true }
+    if host == "localhost" { return ip == "127.0.0.1" || ip == "::1" || is_everywhere(ip) }
+    if host == "::1" || host == "::" { return ip == "::1" || ip == "::" }
+    if host == "0.0.0.0" { return ip == "127.0.0.1" || is_everywhere(ip) }
+    is_everywhere(ip) && (is_loopback(host) || addresses.contains(host))
 }
 
 pub fn host_and_port(address: str) -> Option<(str, u64)> {

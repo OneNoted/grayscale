@@ -54,6 +54,8 @@ pub fn write_scene_proc(root: str, scene: Scene) needs { std.sys.Fs, std.sys.Clo
     prepare_proc(root)?
     let boot = std.sys.Clock.wall().ns / 1_000_000_000 - UPTIME.to_i64()
     std.sys.write_text("$root/stat", "btime $boot\n")?
+    for folder in ["code/field-notes", "Music"] { std.sys.Fs.make_dir_all("$root/self/root/home/maya/$folder")? }
+    std.sys.write_text("$root/self/environ", "HOME=/home/maya\0")?
     let tcp = table_head()
     for port in [3000u64, 4321, 5173, 8384, 5432, 6007, 8888, 1883, 3306, 6379, 8025, 9000, 9229, 11434, 20241, 27017, 45678, 45679] {
         row(mut tcp, "0100007F", port, "0A", 1000, port)
@@ -66,6 +68,7 @@ pub fn write_scene_proc(root: str, scene: Scene) needs { std.sys.Fs, std.sys.Clo
     program(root, 560, "sshd", "/", UPTIME - 5, [22])?
     program(root, 620, "cupsd", "/", UPTIME - 6, [631])?
     program(root, 710, "syncthing", "/", 21 * 86_400, [8384, 22_000])?
+    std.sys.write_text("$root/710/cgroup", "0::/user.slice/user-1000.slice/user@1000.service/app.slice/syncthing.service\n")?
     program(root, 840, "grafana", "/home/maya/homelab/metrics", 6 * 86_400, [3000])?
     program(root, 1210, "node", "/home/maya/code/field-notes", 7_200, [4321])?
     program(root, 1300, "vite", "/home/maya/code/atlas", 2_400, [5173])?

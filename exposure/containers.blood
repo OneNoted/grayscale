@@ -1,0 +1,47 @@
+namespace exposure
+
+struct Forward { ip: str, port: u64, inside: str }
+
+fn Forward.from_command(words: [str]) -> Option<Forward> {
+    if file_name(words[0]) != "docker-proxy" { return .None }
+    let port = std.num.parse_u64(after(words, "-host-port")) catch { std.Malformed { .. } | std.Overflow { .. } => { return .None } }
+    .Some(Forward { ip: after(words, "-host-ip"), port, inside: after(words, "-container-ip") })
+}
+
+priv fn after(words: [str], name: str) -> str {
+    for i in 1..words.len() { if words[i - 1] == name { return words[i].clone() } }
+    ""
+}
+
+priv fn hands_over_ports(program: str) -> bool { is_among(program, ["rootlessport", "slirp4netns", "pasta", "pasta.avx2", "conmon"]) }
+
+priv fn forwards_unseen(words: [str]) -> bool {
+    let program = file_name(words[0].split(" ")[0])
+    is_among(program, ["kubelet", "k3s", "k3s-server", "k3s-agent", "k0s", "rke2", "microk8s"]) || program == "dockerd" && words.any { word => word == "--userland-proxy=false" }
+}
+
+fn Computer.inside(c: Computer, forward: Forward, processes: Vec<str>, stop: std.sync.WaitFlag) -> Option<(str, Worker)> needs { std.sys.Fs } {
+    let container = ""
+    let found: Option<(str, Worker)> = .None
+    for process in processes {
+        if stop.is_set() { return .None }
+        let folder = "${c.proc}/$process"
+        let groups = small("$folder/cgroup")
+        if !keeper_in(groups).is_container() || (!container.is_empty() && groups != container) { continue }
+        if container.is_empty() {
+            if forward.inside.is_empty() || !small("$folder/net/fib_trie").contains("|-- ${forward.inside}\n") { continue }
+            container = groups.clone()
+        }
+        let words = command_of(folder)
+        if words.is_empty() { continue }
+        let .Some((name, worker)) = c.describe(process, words) else { continue }
+        let starts_others = is_starter(name)
+        if found is .None || !starts_others { found = .Some((name, move worker)) }
+        if !starts_others { break }
+    }
+    move found
+}
+
+priv fn is_starter(name: str) -> bool {
+    is_among(name, ["tini", "docker-init", "dumb-init", "catatonit", "init", "s6-svscan", "s6-supervise", "sh", "bash", "ash", "dash", "su-exec", "gosu", "supervisord", "runsv", "runsvdir"])
+}

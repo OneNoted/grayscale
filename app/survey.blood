@@ -46,9 +46,15 @@ fn Survey.perform(s: Survey, settings: str) -> Answer needs { tailscale.Daemon, 
         tunnels: match seen { .Some(seen) => seen.tunnels.clone(), .None => [] }, status: status.clone()
     }
     let noticed = notice(settings, s.account, sight)
+    let exposed: Option<exposure.Report> = .None
+    if seen is .Some(seen) {
+        let report = exposure.report(seen, on_tailnet(status, prefs, entries, shares ?? []))
+        report.look_at_folders(s.proc)
+        exposed = .Some(move report)
+    }
     .Surveyed(Surveyed {
         findings: noticed.findings.clone(), fresh: noticed.fresh.clone(), entries: entries.clone()
-        exposed: match seen { .Some(seen) => .Some(exposure.report(seen, on_tailnet(status, prefs, entries, shares ?? []))), .None => .None }
+        exposed
     })
 }
 
