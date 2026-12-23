@@ -53,7 +53,7 @@ pub fn since(now: std.time.Timestamp, then: std.time.Timestamp) -> str { "${span
 pub fn seen(now: std.time.Timestamp, peer: tailscale.Peer) -> str {
     if peer.online { return "Online now" }
     match seconds_since(now, peer.last_seen) {
-        .Some(seconds) => "Last seen ${span(seconds)} ago"
+        .Some(seconds) => if seconds < 60 { "Last seen just now" } else { "Last seen ${span(seconds)} ago" }
         .None => "Offline"
     }
 }
