@@ -81,8 +81,8 @@ priv fn drawn(bytes: [u8], size: preview.Size, turn: u64, purse: Purse, stop: st
         defer purse.give(plan.weight)
         .Drawn { picture: preview.open_planned(bytes, plan)?, soft: false }
     } catch {
-        preview.Trouble.TooBig { .. } if !(size is .Cover(_)) => .Heavy
-        _ => .Unclear
+        preview.Trouble.TooBig { .. } => if size is .Cover(_) { .Unclear } else { .Heavy }
+        preview.Trouble.NotAPicture => .Unclear
     }
 }
 

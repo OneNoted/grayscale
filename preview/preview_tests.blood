@@ -119,7 +119,7 @@ test "PNG, WebP, GIF, BMP and QOI open too, and see-through stays see-through" {
     }
 }
 
-fn trouble(bytes: Vec<u8>, size: preview.Size) -> Option<preview.Trouble> {
+fn trouble(bytes: [u8], size: preview.Size) -> Option<preview.Trouble> {
     let outcome = try preview.open(bytes, size)
     if outcome is .Err(e) { .Some(e) } else { .None }
 }
@@ -127,11 +127,28 @@ fn trouble(bytes: Vec<u8>, size: preview.Size) -> Option<preview.Trouble> {
 test "broken, cut short and enormous pictures are refused" {
     let jpeg = image.jpeg_encode(stripes(64, 48), 80)?
     assert trouble([], .Whole) == .Some(.NotAPicture)
-    assert trouble([(i % 251).to_u8() for i in 0..5000u64], .Whole) == .Some(.NotAPicture)
-    assert trouble(jpeg[0..40].to_vec(), .Whole) == .Some(.NotAPicture)
+    let noise: Vec<u8> = [(i % 251).to_u8() for i in 0..5000u64]
+    assert trouble(noise, .Whole) == .Some(.NotAPicture)
+    assert trouble(jpeg[0..40], .Whole) == .Some(.NotAPicture)
     let qoi = image.qoi_encode(stripes(4, 4))?
     for at in [4u64, 5, 8, 9] { qoi[at] = 1 }
     assert trouble(qoi, .Cover(170)) is .Some(.TooBig { .. })
+}
+
+fn flat_qoi(w: u64, h: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b"qoif")
+    out.push_u32_be(w.to_u32())
+    out.push_u32_be(h.to_u32())
+    out.push_bytes(b"\x04\x00")
+    let left = w * h
+    while left > 0 {
+        let run = std.num.min(left, 62)
+        out.push_byte((191 + run).to_u8())
+        left -= run
+    }
+    out.push_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x01")
+    out.into_vec()
 }
 
 const PROGRESSIVE: str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wgARCAAgADADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAMF/8QAFwEBAQEBAAAAAAAAAAAAAAAAAAYBBf/aAAwDAQACEAMQAAAByEmUlUhVISSUfBqkKpD/xAAVEAEBAAAAAAAAAAAAAAAAAAAAEf/aAAgBAQABBQKqqqqqqqqqqqqqqqr/xAAVEQEBAAAAAAAAAAAAAAAAAAAAFP/aAAgBAwEBPwGhQoUKFD//xAAVEQEBAAAAAAAAAAAAAAAAAAAAFP/aAAgBAgEBPwGZMmTJkz//xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAY/Akf/xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAE/IUAAAAf/2gAMAwEAAgADAAAAEDzz/vvv/8QAFREBAQAAAAAAAAAAAAAAAAAAAHH/2gAIAQMBAT8QpSlKU//EABURAQEAAAAAAAAAAAAAAAAAAABx/9oACAECAQE/EIQhCEP/xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAE/EEAAAAf/2Q=="
@@ -164,13 +181,13 @@ test "photos of 48 and 50 megapixels open as a tile, on a screen and enlarged" {
 test "a picture whose header promises more than there is room for is refused before it is read" {
     let trap = faked.flat_jpeg(8_000, 8_000, 3, true)
     for size in [preview.Size.Cover(340), .Within { w: 1_900, h: 1_200 }, .Whole] {
-        assert trouble(trap.clone(), size) == .Some(.TooBig { w: 8_000, h: 8_000 })
+        assert trouble(trap, size) == .Some(.TooBig { w: 8_000, h: 8_000 })
         assert trouble(faked.flat_jpeg(60_000, 1_000, 4, true), size) is .Some(.TooBig { .. })
     }
     assert preview.plan(faked.flat_jpeg(8_000, 8_000, 3, false), .Cover(340), 1)?.weight < 20_000_000
 }
 
 test "a picture larger than the smoother takes is still made smaller" {
-    let p = preview.open(faked.flat_qoi(6_000, 5_600), .Cover(170))?
+    let p = preview.open(flat_qoi(6_000, 5_600), .Cover(170))?
     assert p.h == 170 && p.from_w == 6_000
 }

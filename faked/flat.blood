@@ -27,19 +27,3 @@ pub fn flat_jpeg(w: u64, h: u64, parts: u64, progressive: bool) -> Vec<u8> {
     out.push_bytes(b"\xff\xd9")
     out.into_vec()
 }
-
-pub fn flat_qoi(w: u64, h: u64) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    out.push_bytes(b"qoif")
-    out.push_u32_be(w.to_u32())
-    out.push_u32_be(h.to_u32())
-    out.push_bytes(b"\x04\x00")
-    let left = w * h
-    while left > 0 {
-        let run = std.num.min(left, 62)
-        out.push_byte((191 + run).to_u8())
-        left -= run
-    }
-    out.push_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x01")
-    out.into_vec()
-}

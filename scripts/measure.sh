@@ -54,7 +54,8 @@ weigh() {
     {
       join "$room/before" "$room/after" | awk -v s="$seconds" '{ cpu += $4 - $2; wakes += $5 - $3 } END { print cpu / s / 10000000, wakes / s }'
       awk '/^Pss:/ { p = $2 } /^Rss:/ { r = $2 } /^Anonymous:/ { a = $2 } END { print p / 1024, a / 1024, r / 1024 }' "/proc/$window/smaps_rollup"
-    } | paste -sd' ' | awk -v screen="$screen${play:+ after $(wc -w <<< "$play") steps}" '{ printf "%-29s %5.2f %% of one core, %3.0f wakeups a second, %3.0f MB of memory (%.0f MB its own, %.0f MB with shared libraries)\n", screen, $1, $2, $3, $4, $5 }'
+      awk '/^VmHWM:/ { print $2 / 1024 }' "/proc/$window/status"
+    } | paste -sd' ' | awk -v screen="$screen${play:+ after $(wc -w <<< "$play") steps}" '{ printf "%-29s %5.2f %% of one core, %3.0f wakeups a second, %3.0f MB of memory (%.0f MB its own, %.0f MB with shared libraries, %.0f MB at most)\n", screen, $1, $2, $3, $4, $5, $6 }'
     kill "$window"
   else
     echo "$screen: the app did not start" >&2

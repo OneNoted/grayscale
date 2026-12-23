@@ -6,7 +6,6 @@ priv const TABLES: u64 = 64_000_000
 @derive(Copy, Eq)
 struct Part { across: u64 = 0, down: u64 = 0 }
 
-@derive(Copy, Eq)
 struct Shape { w: u64, h: u64, whole: Part, parts: [Part; 4], count: u64, progressive: bool }
 
 priv fn pair(bytes: [u8], at: u64) -> u64 { bytes[at].to_u64() * 256 + bytes[at + 1].to_u64() }
