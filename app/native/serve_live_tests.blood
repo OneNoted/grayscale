@@ -11,7 +11,7 @@ layer Meddler(entry: view tailscale.Served): tailscale.Daemon needs { tailscale.
     }
     fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { tailscale.ApiError } { tailscale.Daemon.follow(path, stop, { line => on_line(line) })? }
     fn upload(path: str, length: u64, stop: std.sync.WaitFlag, fill: |mut std.bytes.Bytes| -> bool) -> tailscale.Ending fails { tailscale.ApiError } { tailscale.Daemon.upload(path, length, stop, { mut b => fill(mut b) })? }
-    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> tailscale.Ending fails { tailscale.ApiError } { tailscale.Daemon.download(path, stop, { chunk => on_chunk(chunk) })? }
+    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8], Option<u64>| -> bool) -> tailscale.Ending fails { tailscale.ApiError } { tailscale.Daemon.download(path, stop, { chunk, size => on_chunk(chunk, size) })? }
 }
 
 fn typed(mut s: grayscale.State, words: str, place: str) {

@@ -127,3 +127,19 @@ test "the pretend computer that pictures use has something in every group" {
         assert [report.within(reach).len() for reach in [exposure.Reach.Internet, .Unknown, .Tailnet, .Networks, .ThisComputer]] == [1, 1, 1, 2, 14]
     }
 }
+
+test "the computer’s own addresses on the internet are found, and it is said when they can't be read" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("exposure")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let p = Pretend.at(folder.path())?
+        assert p.scan()?.hides_addresses
+        std.sys.write_text("${p.root}/net/fib_trie", "Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 0.0.0.0\n        /0 universe UNICAST\n     |-- 203.0.113.0\n        /24 link UNICAST\nLocal:\n     |-- 127.0.0.1\n        /32 host LOCAL\n     |-- 192.168.1.54\n        /32 host LOCAL\n     |-- 203.0.113.7\n        /32 host LOCAL\n     |-- 203.0.113.255\n        /32 link BROADCAST\n")?
+        let old = p.scan()?
+        assert old.addresses == ["203.0.113.7"] && !old.hides_addresses
+        std.sys.write_text("${p.root}/net/if_inet6", "00000000000000000000000000000001 01 80 10 80       lo\nfe80000000000000505400fffee8ecd3 02 40 20 80     eth0\nfd7a115ca1e00000000000000000000b 04 80 00 80 tailscale0\n20010db8000000000000000000000007 02 40 00 80     eth0\n20010db8000000000000000000000007 03 40 00 80     eth1\n")?
+        assert p.scan()?.addresses == ["203.0.113.7", "2001:db8::7"]
+        std.sys.write_text("${p.root}/net/if_inet6", "nonsense\n")?
+        assert p.scan()?.hides_addresses
+    }
+}

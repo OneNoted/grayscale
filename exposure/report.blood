@@ -61,6 +61,7 @@ pub struct Thing {
     pub on_tailnet: bool = false
     pub firewall_may_block: bool = false
     pub tcp: bool = false
+    pub faces_out: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -68,6 +69,7 @@ pub enum Unseen {
     OtherDevices
     FirewallRules
     OtherProgramsTunnels
+    OpenPorts
     ServeEntries
     TailscaleSettings
     PassingUdp { sockets: u64 }
@@ -95,6 +97,7 @@ pub fn report(seen: Seen, tailnet: Tailnet) -> Report {
             thing.what = .Offered { entry: entry.clone(), behind: .Some(ports[at].program.clone()) }
             thing.places = places(ports[at], addresses)
             thing.firewall_may_block = is_on_a_network(thing.places)
+            thing.faces_out = faces_out(ports[at], seen.addresses)
         }
         things.push(move thing)
     }
@@ -104,7 +107,7 @@ pub fn report(seen: Seen, tailnet: Tailnet) -> Report {
     }
     if tailnet.open && tailnet.ssh == .Some(true) { things.push(Thing { what: .TailscaleSsh, reach: .Tailnet, on_tailnet: true }) }
     if tailnet.open && tailnet.web_client { things.push(Thing { what: .TailscaleWebClient, reach: .Tailnet, on_tailnet: true }) }
-    for i in 0..ports.len() { if !offered[i] { things.push(listening(ports[i], tailnet, addresses)) } }
+    for i in 0..ports.len() { if !offered[i] { things.push(Thing { faces_out: faces_out(ports[i], seen.addresses), ..listening(ports[i], tailnet, addresses) }) } }
     things.sort_by { a, b => a.reach.rank().cmp(b.reach.rank()) }
     Report { things, unseen: unseen(seen, tailnet) }
 }
@@ -232,6 +235,7 @@ priv fn unbracketed(host: str) -> str { host.replace("[", "").replace("]", "") }
 priv fn unseen(seen: Seen, tailnet: Tailnet) -> Vec<Unseen> {
     let list: Vec<Unseen> = [.OtherDevices, .FirewallRules]
     if seen.hides_programs { list.push(.OtherProgramsTunnels) }
+    if seen.hides_addresses || (!seen.sees_listeners && !seen.addresses.is_empty()) { list.push(.OpenPorts) }
     if tailnet.open && tailnet.entries is .None { list.push(.ServeEntries) }
     if tailnet.open && tailnet.ssh is .None { list.push(.TailscaleSettings) }
     if seen.passing_udp > 0 { list.push(.PassingUdp(seen.passing_udp)) }

@@ -155,3 +155,31 @@ test "no port is lost, and none is called safer than its addresses" {
         fine && sorted == report.things
     }
 }
+
+test "an address is public unless it can only be a private one" {
+    for ip in ["0.0.0.0", "10.1.2.3", "127.0.0.53", "100.64.0.11", "100.127.255.1", "169.254.3.4", "172.16.0.1", "172.31.0.1", "192.168.1.54", "224.0.0.251", "255.255.255.255", "::", "::1", "fd7a:115c:a1e0::b", "fc00::1", "fe80::1", "febf::1", "ff02::fb"] { assert !exposure.is_public(ip) }
+    for ip in ["203.0.113.7", "100.63.0.1", "100.128.0.1", "172.15.0.1", "172.32.0.1", "192.169.0.1", "169.253.0.1", "223.255.255.1", "2001:db8::7", "2a00::1", "fec0::1", "nonsense"] { assert exposure.is_public(ip) }
+}
+
+test "a port faces the internet through its own address, or through one of the computer’s" {
+    let tailnet = open()
+    tailnet.entries = .Some([app("http://127.0.0.1:3000", false)])
+    for (ips, own, faces) in [
+        (["127.0.0.1"], "203.0.113.7", false), (["0.0.0.0"], "", false), (["0.0.0.0"], "203.0.113.7", true), (["0.0.0.0"], "2001:db8::7", false), (["::"], "2001:db8::7", true)
+        (["::"], "203.0.113.7", true), (["203.0.113.7"], "", true), (["100.64.0.11"], "203.0.113.7", false), (["192.168.1.54"], "203.0.113.7", false)
+    ] {
+        for number in [3000u64, 9000] {
+            let addresses: Vec<str> = if own.is_empty() { [] } else { [own.clone()] }
+            let report = exposure.report(exposure.Seen { ports: [port(number, "node", ["127.0.0.1", ips[0].clone()])], sees_listeners: true, addresses }, tailnet)
+            assert report.things.any({ thing => thing.faces_out }) == faces
+            assert !report.unseen.contains(.OpenPorts)
+        }
+    }
+}
+
+test "hidden ports matter as soon as the computer has an address on the internet" {
+    assert !exposure.report(exposure.Seen {}, exposure.Tailnet {}).unseen.contains(.OpenPorts)
+    assert exposure.report(exposure.Seen { addresses: ["203.0.113.7"] }, exposure.Tailnet {}).unseen.contains(.OpenPorts)
+    assert !exposure.report(exposure.Seen { addresses: ["203.0.113.7"], sees_listeners: true }, exposure.Tailnet {}).unseen.contains(.OpenPorts)
+    assert exposure.report(exposure.Seen { hides_addresses: true, sees_listeners: true }, exposure.Tailnet {}).unseen.contains(.OpenPorts)
+}

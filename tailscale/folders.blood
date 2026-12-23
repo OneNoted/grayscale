@@ -70,18 +70,18 @@ pub fn list_folder(at: str, path: Vec<str>, stop: std.sync.WaitFlag) -> Option<V
     .Some(read_listing(wire.received.view_of(), path)?)
 }
 
-pub fn save_remote(at: str, path: Vec<str>, folder: str, stop: std.sync.WaitFlag, on_progress: |u64, u64|) -> Option<str>
+pub fn save_remote(at: str, path: Vec<str>, folder: str, called: str, stop: std.sync.WaitFlag, on_progress: |u64, u64|) -> Option<str>
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { ApiError, FileError }
 {
     let name = if path.is_empty() { "" } else { path[path.len() - 1].clone() }
-    if !is_plain_name(name) { fail FileError { path: name.clone(), message: "This is not a safe file name" } }
+    if !is_plain_name(name) || !is_plain_name(called) { fail FileError { path: name.clone(), message: "This is not a safe file name" } }
     let .Some(wire) = reach(at, stop)? else { return .None }
     defer wire.close()
     wire.patience_ms = .Some(DOWNLOAD_MS)
     let .Some(head) = wire.ask("GET ${remote_path(path)} HTTP/1.0\r\nHost: $at\r\n\r\n", stop)? else { return .None }
     let .Some(size) = head.length else { fail .Garbled("a file without a size") }
     if head.status != 200 { fail .Garbled("a file on another device") }
-    let (file, saved_as) = create_beside(folder, name)?
+    let (file, saved_as) = create_beside(folder, called)?
     let complete = false
     defer {
         std.sys.Fs.close_quiet(move file)

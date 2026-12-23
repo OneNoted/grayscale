@@ -111,14 +111,14 @@ test "saving never overwrites a file that is already there" {
                 let taken = den.path("ferry-tickets.pdf")
                 std.sys.write_text(taken, "mine")?
                 let last: u64 = 0
-                let .Some(saved) = tailscale.save_waiting("ferry-tickets.pdf", den.folder, go) { got => last = got }? else { assert false; return }
+                let .Some(saved) = tailscale.save_waiting("ferry-tickets.pdf", den.folder, "ferry-tickets.pdf", go) { got => last = got }? else { assert false; return }
                 assert saved == den.path("ferry-tickets (1).pdf")
                 assert std.sys.Fs.read_text(taken)? == "mine"
                 assert std.sys.Fs.read(saved)?.len() == 184_320
                 assert last == 184_320
                 tailscale.delete_waiting("ferry-tickets.pdf")?
                 assert [file.name.clone() for file in tailscale.waiting_files()?] == ["sourdough notes.txt"]
-                let climbing: str = try { let _ = tailscale.save_waiting("../escape", den.folder, go) { _ => () }?; "it worked" } catch { tailscale.ApiError.Refused { message, .. } => message, tailscale.FileError { message, .. } => message, _ => ? }
+                let climbing: str = try { let _ = tailscale.save_waiting("../escape", den.folder, "escape", go) { _ => () }?; "it worked" } catch { tailscale.ApiError.Refused { message, .. } => message, tailscale.FileError { message, .. } => message, _ => ? }
                 assert climbing == "This is not a safe file name"
             }
         }
@@ -138,7 +138,7 @@ test "a stopped save leaves nothing behind" {
                 let quit = std.sync.WaitFlag.new()
                 defer quit.close()
                 quit.notify_all()
-                assert tailscale.save_waiting("ferry-tickets.pdf", den.folder, quit) { _ => () }? is .None
+                assert tailscale.save_waiting("ferry-tickets.pdf", den.folder, "ferry-tickets.pdf", quit) { _ => () }? is .None
                 assert !std.sys.Fs.exists(den.path("ferry-tickets.pdf"))?
             }
         }
@@ -158,8 +158,8 @@ test "looking at the start of a waiting file leaves it waiting" {
                 let go = std.sync.WaitFlag.new()
                 defer go.close()
                 let before = tailscale.waiting_files()?
-                assert (tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? ?? []).len() == 1_000
-                assert (tailscale.read_waiting("ferry-tickets.pdf", 1_000_000, go)? ?? []).len() == 184_320
+                assert tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? is .Some(start) && start.bytes.len() == 1_000 && start.whole == 184_320
+                assert tailscale.read_waiting("ferry-tickets.pdf", 1_000_000, go)? is .Some(all) && all.bytes.len() == 184_320 && all.whole == 184_320
                 assert tailscale.waiting_files()? == before
                 go.notify_all()
                 assert tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? is .None

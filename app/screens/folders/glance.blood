@@ -7,7 +7,7 @@ priv const TILE_MS: u64 = 45_000
 pub const EXCERPT: u64 = 2_048
 
 @derive(Eq, Show)
-pub enum Source { Shared { path: Vec<str> }, Waiting { name: str } }
+pub enum Source { Shared { path: Vec<str> }, Waiting { name: str, turn: u64 = 0 } }
 
 @derive(Eq, Show)
 pub enum Errand {
@@ -51,7 +51,7 @@ pub fn Glance.perform(g: Glance, purse: Purse, stop: std.sync.WaitFlag) -> Sight
             .Sheet { source, bytes, size } => {
                 let limit = if bytes > EASY { MOST } else { EASY }
                 if bytes > limit { return .Heavy }
-                let .Some(start) = g.piece(source, 0, if source is .Waiting(_) { limit } else { std.num.max(bytes, START) }, .None, stop)? else { return .Stopped }
+                let .Some(start) = g.piece(source, 0, if source is .Waiting { .. } { limit } else { std.num.max(bytes, START) }, .None, stop)? else { return .Stopped }
                 if start.whole > limit { return .Heavy }
                 let .Some(whole) = g.finish(source, move start, .None, stop)? else { return .Stopped }
                 drawn(whole, size, preview.read_notes(whole).turn, purse, stop)
@@ -117,10 +117,12 @@ priv fn Glance.draw_tile(g: Glance, source: Source, side: u64, sharp: bool, purs
 priv fn Glance.finish(g: Glance, source: Source, move start: tailscale.Piece, within_ms: Option<u64>, stop: std.sync.WaitFlag) -> Option<Vec<u8>>
     needs { tailscale.Daemon, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { tailscale.ApiError }
 {
+    if start.bytes.len() >= start.whole { return .Some(start.bytes) }
+    if source is .Waiting { .. } { start.bytes = [] }
     let from = start.bytes.len()
-    if from >= start.whole { return .Some(start.bytes) }
     let .Some(rest) = g.piece(source, from, start.whole - from, within_ms, stop)? else { return .None }
     if rest.whole != start.whole || from + rest.bytes.len() != start.whole { fail tailscale.ApiError.Garbled("a file that changed while it was read") }
+    if from == 0 { return .Some(rest.bytes) }
     std.Vec.append_copy(mut start.bytes, rest.bytes)
     .Some(start.bytes)
 }
@@ -130,12 +132,12 @@ priv fn Glance.piece(g: Glance, source: Source, from: u64, length: u64, within_m
 {
     match source {
         .Shared(path) => tailscale.read_remote(g.at, path, from, length, within_ms, stop)?
-        .Waiting(name) => {
+        .Waiting { name, .. } => {
             if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }
-            let .Some(bytes) = tailscale.read_waiting(name, from + length + 1, stop)? else { return .None }
+            let .Some(read) = tailscale.read_waiting(name, from + length, stop)? else { return .None }
             if !grayscale.files.is_still(g.account)? { fail tailscale.ApiError.Conflict }
-            let whole = bytes.len()
-            .Some(tailscale.Piece { bytes: bytes[std.num.min(from, whole)..std.num.min(from + length, whole)].to_vec(), whole })
+            if from == 0 { return .Some(read) }
+            .Some(tailscale.Piece { bytes: read.bytes[std.num.min(from, read.bytes.len())..read.bytes.len()].to_vec(), whole: read.whole })
         }
     }
 }

@@ -67,13 +67,13 @@ pub fn delete_waiting(name: str) needs { Daemon } fails { ApiError } {
     let _ = Daemon.call(Request { method: .Delete, path: "files/${escaped(name)}" })?
 }
 
-pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress: |u64|) -> Option<str>
+pub fn save_waiting(name: str, folder: str, called: str, stop: std.sync.WaitFlag, on_progress: |u64|) -> Option<str>
     needs { Daemon, std.sys.Fs } fails { ApiError, FileError }
 {
-    if !is_plain_name(name) {
+    if !is_plain_name(name) || !is_plain_name(called) {
         fail FileError { path: name.clone(), message: "This is not a safe file name" }
     }
-    let (file, path) = create_beside(folder, name)?
+    let (file, path) = create_beside(folder, called)?
     let complete = false
     defer {
         std.sys.Fs.close_quiet(move file)
@@ -81,7 +81,7 @@ pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress
     }
     let saved: u64 = 0
     let problem: Option<FileError> = .None
-    let ending = Daemon.download("files/${escaped(name)}", stop) { chunk =>
+    let ending = Daemon.download("files/${escaped(name)}", stop) { chunk, _length =>
         std.sys.Fs.write_all(file, chunk) catch { e => { problem = .Some(file_error(path, e)) } }
         saved += chunk.len()
         if problem is .None { on_progress(saved) }
@@ -93,14 +93,18 @@ pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress
     .Some(path.clone())
 }
 
-pub fn read_waiting(name: str, length: u64, stop: std.sync.WaitFlag) -> Option<Vec<u8>> needs { Daemon } fails { ApiError } {
+pub fn read_waiting(name: str, length: u64, stop: std.sync.WaitFlag) -> Option<Piece> needs { Daemon } fails { ApiError } {
     let start = std.bytes.Bytes.new()
-    let ending = Daemon.download("files/${escaped(name)}", stop) { chunk =>
+    let whole: Option<u64> = .None
+    let got: u64 = 0
+    let ending = Daemon.download("files/${escaped(name)}", stop) { chunk, size =>
+        got += chunk.len()
+        whole = size
         start.push_bytes(chunk[0..std.num.min(chunk.len(), length - start.len())])
         start.len() < length
     }?
     if ending is .Stopped && start.len() < length { return .None }
-    .Some(start.into_vec())
+    .Some(Piece { whole: whole ?? got, bytes: start.into_vec() })
 }
 
 priv fn is_plain_name(name: str) -> bool { !(name.is_empty() || name == "." || name == ".." || name.contains("/") || name.contains("\0")) }

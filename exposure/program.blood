@@ -62,7 +62,7 @@ fn Computer.describe(c: Computer, process: str, words: Vec<str>) -> Option<(str,
     let keeper = keeper_in(small("${c.proc}/$process/cgroup"))
     let name = called(words, exe)
     let folder = if keeper.is_container() { "" } else { c.folder_of(process) }
-    if c.start_of(process) != start { return .None }
+    if c.start_of(process) != start || command_of("${c.proc}/$process").is_empty() { return .None }
     let mark = match start { .Some(ticks) => "$process $ticks", .None => "$process" }
     .Some((move name, Worker { mark, folder, since: c.moment(start), keeper }))
 }

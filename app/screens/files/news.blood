@@ -43,7 +43,8 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
         .Deleted => return [read_again()]
         .Waiting(files) => {
             let fresh: Vec<tailscale.WaitingFile> = []
-            if s.known is .Some(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
+            if s.known is .Some(known) { fresh = [file.clone() for file in files if !known.contains(file)] }
+            s.count_turns(files)
             s.known = .Some(files.clone())
             s.inbox = .Ready(move files)
             let asks = if shown { [] } else { announce(fresh) }
@@ -65,6 +66,14 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
     []
 }
 
+priv fn State.count_turns(mut s: State, files: Vec<tailscale.WaitingFile>) {
+    let known: Vec<tailscale.WaitingFile> = match s.known { .Some(known) => known.clone(), .None => [] }
+    let turns: Map<str, u64> = Map.new()
+    for x in s.transfers { if x.is_save() { turns.insert(x.load.name.clone(), s.turn_of(x.load.name)) } }
+    for file in files { turns.insert(file.name.clone(), if known.contains(file) || !s.turns.contains(file.name) { s.turn_of(file.name) } else { s.turn_of(file.name) + 1 }) }
+    s.turns = move turns
+}
+
 priv fn State.fill(mut s: State, folder: str, listing: Listing, w: grayscale.World) {
     let _ = s.with_picker { mut picker =>
         picker.fill(folder, listing, pick_height(w))
@@ -75,7 +84,7 @@ priv fn State.fill(mut s: State, folder: str, listing: Listing, w: grayscale.Wor
 priv fn announce(fresh: Vec<tailscale.WaitingFile>) -> Vec<grayscale.Ask> {
     if fresh.is_empty() { return [] }
     let one = fresh.len() == 1
-    let words = if one { "“${fresh[0].name}” arrived, ${grayscale.bytes(fresh[0].size.to_f64())}." } else { "${fresh.len()} files arrived." }
+    let words = if one { "“${plain_name(fresh[0].name)}” arrived, ${grayscale.bytes(fresh[0].size.to_f64())}." } else { "${fresh.len()} files arrived." }
     let offer = grayscale.Offer {
         label: if one { "Save" } else { "Save all" }, icon: .Download
         ask: .Files(if one { .Save(fresh[0].name.clone()) } else { .SaveAll })
@@ -87,12 +96,13 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, now: std.time.T
     s.commands.push(.Drop(id))
     let .Some(at) = s.transfers.find_index { x => x.load.id == id } else { return [] }
     let name = s.transfers[at].load.name.clone()
+    let called = plain_name(name)
     let peer = s.transfers[at].load.peer.clone()
     if s.transfers[at].load.errand is .Fetch { .. } {
         s.transfers[at].stage = .Over(ending.clone())
         return match ending {
-            .Saved(path) => [.Say { words: "Saved “$name” to ${peer}.", ink: .Success, offer: .Some(grayscale.Offer { label: "Open", icon: .External, ask: .Files(.Open(path.clone())) }) }]
-            .Refused(why) => [.Say { words: "“$name” wasn’t saved: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Try again", icon: .Refresh, ask: .Files(.Retry(id)) }) }]
+            .Saved(path) => [.Say { words: "Saved “$called” to ${peer}.", ink: .Success, offer: .Some(grayscale.Offer { label: "Open", icon: .External, ask: .Files(.Open(path.clone())) }) }]
+            .Refused(why) => [.Say { words: "“$called” wasn’t saved: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Try again", icon: .Refresh, ask: .Files(.Retry(id)) }) }]
             .Sent | .Stopped => []
         }
     }
@@ -100,7 +110,7 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, now: std.time.T
     s.transfers[at].stage = .Over(ending.clone())
     if ending is .Sent && is_new { let done = s.transfers[at].clone(); s.note_sent(done, now) }
     match move ending {
-        .Sent => if shown { [] } else { [.Say { words: "Sent “$name” to ${peer}.", ink: .Success, offer: .None }] }
+        .Sent => if shown { [] } else { [.Say { words: "Sent “$called” to ${peer}.", ink: .Success, offer: .None }] }
         .Saved(path) => {
             s.batch += 1
             if s.inbox is .Ready(files) { s.inbox = .Ready([file.clone() for file in files if file.name != name]) }
@@ -113,10 +123,10 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, now: std.time.T
             } else {
                 grayscale.Offer { label: "Open folder", icon: .Files, ask: .Files(.Open(s.places.saves.clone())) }
             }
-            let words = if count == 1 { "Saved “$name” to ${peer}." } else { "Saved $count files to ${peer}." }
+            let words = if count == 1 { "Saved “$called” to ${peer}." } else { "Saved $count files to ${peer}." }
             [read_again(), .Say { words, ink: .Success, offer: .Some(move offer) }]
         }
         .Stopped => { s.batch = 0; [] }
-        .Refused(why) => if shown { [] } else { [.Say { words: "“$name” wasn’t ${if s.transfers[at].is_save() { "saved" } else { "sent" }}: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
+        .Refused(why) => if shown { [] } else { [.Say { words: "“$called” wasn’t ${if s.transfers[at].is_save() { "saved" } else { "sent" }}: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
     }
 }

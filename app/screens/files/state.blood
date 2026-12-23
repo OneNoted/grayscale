@@ -29,10 +29,12 @@ pub struct State {
     pub places: Places = Places {}
     pub inbox: Inbox = .Unread
     known: Option<Vec<tailscale.WaitingFile>> = .None
+    turns: Map<str, u64> = Map.new()
     tried: i64 = 0
     pub arriving: Vec<tailscale.Incoming> = []
     pub transfers: Vec<Transfer> = []
     pub sent: Vec<Sent> = []
+    pub receivers: Vec<str> = []
     groups: u64 = 0
     pub leaf: u64 = 0
     pub all_sent: bool = false
@@ -87,9 +89,13 @@ pub fn State.saving(s: State, name: str) -> Option<view Transfer> {
     .None
 }
 
-pub fn State.try_at(s: State, name: str) -> Option<view Transfer> {
+pub fn State.turn_of(s: State, name: str) -> u64 { s.turns.get_cloned(name) ?? 0 }
+
+pub fn State.holds(s: State, name: str, turn: u64) -> bool { s.turn_of(name) == turn && s.waiting().any({ file => file.name == name }) }
+
+pub fn State.try_at(s: State, name: str, turn: u64) -> Option<view Transfer> {
     for i in 0..s.transfers.len() {
-        if s.transfers[i].is_save() && s.transfers[i].load.name == name { return .Some(s.transfers[i]) }
+        if s.transfers[i].is_save() && s.transfers[i].load.name == name && s.transfers[i].turn == turn { return .Some(s.transfers[i]) }
     }
     .None
 }

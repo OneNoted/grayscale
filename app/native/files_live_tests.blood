@@ -80,6 +80,30 @@ test "saving makes the folder, never overwrites, and empties the waiting list" {
     }
 }
 
+test "a file whose name hides characters is saved under a plain name, and only that file leaves the list" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host_as(.Crowded) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let halt = std.sync.WaitFlag.new()
+                defer halt.close()
+                for (name, plain) in [("harbour \u{202e}gpj.sh", "harbour gpj.sh"), ("two\nlines\u{7}.txt", "two lines.txt")] {
+                    let before = tailscale.waiting_files()?
+                    assert before.any { file => file.name == name }
+                    let load = grayscale.files.Load { id: 1, name: name.clone(), peer: "saved", errand: .Save(den.path("saved")) }
+                    assert load.carry(halt) { _ => () } == .Saved(den.path("saved/$plain"))
+                    assert tailscale.waiting_files()? == [file.clone() for file in before if file.name != name]
+                }
+            }
+        }
+    }
+}
+
 test "folders list real files with their sizes and explain what they can’t show" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("grayscale")?
@@ -94,8 +118,8 @@ test "folders list real files with their sizes and explain what they can’t sho
 }
 
 layer Switching: tailscale.Daemon needs { tailscale.Daemon } {
-    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> tailscale.Ending fails { tailscale.ApiError } {
-        let ending = tailscale.Daemon.download(path, stop, { chunk => on_chunk(chunk) })?
+    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8], Option<u64>| -> bool) -> tailscale.Ending fails { tailscale.ApiError } {
+        let ending = tailscale.Daemon.download(path, stop, { chunk, size => on_chunk(chunk, size) })?
         tailscale.switch_account("c3d4")?
         ending
     }

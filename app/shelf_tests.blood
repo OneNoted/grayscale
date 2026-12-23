@@ -13,7 +13,7 @@ fn at_files(files: Vec<tailscale.WaitingFile>) -> grayscale.State {
 fn filling(s: grayscale.State) -> Vec<str> {
     let names: Vec<str> = []
     for glance in s.folders.running {
-        if glance.errand.fills() is .Some(source) && source is .Waiting(name) { names.push(name.clone()) }
+        if glance.errand.fills() is .Some(source) && source is .Waiting { name, .. } { names.push(name.clone()) }
     }
     move names
 }
@@ -154,3 +154,78 @@ test "the front page asks who shares folders once a minute at most" {
 }
 
 fn searches(s: grayscale.State) -> u64 { [1u64 for glance in s.folders.running if glance.errand is .Find(_)].len() }
+
+fn hung(mut s: grayscale.State, id: u64) { told(mut s, .Peeked(.Hung { id, image: image_of(id), w: 170, h: 170, from_w: 4_000, from_h: 3_000, soft: false })) }
+
+fn saved_once(size: u64) -> grayscale.State {
+    let s = at_files([arrived_file("a.jpg", size)])
+    fill(mut s)
+    told(mut s, .Files(.Save("a.jpg")))
+    news(mut s, .Ended { id: s.files.transfers[0].load.id, ending: .Saved("/home/mira/Downloads/a.jpg") })
+    move s
+}
+
+test "a new file under the name of a saved one shows its own picture" {
+    for size in [100_000u64, 200_000] {
+        let s = saved_once(100_000)
+        let old = s.folders.album.shots[0].image
+        assert filling(s).is_empty()
+        answered(mut s, .Waiting([arrived_file("a.jpg", size)]))
+        assert [cell.path.is_empty() for cell in s.files.shelf(s.world).cells] == [true, false]
+        assert filling(s) == ["a.jpg"]
+        fill(mut s)
+        assert s.folders.album.shots.len() == 2 && s.folders.freed.is_empty()
+        assert [shot.image for shot in s.folders.album.shots if shot.image == old].len() == 1
+        assert filling(s).is_empty()
+        told(mut s, .Files(.Forget(true)))
+        assert s.folders.album.shots.len() == 1 && s.folders.freed == [old]
+    }
+}
+
+test "a picture still on its way is called off when another file takes its name" {
+    let s = at_files([arrived_file("a.jpg", 100_000)])
+    let late = s.folders.running[0].id
+    answered(mut s, .Waiting([arrived_file("a.jpg", 200_000)]))
+    assert s.folders.commands.contains(.Stop(late))
+    assert filling(s) == ["a.jpg"] && s.folders.running[0].id != late
+    hung(mut s, late)
+    assert s.folders.album.shots.is_empty() && s.folders.freed == [image_of(late)]
+}
+
+test "a received name can't turn its letters around or break its line, and every button still reaches the file" {
+    for (name, plain) in [("harbour \u{202e}gpj.sh", "harbour gpj.sh"), ("two\nlines\u{7}.txt", "two lines.txt"), ("\u{200f}\u{202e}", "A file without a name")] {
+        let s = at_files([arrived_file(name)])
+        told(mut s, .Files(.Look(name.clone())))
+        let .Some(viewer) = s.folders.viewer else { assert false; return }
+        assert viewer.subject().name == plain
+        assert viewer.subject().source is .Waiting { name: asked, .. } && asked == name
+        told(mut s, .Files(.AskDelete(name.clone())))
+        let .Confirm(question) = s.overlay else { assert false; return }
+        assert question.words.starts_with("“$plain” hasn’t been saved.")
+        assert question.ask.get() == grayscale.Ask.Files(.Delete(name.clone()))
+        told(mut s, .Files(.Save(name.clone())))
+        assert s.files.transfers[0].load.name == name
+        told(mut s, .Ask(.Go(.Overview)))
+        news(mut s, .Ended { id: s.files.transfers[0].load.id, ending: .Refused("the disk is full") })
+        assert s.toast is .Some(toast) && toast.words == "“$plain” wasn’t saved: the disk is full."
+        answered(mut s, .Waiting([]))
+        answered(mut s, .Waiting([arrived_file(name)]))
+        let .Some(toast) = s.toast else { assert false; return }
+        assert toast.words == "“$plain” arrived, 400 KB."
+        assert toast.offer is .Some(offer) && offer.ask == .Files(.Save(name.clone()))
+    }
+}
+
+test "the order of who to send to follows every change, without being worked out for each frame" {
+    let s = sharing()
+    assert s.files.receivers == ["n7", "n6"]
+    told(mut s, .Ask(.Files(.Send(.Some("n6")))))
+    answered(mut s, .Listed { folder: "/home/mira", entries: [entry("notes.txt", .File, 3)] })
+    press_row(mut s, 0)
+    told(mut s, .Files(.Go))
+    assert s.files.receivers == ["n6", "n7"] && s.files.receivers == s.files.ranked(s.world)
+    let status = same(s).status.clone()
+    for peer in mut status.peers { if peer.id == "n6" { peer.online = false } }
+    synced(mut s, move status)
+    assert s.files.receivers == ["n7"]
+}

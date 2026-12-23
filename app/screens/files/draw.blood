@@ -60,8 +60,8 @@ priv fn draw_arrived(s: State, f: grayscale.folders.State, shelf: Shelf, t: gray
 }
 
 priv fn draw_send(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let open = s.ranked(w)
-    let others = w.devices().len() - open.len() > 1
+    let open = s.receivers.view_of()
+    let others = w.devices().len() > open.len() + 1
     let across = grayscale.columns(width, 190.0, APART, 4)
     let cell = grayscale.column_width(width, across, APART)
     let shown = std.num.min(open.len(), across * 2)

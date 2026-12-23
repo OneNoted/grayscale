@@ -15,6 +15,14 @@ pub fn tidy(words: str, longest: u64) -> str {
     move out
 }
 
+pub fn without_hidden(words: str) -> str {
+    let out = ""
+    for c in words.chars() {
+        if c == '\t' || c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 { out.push(" ") } else if !is_hidden(c) { std.text.push_scalar(mut out, c) }
+    }
+    move out
+}
+
 priv fn shortened(words: str, longest: u64) -> str {
     let kept = ""
     let count: u64 = 0

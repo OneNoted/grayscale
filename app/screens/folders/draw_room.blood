@@ -117,10 +117,10 @@ priv fn draw_folder(room: Room, item: Item, s: State, t: grayscale.Theme, width:
     menu.insert(0, grayscale.Item { words: "Open", ask: .Folders(.Press(path.clone())) }) ?? ()
     v.stack(item.name, ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(42.0), style }) { mut v =>
         v.on_click(.Press(path))
-        v.describe(if here { ui.SELECTED } else { 0 }, "${item.name}, folder")
+        v.describe(if here { ui.SELECTED } else { 0 }, "${grayscale.files.plain_name(item.name)}, folder")
         v.row("main", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
             t.icon(mut v, "icon", .Files, 20.0, if over { t.c.accent } else { t.c.muted })
-            t.short_name(mut v, "name", item.name, .Label, .Text, width - 32.0)
+            t.short_name(mut v, "name", grayscale.files.plain_name(item.name), .Label, .Text, width - 32.0)
         }
         t.menu_from(mut v, id, .Right, 232.0, 42.0, menu)
     }
@@ -168,11 +168,11 @@ priv fn draw_file(room: Room, item: Item, s: State, f: grayscale.files.State, w:
     let tail = cells[3] + (if cells[4] > 0.0 { cells[4] + grayscale.GAP } else { 0.0 })
     v.stack(key, ui.Box { h: .Fixed(grayscale.TABLE_ROW), style }) { mut v =>
         v.on_click(.Press(path.clone()))
-        v.describe(if here { ui.SELECTED } else { 0 }, "${item.name}, $kind, $size${if when.is_empty() { "" } else { ", $when" }}")
+        v.describe(if here { ui.SELECTED } else { 0 }, "${grayscale.files.plain_name(item.name)}, $kind, $size${if when.is_empty() { "" } else { ", $when" }}")
         v.row("main", ui.Box { h: .Fill, gap: grayscale.GAP, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
             t.icon(mut v, "icon", if moving { .Download } else if saved { .Check } else if !why.is_empty() { .Failed } else { sign_for(item.name) }, 18.0, if moving { t.c.accent } else if saved { t.c.success } else if !why.is_empty() { t.c.danger } else { t.c.muted })
             v.row("words", ui.Box { w: .Fixed(cells[1]), gap: 10.0, align: .Center }) { mut v =>
-                let name = grayscale.shortened(mut v, item.name, grayscale.Type.Label.font(), if why.is_empty() { cells[1] } else { cells[1] * 0.5 })
+                let name = grayscale.shortened(mut v, grayscale.files.plain_name(item.name), grayscale.Type.Label.font(), if why.is_empty() { cells[1] } else { cells[1] * 0.5 })
                 t.word(mut v, "name", name, .Label, .Text)
                 if !why.is_empty() { t.line(mut v, "why", why, .Fact, .Danger) }
             }
@@ -235,7 +235,7 @@ priv fn draw_tile(room: Room, item: Item, s: State, t: grayscale.Theme, mut v: u
     let ring = v.style(ui.Style { radius: 10.0, corners: .Squircle, clip_children: true, bg: .Some(t.c.layer), focus_for: id })
     v.stack(item.name, ui.Box { w: .Fixed(room.tile), h: .Fixed(room.tile), style: ring }) { mut v =>
         v.on_click(if silent { .TryTile(path.clone()) } else { .Press(path.clone()) })
-        v.describe(if here { ui.SELECTED } else { 0 }, item.name)
+        v.describe(if here { ui.SELECTED } else { 0 }, grayscale.files.plain_name(item.name))
         if shot is .Some(shot) { draw_covering(shot.image, shot.w.to_f32(), shot.h.to_f32(), room.tile, room.tile, mut v) }
         else if silent {
             v.col("silent", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 2.0, pad: ui.Insets.all(10.0) }) { mut v =>
@@ -252,7 +252,7 @@ priv fn draw_tile(room: Room, item: Item, s: State, t: grayscale.Theme, mut v: u
             let shade = v.style(ui.Style { opacity: lit, gradient: .Some(ui.Gradient { from: ui.Color.srgb(10, 10, 18, 0.0), to: ui.Color.srgb(10, 10, 18, 0.72), vertical: true }) })
             v.col("shade", ui.Box { h: .Fill, justify: .End }) { mut v =>
                 v.col("low", ui.Box { h: .Fixed(room.tile * 0.45), justify: .End, pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 }, style: shade }) { mut v =>
-                    v.text_box("name", item.name, .Fill, .Fixed(18.0), v.style(ui.Style { font: grayscale.Type.Part.font(), color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }))
+                    v.text_box("name", grayscale.files.plain_name(item.name), .Fill, .Fixed(18.0), v.style(ui.Style { font: grayscale.Type.Part.font(), color: .Some(ui.Color.srgb(255, 255, 255, 1.0)) }))
                 }
             }
         }

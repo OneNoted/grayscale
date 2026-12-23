@@ -55,7 +55,7 @@ priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.
         t.sign(mut v, "back", .ChevronLeft, "Back", .Eye(.Close), .Below)
         if !plain {
             let room = std.f32.max(w.page_width() - 460.0, 120.0)
-            let name = grayscale.shortened(mut v, subject.name, grayscale.Type.Name.font(), room)
+            let name = grayscale.shortened(mut v, grayscale.files.plain_name(subject.name), grayscale.Type.Name.font(), room)
             t.word(mut v, "name", name, .Name, .Text)
             t.word(mut v, "where", if subject.kind is .Words { subject.place.clone() } else if viewer.subjects.len() > 1 { "${viewer.at + 1} of ${viewer.subjects.len()}" } else { "" }, .Fact, .Muted)
         } else { t.word(mut v, "where", subject.place, .Fact, .Muted) }
@@ -69,20 +69,20 @@ priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.
                 }
                 draw_save(subject, s, f, t, mut v)
             }
-            let items = more_items(subject, s)
+            let items = more_items(subject, s, f)
             if !items.is_empty() { t.more(mut v, "more", "More", 232.0, items) }
         }
     }
 }
 
-priv fn more_items(subject: Subject, s: State) -> Vec<grayscale.Item> {
+priv fn more_items(subject: Subject, s: State, f: grayscale.files.State) -> Vec<grayscale.Item> {
     match subject.source {
         .Shared(path) => {
             let items = [open_item(path, s)].to_vec()
             items.push(grayscale.Item { words: "Copy the address", ask: .Copy(tailscale.web_address(s.at, path)) })
             move items
         }
-        .Waiting(name) => [grayscale.Item { words: "Delete…", ask: .Files(.AskDelete(name.clone())) }].to_vec()
+        .Waiting { name, turn } => if f.holds(name, turn) { [grayscale.Item { words: "Delete…", ask: .Files(.AskDelete(name.clone())) }].to_vec() } else { [] }
     }
 }
 
@@ -95,7 +95,7 @@ priv fn opening(path: Vec<str>, s: State) -> grayscale.Ask {
 }
 
 priv fn draw_save(subject: Subject, s: State, f: grayscale.files.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let x = match subject.source { .Shared(path) => f.fetching(path), .Waiting(name) => f.try_at(name) }
+    let x = match subject.source { .Shared(path) => f.fetching(path), .Waiting { name, turn } => f.try_at(name, turn) }
     if x is .Some(going) && !going.is_over() {
         t.word(mut v, "left", going.value(), .Fact, .Secondary)
         t.act(mut v, "stop", "Stop", .Label, .Ask(.Files(.Stop(going.load.id))))
@@ -108,7 +108,10 @@ priv fn draw_save(subject: Subject, s: State, f: grayscale.files.State, t: grays
     }
     let save: grayscale.Ask = match subject.source {
         .Shared(path) => .Files(.Fetch { at: s.at.clone(), path: path.clone(), size: subject.size })
-        .Waiting(name) => .Files(.Save(name.clone()))
+        .Waiting { name, turn } => {
+            if !f.holds(name, turn) { t.word(mut v, "gone", "It isn’t here any more", .Fact, .Muted); return }
+            .Files(.Save(name.clone()))
+        }
     }
     t.act(mut v, "save", "Save", .Label, .Ask(move save))
 }
@@ -180,7 +183,7 @@ priv fn draw_heavy(subject: Subject, t: grayscale.Theme, grown: f32, mut v: ui.V
 
 priv fn draw_trouble(fate: Fate, subject: Subject, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
     let (title, words) = match fate {
-        .Silent(why) => ("“${subject.name}” didn’t come", why.clone())
+        .Silent(why) => ("“${grayscale.files.plain_name(subject.name)}” didn’t come", why.clone())
         .Unclear => ("Grayscale can’t show this", "The file is damaged or isn’t what its name says. Another app may still open it.")
         .Heavy => ("Too large to show", "Save the file and open it with another app.")
     }
@@ -193,7 +196,7 @@ priv fn draw_other(subject: Subject, s: State, f: grayscale.files.State, w: gray
     v.col("card", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets { bottom: BAR } }) { mut v =>
         t.icon(mut v, "icon", if subject.kind is .Playable { .Play } else { .Document }, 40.0, t.c.muted)
         v.spacer("air", .Fixed(1.0), .Fixed(8.0))
-        let name = grayscale.shortened(mut v, subject.name, grayscale.Type.Title.font(), std.f32.min(w.page_width() - 96.0, 640.0))
+        let name = grayscale.shortened(mut v, grayscale.files.plain_name(subject.name), grayscale.Type.Title.font(), std.f32.min(w.page_width() - 96.0, 640.0))
         t.word(mut v, "name", name, .Title, .Text)
         let age = if subject.changed == 0 { "" } else { ", changed ${grayscale.since(w.now, std.time.Timestamp { ns: subject.changed })}" }
         t.word(mut v, "about", "${grayscale.bytes(subject.size.to_f64())}$age", .Small, .Muted)

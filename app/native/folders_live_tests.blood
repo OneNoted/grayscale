@@ -167,3 +167,25 @@ test "the size that comes with a file counts, not the one in an old listing" {
         }
     }
 }
+
+test "a received picture without a small one inside is shown up to 25 MB, and never above" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host_as(.Crowded) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                for name in ["harbour from the train.jpg", "regatta poster.jpg", "lighthouse scan.jpg", "IMG_2041.jpg"] {
+                    for sharp in [false, true] {
+                        let sight = seen_at("", .Tile { source: .Waiting { name: name.clone() }, side: 340, sharp })
+                        assert sight is .Drawn { picture, soft } && !(sharp && soft) && std.num.min(picture.w, picture.h) >= (if sharp { 340 } else { 100 })
+                    }
+                }
+                assert seen_at("", .Tile { source: .Waiting { name: "old sea chart.jpg" }, side: 340, sharp: false }) is .Heavy
+            }
+        }
+    }
+}

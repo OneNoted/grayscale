@@ -17,8 +17,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             let .Some(at) = files.find_index { file => file.name == name } else { return [] }
             let series = [files[at].clone()].to_vec()
             if grayscale.folders.kind_of(name) is .Picture { series = [file.clone() for file in files if grayscale.folders.kind_of(file.name) is .Picture] }
-            let subjects = [grayscale.folders.Subject { source: .Waiting(file.name.clone()), name: file.name.clone(), kind: grayscale.folders.kind_of(file.name), size: file.size, place: "Received" } for file in series]
-            return [.Folders(.View { at: subjects.find_index({ subject => subject.name == name }) ?? 0, subjects, back: s.tile_id(name, w) })]
+            let subjects = [grayscale.folders.Subject { source: .Waiting { name: file.name.clone(), turn: s.turn_of(file.name) }, name: plain_name(file.name), kind: grayscale.folders.kind_of(file.name), size: file.size, place: "Received" } for file in series]
+            return [.Folders(.View { at: series.find_index({ file => file.name == name }) ?? 0, subjects, back: s.tile_id(name, w) })]
         }
         .Fetch { at, path, size } => {
             if s.fetching(path) is .Some(x) && !x.is_over() { return [] }
@@ -33,7 +33,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .NameShare(name) => s.with_sharing { mut sharing => sharing.name = name.clone() }
         .Share => return s.share()
         .AskDelete(name) => return [.Confirm(grayscale.Question {
-            title: "Delete this file?", words: "“$name” hasn’t been saved. Deleting it removes the only copy on this device. You can’t undo this."
+            title: "Delete this file?", words: "“${plain_name(name)}” hasn’t been saved. Deleting it removes the only copy on this device. You can’t undo this."
             verb: "Delete file", ask: Box.new(grayscale.Ask.Files(.Delete(name.clone())))
         })]
         .Delete(name) => return [.Run(.Files(.Delete(move name)))]
@@ -190,6 +190,7 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     s.groups += 1
     for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account(), s.groups) }
     s.places.note_receiver(w.account(), device)
+    s.receivers = s.ranked(w)
     let asks: Vec<grayscale.Ask> = [.Run(.Files(.KeepReceivers(write_receivers(s.places.receivers))))]
     if moved { asks.push(.Run(.Files(.Recall(folder)))) }
     asks
@@ -203,6 +204,7 @@ priv fn State.size_of(s: State, name: str) -> u64 {
 priv fn State.save(mut s: State, name: str, size: u64, account: str) {
     if s.saving(name) is .Some(_) { return }
     s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves), account)
+    s.transfers[0].turn = s.turn_of(name)
 }
 
 priv fn State.start(mut s: State, name: str, move errand: Errand, size: u64, peer: str, account: str, group: u64 = 0) {
@@ -236,6 +238,7 @@ priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {
 }
 
 pub fn State.arrange(mut s: State, w: grayscale.World) {
+    s.receivers = s.ranked(w)
     let _ = s.with_picker { mut picker =>
         picker.arrange(pick_height(w))
         []

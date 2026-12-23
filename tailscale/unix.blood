@@ -35,14 +35,14 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
         refusal(mut wire, stop)?
     }
 
-    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> Ending fails { ApiError } {
+    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8], Option<u64>| -> bool) -> Ending fails { ApiError } {
         let wire = dial(socket)?
         defer wire.close()
         if wire.send(encode_request(Request { path: path.clone() }), stop)? is .Stopped { return .Stopped }
         let .Some(head) = wire.receive_head(stop)? else { return .Stopped }
         let got: u64 = 0
         loop {
-            if !wire.received.is_empty() && !on_chunk(wire.received.view_of()) { return .Stopped }
+            if !wire.received.is_empty() && !on_chunk(wire.received.view_of(), head.length) { return .Stopped }
             got += wire.received.len()
             wire.received.clear()
             if head.length is .Some(length) && got >= length { break }

@@ -28,7 +28,7 @@ pub enum Stage {
 }
 
 @derive(Eq, Show)
-pub struct Transfer { pub load: Load, pub size: u64, pub stage: Stage = .Queued, group: u64 = 0 }
+pub struct Transfer { pub load: Load, pub size: u64, pub stage: Stage = .Queued, group: u64 = 0, pub turn: u64 = 0 }
 
 pub fn Transfer.is_over(x: Transfer) -> bool { x.stage is .Over(_) }
 

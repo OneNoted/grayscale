@@ -121,21 +121,21 @@ test "all dead shares stop in one change, and one Undo brings every one back" {
                 grayscale.tests.caught_up(mut s, look()?, 10)
                 grayscale.tests.carry_on(mut s, settings)
                 let before = tailscale.serve_config()?.entries
-                assert before.len() == 12 && s.world.dead_entries().len() == 8
+                assert before.len() == 12 && s.serve.stops(s.serve.groups(s.world).empty).len() == 8
 
-                grayscale.tests.told(mut s, .Serve(.StopDead))
+                grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.stops(s.serve.groups(s.world).empty))))
                 assert [job.clone() for job in grayscale.tests.asked(s) if job is .Serve(.Change { .. })].len() == 1
                 provide { grayscale.tests.Meddler(served_page(9443, "/", "http://127.0.0.1:3000", false)) } { grayscale.tests.carry_on(mut s, settings) }
                 assert s.toast is .Some(toast) && toast.words == serve.MOVED
                 assert tailscale.serve_config()?.entries.len() == 13
 
-                grayscale.tests.told(mut s, .Serve(.StopDead))
+                grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.stops(s.serve.groups(s.world).empty))))
                 grayscale.tests.carry_on(mut s, settings)
                 assert s.toast is .Some(toast) && toast.words == "Stopped sharing 8 addresses"
                 let left = tailscale.serve_config()?.entries
                 assert left.len() == 5 && left.any({ entry => entry.listener.port() == 8443 }) && !left.any({ entry => entry.url().ends_with("/api") })
-                assert s.world.dead_entries().is_empty() && !s.world.watch.findings.any({ finding => finding.fact is .DeadShares(_) })
-                grayscale.tests.told(mut s, .Serve(.StopDead))
+                assert s.serve.groups(s.world).empty.is_empty() && !s.world.watch.findings.any({ finding => finding.fact is .DeadShares(_) })
+                grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.stops(s.serve.groups(s.world).empty))))
                 assert !grayscale.tests.asked(s).any({ job => job is .Serve(.Change { .. }) })
 
                 undo_last(mut s)

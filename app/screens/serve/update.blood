@@ -37,9 +37,9 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Submit => return s.submit(w)
         .Confirm => if s.dialog is .Share(entry) { return s.change(.Add(entry.clone())) }
         .Remove(entry) => return s.change(.Remove([entry]))
-        .StopDead => {
-            let here = s.entries()
-            let dead = [entry.clone() for entry in w.dead_entries() if here.contains(entry)]
+        .StopDead(entries) => {
+            let still = s.stops(s.groups(w).empty)
+            let dead = [entry.clone() for entry in entries if still.contains(entry)]
             if !dead.is_empty() { return s.change(.Remove(dead)) }
         }
         .Restore(removed) => if removed.any({ gone => s.is_public_port(gone.entry) }) { return s.ask_first(.Restore(move removed), "restore") } else { return s.change(.Restore(move removed)) }

@@ -27,7 +27,7 @@ pub fn Album.find(a: Album, key: str) -> Option<view Shot> {
 pub fn Album.is_unclear(a: Album, key: str) -> bool { a.fates.get_view(key) is .Some(fate) && fate is .Unclear }
 
 pub fn key_of(source: Source) -> str {
-    match source { .Shared(path) => std.text.join(path, "/"), .Waiting(name) => "waiting/$name" }
+    match source { .Shared(path) => std.text.join(path, "/"), .Waiting { name, turn } => "waiting/${grayscale.files.told_apart(name, turn)}" }
 }
 
 pub fn Album.keep(mut a: Album, move shot: Shot) -> Option<ui.ImageId> {
@@ -70,13 +70,13 @@ pub fn Album.only(mut a: Album, keys: Vec<str>) -> Vec<ui.ImageId> {
 }
 
 @derive(Eq, Show)
-pub struct Laid { pub name: str, pub size: u64, pub kind: Kind, pub saved: bool = false }
+pub struct Laid { pub name: str, pub turn: u64 = 0, pub size: u64, pub kind: Kind, pub saved: bool = false }
 
-priv fn Laid.is_same_file(a: Laid, b: Laid) -> bool { a.name == b.name && a.size == b.size }
+priv fn Laid.source(one: Laid) -> Source { .Waiting { name: one.name.clone(), turn: one.turn } }
 
 pub fn State.lay(mut s: State, move tray: Vec<Laid>, side: u64) {
     if s.tray == tray { s.side = side; return }
-    let keys = [key_of(.Waiting(old.name.clone())) for old in s.tray if tray.any({ one => one.is_same_file(old) })]
+    let keys = [key_of(one.source()) for one in tray]
     s.freed.append_copy(s.album.only(keys))
     s.tray = move tray
     s.side = side
@@ -85,7 +85,7 @@ pub fn State.lay(mut s: State, move tray: Vec<Laid>, side: u64) {
 
 priv fn State.plan_tray(mut s: State) {
     if s.away { return }
-    let keys = [key_of(.Waiting(one.name.clone())) for one in s.tray]
+    let keys = [key_of(one.source()) for one in s.tray]
     s.call_off { errand => errand.fills() is .Some(source) && !keys.contains(key_of(source)) }
     s.freed.append_copy(s.album.only(keys))
     if s.is_viewing() || s.running.any({ glance => glance.errand.fills() is .Some(_) }) { return }
@@ -93,10 +93,10 @@ priv fn State.plan_tray(mut s: State) {
         for i in 0..s.tray.len() {
             let one = s.tray[i]
             if one.saved || s.album.fates.contains(keys[i]) { continue }
-            if one.kind is .Words && !sharp && !s.album.excerpts.contains(keys[i]) { s.begin(.Excerpt { source: .Waiting(one.name.clone()), name: one.name.clone() }); return }
+            if one.kind is .Words && !sharp && !s.album.excerpts.contains(keys[i]) { s.begin(.Excerpt { source: one.source(), name: one.name.clone() }); return }
             if !(one.kind is .Picture) { continue }
             let wanted = match s.album.find(keys[i]) { .Some(shot) => sharp && shot.soft, .None => !sharp }
-            if wanted { s.begin(.Tile { source: .Waiting(one.name.clone()), side: s.side, sharp }); return }
+            if wanted { s.begin(.Tile { source: one.source(), side: s.side, sharp }); return }
         }
     }
 }

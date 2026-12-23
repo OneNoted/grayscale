@@ -325,7 +325,7 @@ test "looking at a received file neither saves nor deletes it" {
     told(mut s, .Files(.Look("two.jpg")))
     let .Some(viewer) = s.folders.viewer else { assert false; return }
     assert viewer.subjects.len() == 2 && viewer.at == 1
-    assert s.folders.running.any { glance => glance.errand is .Sheet { source: .Waiting(name), .. } && name == "two.jpg" }
+    assert s.folders.running.any { glance => glance.errand is .Sheet { source: .Waiting { name, .. }, .. } && name == "two.jpg" }
     assert s.files.commands.is_empty() && s.jobs.is_empty()
     told(mut s, .Files(.Look("gone.jpg")))
     assert viewed(s) == "two.jpg"

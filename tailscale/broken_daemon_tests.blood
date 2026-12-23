@@ -90,7 +90,7 @@ test "a download that ends early is removed" {
             defer std.tasks.Task.join_ok(move server)
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
-                let cut = try { let _ = tailscale.save_waiting("tide.csv", den.folder, den.stop) { _ => () }?; false } catch { tailscale.ApiError.Garbled(_) => true, _ => ? }
+                let cut = try { let _ = tailscale.save_waiting("tide.csv", den.folder, "tide.csv", den.stop) { _ => () }?; false } catch { tailscale.ApiError.Garbled(_) => true, _ => ? }
                 assert cut
             }
             assert !std.sys.Fs.exists(den.path("tide.csv"))?
@@ -146,7 +146,7 @@ test "stopping while an error is still being told is a stop, not an error" {
             let server = fork { complain_and_hold(den, done) }
             assert den.ready.wait_timeout(2_000_000_000)
             let impatient = fork { let _ = halt.wait_timeout(300_000_000); halt.notify_all() }
-            let outcome: Result<Option<Vec<u8>>, tailscale.ApiError> = .Ok(.None)
+            let outcome: Result<Option<tailscale.Piece>, tailscale.ApiError> = .Ok(.None)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } { outcome = try tailscale.read_waiting("tide.csv", 100, halt) }
             done.notify_all()
             std.tasks.Task.join_ok(move impatient)
