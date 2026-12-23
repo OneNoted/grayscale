@@ -54,6 +54,7 @@ pub struct World {
     pub watch: Watch = Watch {}
     pub wishes: Wishes = Wishes {}
     pub at_login: bool = false
+    pub east: i64 = 0
 }
 
 @derive(Copy, Eq, Show)

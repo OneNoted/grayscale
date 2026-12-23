@@ -16,9 +16,21 @@ pub fn World.delay(w: World, peer: tailscale.Peer) -> str {
 }
 
 pub fn World.since_start(w: World) -> str {
-    let .Some(at) = w.up_since else { return " since Tailscale started" }
-    let seconds = (w.now.ns - at.ns) / 1_000_000_000
-    if seconds < 60 { " since Tailscale started" } else { " in ${span(seconds)}" }
+    match w.up_since { .Some(at) => "since ${w.from_when(at)}", .None => "since Tailscale started" }
+}
+
+pub fn is_nearby(endpoint: str) -> bool {
+    if endpoint.starts_with("10.") || endpoint.starts_with("192.168.") || endpoint.starts_with("169.254.") || endpoint.starts_with("[fe80:") || endpoint.starts_with("[fd") { return true }
+    if !endpoint.starts_with("172.") { return false }
+    let second = std.num.parse_u64(endpoint.split(".")[1]) ?? 0
+    second >= 16 && second < 32
+}
+
+pub fn World.link(w: World, peer: tailscale.Peer) -> str {
+    let (path, _) = connection(peer)
+    let words = if peer.route is .Direct(endpoint) && is_nearby(endpoint) { "$path, same network" } else { path }
+    let delay = w.delay(peer)
+    if words.is_empty() || delay.is_empty() { "$words$delay" } else { "$words, $delay" }
 }
 
 pub fn Theme.rate<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, speed: f32, direction: str, ink: Ink) {

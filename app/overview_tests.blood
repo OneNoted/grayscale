@@ -21,8 +21,8 @@ test "every finding is told in plain words with one thing to do" {
     assert told_as(.NewDevices([grayscale.Newcomer { mine: true, ..newcomer("tablet", "Mira Okafor", 3) }]), .ShowDevices(["tablet"])) == "A new device joined. tablet, added 3 hours ago. Look"
     assert told_as(.NewDevices([newcomer("a", "J", 1), newcomer("b", "J", 1), newcomer("c", "J", 1)]), .ShowDevices(["a", "b", "c"])) == "3 new devices joined. a, b and c. Look"
     assert told_as(.Public { entries: [page("http://127.0.0.1:3000", true)], since: ago(9 * 24 + 1) }, .MakePrivate(page("http://127.0.0.1:3000", true))) == "Anyone can open localhost:3000. Public for 9 days. Make private"
-    assert told_as(.KeyExpires(ago(-5 * 24 + 1)), .SignInAgain) == "This device signs out in 5 days. Its key expires. Sign in again"
-    assert told_as(.KeyExpires(ago(-7)), .SignInAgain) == "This device signs out in 7 hours. Its key expires. Sign in again"
+    assert told_as(.KeyExpires(ago(-5 * 24 + 1)), .SignInAgain) == "This device signs out in 5 days. Its key expires on 28 December. Sign in again"
+    assert told_as(.KeyExpires(ago(-7)), .SignInAgain) == "This device signs out in 7 hours. Its key expires at 11:26. Sign in again"
     assert told_as(.UrgentUpdate("1.108.2"), .ShowUpdate) == "Tailscale has a security update. Version 1.108.2. Look"
     assert told_as(.Tunnel(exposure.Tunnel { kind: .Ssh, through: "relay.example.com" }), .ShowExposure) == "SSH tunnel to relay.example.com is running. What it shares may be public. Look"
     let risky = grayscale.RiskyFolder { path: "/srv/app", by: .Share("app"), danger: .Secrets([".env"]) }
@@ -109,13 +109,71 @@ test "signing in again works while the device is still connected" {
     assert asked(s).contains(.OpenPage("https://login.example.com/a/2"))
 }
 
-test "a flat stretch of the graph is one line, and a small graph has half the points" {
+test "a flat stretch of the graph is one line" {
     let flat = [grayscale.Sample { down: 5.0 }, grayscale.Sample {}, grayscale.Sample {}, grayscale.Sample {}, grayscale.Sample { up: 7.0 }]
     assert grayscale.next_bend(flat, 0, 4) == 1
     assert grayscale.next_bend(flat, 1, 4) == 3
     assert grayscale.next_bend(flat, 3, 4) == 4
-    assert grayscale.pairs(flat, false) == [3.5, 0.0]
-    assert grayscale.pairs(flat, true) == [7.0, 0.0, 2.5]
+}
+
+test "a small graph joins samples in groups that stay the same while time passes" {
+    let samples = [grayscale.Sample { down: i.to_f32() } for i in 0..7u64]
+    let now = grayscale.grouped(samples, 7, 3, 100)
+    assert [spot.back for spot in now] == [4u64, 1, 0]
+    assert [spot.down for spot in now] == [1.0f32, 4.0, 6.0]
+    samples.push(grayscale.Sample { down: 8.0 })
+    let later = grayscale.grouped(samples, 8, 3, 100)
+    assert [spot.back for spot in later] == [5u64, 2, 0]
+    assert [spot.down for spot in later] == [1.0f32, 4.0, 7.0]
+    assert grayscale.grouped(samples, 8, 1, 3)[0].back == 3
+    assert grayscale.grouped([], 8, 3, 100).is_empty()
+}
+
+fn spot(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+test "the curve is flat at a peak and never leaves the space between two samples" {
+    assert grayscale.lean(spot(0.0, 0.0), spot(1.0, 5.0), spot(2.0, 1.0)) == 0.0
+    assert grayscale.lean(spot(0.0, 0.0), spot(1.0, 2.0), spot(2.0, 4.0)) == 2.0
+    let steep = grayscale.lean(spot(0.0, 0.0), spot(1.0, 1.0), spot(2.0, 100.0))
+    assert steep > 0.0 && steep <= 2.0
+}
+
+test "the graph starts with a minute and widens as more is known" {
+    let traffic = grayscale.Traffic { every_ns: 2_000_000_000 }
+    let spans: Vec<u64> = []
+    for at in 1..200u64 {
+        traffic.note(tailscale.Status { peers: [tailscale.Peer { received: at * 1000, ..device("n2", "nas", true) }] }, at * 2_000_000_000)
+        if !spans.contains(traffic.span()) { spans.push(traffic.span()) }
+        assert traffic.span() + 1 >= std.num.min(traffic.total.len(), 151)
+    }
+    assert spans == [30u64, 60, 150]
+}
+
+test "the time below the graph reads like speech" {
+    assert grayscale.overview.marks(60) == ["1 minute ago", "30 seconds", "now"]
+    assert grayscale.overview.marks(120) == ["2 minutes ago", "1 minute", "now"]
+    assert grayscale.overview.marks(300) == ["5 minutes ago", "4", "3", "2", "1", "now"]
+    assert grayscale.overview.moment(0) == "Now"
+    assert grayscale.overview.moment(1) == "1 second ago"
+    assert grayscale.overview.moment(120) == "2 minutes ago"
+    assert grayscale.overview.moment(84) == "1 min 24 s ago"
+}
+
+test "a moment is told the way people say it, on the clock of this computer" {
+    let w = grayscale.World { now: ago(0), east: 3_600 }
+    assert w.clock(ago(0)) == "05:26"
+    assert w.from_when(ago(1)) == "04:26"
+    assert w.from_when(ago(5)) == "00:26"
+    assert w.from_when(ago(6)) == "yesterday"
+    assert w.from_when(ago(24 * 2)) == "Monday"
+    assert w.from_when(ago(24 * 8)) == "15 December"
+    assert w.day(ago(24 * 400)) == "18 November 2025"
+    assert w.day(ago(-24 * 12)) == "4 January"
+}
+
+test "a direct path on a home or office network is told apart from one over the internet" {
+    for near in ["192.168.10.5:41641", "10.0.0.4:1", "172.16.0.1:1", "172.31.4.4:1", "[fe80::1]:41641", "[fd00::2]:41641"] { assert grayscale.is_nearby(near) }
+    for far in ["203.0.113.5:41641", "172.32.0.1:1", "100.64.0.3:1", "[2001:db8::1]:41641", ""] { assert !grayscale.is_nearby(far) }
 }
 
 test "clicking a finding goes to it, and only its word changes anything" {

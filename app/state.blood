@@ -253,7 +253,7 @@ priv fn State.forget(mut s: State) {
     let old = std.mem.replace(mut s.world, World {})
     s.world = World {
         now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
-        traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone(), at_login: old.at_login
+        traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone(), at_login: old.at_login, east: old.east
         running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
     }
     s.jobs.retain { ticket => !ticket.job.is_tied() }
@@ -481,7 +481,7 @@ priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.files.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.folders.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
-    s.grant_all(s.network.look(s.world, s.shows(.Network)), mut cmds)
+    s.grant_all(s.network.look(s.world, if s.shows(.Network) { .Open } else if s.shows(.Overview) { .Glance } else { .Away }), mut cmds)
     s.survey(s.world.is_survey_due(if s.shows(.Exposure) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
 }
 

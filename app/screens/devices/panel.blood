@@ -134,12 +134,11 @@ priv fn draw_facts(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme,
 
 priv fn draw_traffic(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     if peer.received + peer.sent == 0 { return }
-    let samples = w.traffic.of(peer.id)
     t.section(mut v, "traffic", "Traffic", { mut v =>
         t.word(mut v, "totals", "${grayscale.bytes(peer.received.to_f64())} received, ${grayscale.bytes(peer.sent.to_f64())} sent", .Fact, .Muted)
         v.spacer("air", .Fixed(grayscale.REACH), .Fixed(1.0))
     }) { mut v =>
-        if grayscale.peak(samples) <= 0.0 { return }
-        v.row("graph", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v => t.sparkline(mut v, "spark", ui.Size { w: width, h: 56.0 }, samples) }
+        let span = w.span(mut v)
+        v.row("graph", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v => t.trend(mut v, "trend", ui.Size { w: width, h: 56.0 }, w.traffic, peer.id, span, grayscale.Trend { both: true }) }
     }
 }

@@ -92,10 +92,10 @@ test "traffic is measured between two answers" {
     let traffic = grayscale.Traffic {}
     traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 1000, sent: 0, ..device("n2", "nas", true) }] }, 1_000_000_000)
     traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 5000, sent: 200, ..device("n2", "nas", true) }] }, 3_000_000_000)
-    assert traffic.latest() == grayscale.Sample { down: 2000.0, up: 100.0 }
+    assert latest(traffic) == grayscale.Sample { down: 2000.0, up: 100.0 }
     assert traffic.of("n2").len() == 1
     traffic.note(tailscale.Status { peers: [tailscale.Peer { received: 10, sent: 0, ..device("n2", "nas", true) }] }, 5_000_000_000)
-    assert traffic.latest() == grayscale.Sample {}
+    assert latest(traffic) == grayscale.Sample {}
 }
 
 test "news in the background leaves the palette and a question open, and a choice closes them" {
@@ -116,13 +116,15 @@ test "news in the background leaves the palette and a question open, and a choic
     }
 }
 
+fn latest(traffic: grayscale.Traffic) -> grayscale.Sample { traffic.total[traffic.total.len() - 1] }
+
 test "extra news does not squeeze the traffic graph" {
     let traffic = grayscale.Traffic { every_ns: 2_000_000_000 }
     for tick in [1_000_000_000u64, 3_000_000_000, 3_100_000_000, 3_200_000_000, 5_000_000_000] {
         traffic.note(tailscale.Status { peers: [tailscale.Peer { received: tick / 1_000_000, ..device("n2", "nas", true) }] }, tick)
     }
     assert traffic.total.len() == 2
-    assert traffic.latest().down == 1000.0
+    assert latest(traffic).down == 1000.0
 }
 
 test "time on another screen fills the traffic graph with what was measured" {
@@ -136,7 +138,7 @@ test "time on another screen fills the traffic graph with what was measured" {
         }
     }
     assert traffic.total.len() == grayscale.HISTORY
-    assert traffic.latest() == grayscale.Sample {}
+    assert latest(traffic) == grayscale.Sample {}
 }
 
 test "Grayscale asks often only while something live is on screen" {

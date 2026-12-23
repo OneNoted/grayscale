@@ -22,7 +22,7 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
     match move msg {
         .Ask(ask) => [move ask]
         .Check => {
-            if s.check is .Running { return [] }
+            if s.check is .Running { return [.Go(.Network)] }
             s.check = .Running
             [.Go(.Network), .Run(.Network(.Check(s.program.clone()))), .Run(.Network(.ReadLock))]
         }
@@ -30,14 +30,17 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
     }
 }
 
-pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
-    if !shown || !(w.journey() is .Connected) { return [] }
+@derive(Copy, Eq)
+pub enum Sight { Away, Glance, Open }
+
+pub fn State.look(mut s: State, w: grayscale.World, sight: Sight) -> Vec<grayscale.Ask> {
+    if sight is .Away || !(w.journey() is .Connected) { return [] }
     let asks: Vec<grayscale.Ask> = []
     if s.check is .Never {
         s.check = .Running
         asks.push(.Run(.Network(.Check(s.program.clone()))))
     }
-    if !(s.lock is .Known(_)) { asks.push(.Run(.Network(.ReadLock))) }
+    if sight is .Open && !(s.lock is .Known(_)) { asks.push(.Run(.Network(.ReadLock))) }
     move asks
 }
 

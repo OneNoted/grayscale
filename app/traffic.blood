@@ -1,6 +1,7 @@
 namespace grayscale
 
-pub const HISTORY: u64 = 60
+pub const HISTORY: u64 = 152
+priv const SPANS: [u64; 3] = [60, 120, 300]
 
 @derive(Copy, Eq, Show)
 pub struct Sample { pub down: f32 = 0.0, pub up: f32 = 0.0 }
@@ -26,8 +27,21 @@ pub fn Traffic.of(t: Traffic, device: str) -> Vec<Sample> {
     }
 }
 
-pub fn Traffic.latest(t: Traffic) -> Sample {
-    if t.total.is_empty() { Sample {} } else { t.total[t.total.len() - 1] }
+pub fn Traffic.now(t: Traffic, device: str) -> Option<Sample> {
+    match t.meters.get_view(device) {
+        .Some(meter) => if meter.samples.is_empty() { .None } else { .Some(meter.samples[meter.samples.len() - 1]) }
+        .None => .None
+    }
+}
+
+pub fn Traffic.span(t: Traffic) -> u64 {
+    if t.every_ns == 0 { return HISTORY - 2 }
+    for seconds in SPANS {
+        let samples = std.num.max(seconds * 1_000_000_000 / t.every_ns, 2)
+        if samples + 2 >= HISTORY { break }
+        if t.total.len() <= samples + 1 { return samples }
+    }
+    HISTORY - 2
 }
 
 pub fn Traffic.note(mut t: Traffic, status: tailscale.Status, tick: u64) {

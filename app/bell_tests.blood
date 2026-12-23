@@ -163,7 +163,7 @@ test "what a survey finds for the first time is mentioned in the words of Overvi
     let public = found("public", .Public { entries: [page("http://127.0.0.1:3000", true)], since: ago(0) }, .ShowExposure)
     let w = watcher(grayscale.Wishes {})
     w.surveys([public.clone(), found("key", .KeyExpires(ago(-5 * 24 + 1)), .SignInAgain)])
-    assert w.rung() == ["This device signs out in 5 days: Its key expires."]
+    assert w.rung() == ["This device signs out in 5 days: Its key expires on 28 December."]
     let other = found("public 2", .Public { entries: [page("http://127.0.0.1:4000", true)], since: ago(0) }, .ShowExposure)
     let joined = found("devices a", .NewDevices([newcomer("thinkpad", "Jonas Lindqvist", 0)]), .ShowDevices(["thinkpad"]))
     let also = found("devices b", .NewDevices([newcomer("tablet", "Mira Okafor", 0)]), .ShowDevices(["tablet"]))

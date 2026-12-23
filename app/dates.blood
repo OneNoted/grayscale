@@ -1,0 +1,25 @@
+namespace grayscale
+
+priv const HALF_YEAR_NS: i64 = 183 * 86_400_000_000_000
+
+priv fn World.civil(w: World, at: std.time.Timestamp) -> std.time.DateTime { std.time.at_offset(at, w.east) }
+
+priv fn day_number(at: std.time.DateTime) -> i64 { std.time.days_from_civil(at.date) }
+
+pub fn World.day(w: World, at: std.time.Timestamp) -> str {
+    let then = w.civil(at)
+    let year = if std.num.max(at.ns - w.now.ns, w.now.ns - at.ns) < HALF_YEAR_NS || then.date.year == w.civil(w.now).date.year { "" } else { " ${then.date.year}" }
+    "${then.date.day.to_u64()} ${std.time.month_long(then.date.month)}$year"
+}
+
+pub fn World.clock(w: World, at: std.time.Timestamp) -> str {
+    let time = w.civil(at).time
+    let (hour, minute) = (time.hour.to_u64(), time.minute.to_u64())
+    "${if hour < 10 { "0" } else { "" }}$hour:${if minute < 10 { "0" } else { "" }}$minute"
+}
+
+pub fn World.from_when(w: World, at: std.time.Timestamp) -> str {
+    let then = w.civil(at)
+    let days = day_number(w.civil(w.now)) - day_number(then)
+    if days <= 0 { w.clock(at) } else if days == 1 { "yesterday" } else if days < 7 { std.time.weekday_long(std.time.weekday(then.date)) } else { w.day(at) }
+}

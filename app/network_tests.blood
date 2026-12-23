@@ -8,12 +8,29 @@ fn reported(mut s: grayscale.State, move answer: grayscale.network.Answer) {
     finished(mut s, .Network(.Check("tailscale")), .Network(move answer))
 }
 
-test "opening Network runs one check" {
+test "the first page that shows the network runs one check, and only Network reads the lock" {
+    for screen in [grayscale.Screen.Overview, .Network] {
+        let s = grayscale.State { screen: .Settings }
+        synced(mut s, network(.Running))
+        assert s.network.check is .Never
+        told(mut s, .Ask(.Go(screen)))
+        assert s.network.check is .Running
+        assert asked(s).contains(.Network(.Check("tailscale")))
+        assert asked(s).contains(.Network(.ReadLock)) == (screen is .Network)
+    }
+}
+
+test "asking for a check while one is running still opens Network" {
+    let s = connected()
+    assert s.screen is .Overview && s.network.check is .Running
+    told(mut s, .Ask(.Network(.Check)))
+    assert s.screen is .Network
+    assert !asked(s).contains(.Network(.Check("tailscale")))
+}
+
+test "news does not repeat a check that is done" {
     let s = connected()
     told(mut s, .Ask(.Go(.Network)))
-    assert s.network.check is .Running
-    assert asked(s).contains(.Network(.Check("tailscale")))
-    assert asked(s).contains(.Network(.ReadLock))
     reported(mut s, .Checked(report()))
     assert s.network.check is .Done
     s.jobs = []

@@ -6,7 +6,7 @@ priv const ITEM_PAD: f32 = 10.0
 
 pub struct Item { pub words: str, pub note: str = "", pub chosen: bool = false, pub ask: Ask }
 
-pub struct Value { pub words: str, pub name: str = "", pub kind: Type = .Fact, pub ink: Ink = .Secondary }
+pub struct Value { pub words: str, pub name: str = "", pub kind: Type = .Fact, pub ink: Ink = .Secondary, pub icon: Option<Icon> = .None }
 
 @derive(Copy, Eq)
 pub enum Corner { Left, Right }
@@ -25,10 +25,11 @@ pub fn Theme.value_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, va
     let over = v.is_hovered(id)
     let ink = if over || open { t.c.text } else { t.ink(value.ink) }
     let first = items.find_index({ item => item.chosen }) ?? 0
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(value.kind.line() + 8.0), gap: 3.0, align: .Center, style: v.style(t.bare(id)) }) { mut v =>
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(value.kind.line() + 8.0), gap: if value.icon is .Some(_) { 8.0 } else { 3.0 }, align: .Center, style: v.style(t.bare(id)) }) { mut v =>
         v.on_click(Msg.asking(if open { .Shut } else { .Unfold { menu, first, back: if over { ui.Id.none() } else { id } } }))
         v.on_key(.Down, ui.Mods {}, Msg.asking(.Unfold { menu, first, back: id }))
         v.describe(if open { ui.EXPANDED } else { 0 }, if value.name.is_empty() { value.words.clone() } else { "${value.name}, ${value.words}" })
+        if value.icon is .Some(icon) { t.icon(mut v, "icon", icon, 18.0, if over || open { t.c.text } else { t.c.muted }) }
         v.text_box("words", value.words, .Hug, .Fixed(value.kind.line()), v.style(ui.Style { font: value.kind.font(), color: .Some(ink) }))
         t.icon(mut v, "arrow", .ChevronDown, if value.kind is .Title { 18.0 } else { 14.0 }, ink)
     }

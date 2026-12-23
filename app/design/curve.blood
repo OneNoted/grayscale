@@ -1,0 +1,68 @@
+namespace grayscale
+
+@derive(Copy)
+pub struct Brush {
+    pub ink: ui.Color
+    pub width: f32 = 1.5
+    pub top: f32 = 0.0
+    pub bottom: f32 = 0.0
+    pub chords: u64 = 1
+}
+
+@derive(Copy)
+pub struct Bend { pub at: ui.canvas.Pt, pub lean: f32 = 0.0 }
+
+pub fn lean(before: ui.canvas.Pt, at: ui.canvas.Pt, after: ui.canvas.Pt) -> f32 {
+    if at.x <= before.x || after.x <= at.x { return 0.0 }
+    let left = (at.y - before.y) / (at.x - before.x)
+    let right = (after.y - at.y) / (after.x - at.x)
+    if left * right <= 0.0 { 0.0 } else { 2.0 * left * right / (left + right) }
+}
+
+pub fn Brush.stretch(b: Brush, mut c: ui.canvas.Ctx, from: Bend, to: Bend, floor: f32) {
+    let stroke = ui.canvas.StrokeStyle { width: b.width, ink: b.ink, caps: ui.CAP_ROUND }
+    if from.at.y == to.at.y && from.lean == 0.0 && to.lean == 0.0 {
+        b.shade(mut c, from.at, to.at, floor)
+        c.line(from.at, to.at, stroke)
+        return
+    }
+    let quarter = (to.at.x - from.at.x) * 0.25
+    let out = ui.canvas.Pt.new(from.at.x + quarter, from.at.y + from.lean * quarter)
+    let back = ui.canvas.Pt.new(to.at.x - quarter, to.at.y - to.lean * quarter)
+    let half = ui.canvas.Pt.mid(out, back)
+    b.under(mut c, from.at, out, half, floor)
+    b.under(mut c, half, back, to.at, floor)
+    c.quad_bezier(from.at, out, half, stroke)
+    c.quad_bezier(half, back, to.at, stroke)
+}
+
+pub fn Brush.run(b: Brush, mut c: ui.canvas.Ctx, points: [ui.canvas.Pt], floor: f32) {
+    let last = points.len() - 1
+    let from = Bend { at: points[0] }
+    for i in 1..points.len() {
+        let to = Bend { at: points[i], lean: if i == last { 0.0 } else { lean(points[i - 1], points[i], points[i + 1]) } }
+        b.stretch(mut c, from, to, floor)
+        from = to
+    }
+}
+
+priv fn Brush.under(b: Brush, mut c: ui.canvas.Ctx, p0: ui.canvas.Pt, bend: ui.canvas.Pt, p1: ui.canvas.Pt, floor: f32) {
+    let a = p0
+    for i in 1..=b.chords {
+        let s = i.to_f32() / b.chords.to_f32()
+        let r = 1.0 - s
+        let next = ui.canvas.Pt.new(p0.x * r * r + bend.x * 2.0 * r * s + p1.x * s * s, p0.y * r * r + bend.y * 2.0 * r * s + p1.y * s * s)
+        b.shade(mut c, a, next, floor)
+        a = next
+    }
+}
+
+priv fn Brush.shade(b: Brush, mut c: ui.canvas.Ctx, from: ui.canvas.Pt, to: ui.canvas.Pt, floor: f32) {
+    if b.top <= 0.0 { return }
+    let low = b.ink.with_alpha(b.bottom)
+    let (left, right) = (b.at(from.y / floor), b.at(to.y / floor))
+    c.tri(from, to, ui.canvas.Pt.new(from.x, floor), left, right, low, 0)
+    c.tri(to, ui.canvas.Pt.new(to.x, floor), ui.canvas.Pt.new(from.x, floor), right, low, low, 0)
+}
+
+priv fn Brush.at(b: Brush, down: f32) -> ui.Color { b.ink.with_alpha(b.top + (b.bottom - b.top) * ui.clamp01(down)) }

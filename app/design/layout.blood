@@ -23,7 +23,7 @@ pub fn Theme.wide_page<Msg>(t: Theme, mut v: ui.View<Msg>, room: Room, title: st
     v.scroll("scroll", ui.Box.fill()) { mut v =>
         v.col("page", ui.Box { align: .Center, pad: ui.Insets.xy(0.0, room.pad) }) { mut v =>
             v.col("content", ui.Box { w: .Fixed(room.width + EDGE * 2.0), gap }) { mut v =>
-                v.col("header", ui.Box {}) { mut v =>
+                v.col("header", ui.Box { gap: 4.0 }) { mut v =>
                     t.page_head(mut v, title) { mut v => aside(mut v) }
                     if !lead.is_empty() {
                         v.row("lead", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) }
