@@ -9,6 +9,7 @@ You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, 
 | `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
 | `mise run faked` | Build the pretend daemon |
+| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about ten seconds |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
 | `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
 
