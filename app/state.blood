@@ -433,7 +433,7 @@ priv fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.grant_all(s.files.look(s.world, s.shows(.Files)), mut cmds)
     s.grant_all(s.serve.look(s.world, s.shows(.Serve)), mut cmds)
     s.grant_all(s.network.look(s.world, s.shows(.Network)), mut cmds)
-    s.survey(s.world.is_survey_due(s.shows(.Exposure), s.unseen))
+    s.survey(s.world.is_survey_due(if s.shows(.Exposure) { .Closely } else if s.unseen { .Unseen } else { .Loosely }))
 }
 
 priv fn State.grant_all(mut s: State, move asks: Vec<Ask>, mut cmds: ui.Cmds<Msg>) {

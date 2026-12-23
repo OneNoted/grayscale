@@ -72,11 +72,14 @@ priv fn World.mark(w: World) -> str {
     "${w.devices().len()} $expiry $exit ${std.text.show(w.known.backend)}"
 }
 
-fn World.is_survey_due(w: World, watched: bool, unseen: bool = false) -> bool {
+@derive(Copy, Eq)
+enum Care { Closely, Loosely, Unseen }
+
+fn World.is_survey_due(w: World, care: Care) -> bool {
     if !(w.link is .Live) || w.is_surveying() { return false }
-    if !watched && !(w.known.backend is .Running) { return false }
+    if care != .Closely && !(w.known.backend is .Running) { return false }
     let passed = w.now.ns - w.watch.at
-    passed < 0 || passed >= (if watched { APART_WATCHED_NS } else if unseen { APART_UNSEEN_NS } else { APART_NS }) || w.watch.mark != w.mark()
+    passed < 0 || passed >= (match care { .Closely => APART_WATCHED_NS, .Loosely => APART_NS, .Unseen => APART_UNSEEN_NS }) || w.watch.mark != w.mark()
 }
 
 fn World.forget_surveys(mut w: World) { w.running.retain { ticket => !(ticket.job is .Survey(_)) } }

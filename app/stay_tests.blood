@@ -89,7 +89,7 @@ test "without a window the computer is looked over every two minutes" {
     s.world.forget_surveys()
     s.world.watch.at = s.world.now.ns
     s.world.now.ns += 90_000_000_000
-    assert s.world.is_survey_due(false) && !s.world.is_survey_due(false, true)
+    assert s.world.is_survey_due(.Loosely) && !s.world.is_survey_due(.Unseen)
     s.world.now.ns += 30_000_000_000
-    assert s.world.is_survey_due(false, true)
+    assert s.world.is_survey_due(.Unseen)
 }

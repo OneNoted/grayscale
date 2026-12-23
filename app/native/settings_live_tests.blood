@@ -72,3 +72,20 @@ test "sharing a network keeps the routes this app doesn’t manage" {
         }
     }
 }
+
+test "the network Grayscale suggests for an address is always one it accepts" {
+    verify.property(seed: 41, trials: 400) { mut t =>
+        let parts = [t.pick(256) for _ in 0..4]
+        let size = t.pick(32) + 1
+        let typed = "${parts[0]}.${parts[1]}.${parts[2]}.${parts[3]}/$size"
+        match grayscale.settings.Route.read(typed, []) {
+            .Fine(route) => route == typed
+            .Wrong(words) => {
+                let from = words.find("Enter ") catch { NotFound {} => { return false } }
+                let to = words.find(" to share") catch { NotFound {} => { return false } }
+                let network = words[from + 6..to].clone()
+                network.ends_with("/$size") && why(network, []) == "ok $network"
+            }
+        }
+    }
+}
