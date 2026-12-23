@@ -1,6 +1,7 @@
 namespace grayscale.files
 
 priv const PLACE: f32 = 46.0
+priv const FEW_PLACES: u64 = 8
 
 priv fn draw_folders(s: State, f: grayscale.folders.State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     if f.others is .Barred && f.own is .Barred {
@@ -8,10 +9,10 @@ priv fn draw_folders(s: State, f: grayscale.folders.State, w: grayscale.World, t
         return
     }
     if width < 400.0 {
-        t.panel(mut v, "others") { mut v => draw_others(f, t, width, mut v) }
+        t.panel(mut v, "others") { mut v => draw_others(s, f, t, width, mut v) }
         v.col("own", ui.Box { pad: ui.Insets.xy(20.0 - grayscale.EDGE, 0.0) }) { mut v => draw_own(s, f, w, t, width, mut v) }
     } else {
-        v.col("others", ui.Box {}) { mut v => draw_others(f, t, width, mut v) }
+        v.col("others", ui.Box {}) { mut v => draw_others(s, f, t, width, mut v) }
         v.col("own", ui.Box {}) { mut v => draw_own(s, f, w, t, width, mut v) }
     }
 }
@@ -56,18 +57,22 @@ priv fn draw_spot(spot: Spot, t: grayscale.Theme, width: f32, in_panel: bool, mo
     } }
 }
 
-priv fn draw_others(f: grayscale.folders.State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_others(s: State, f: grayscale.folders.State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let narrow = width < 400.0
     let across = grayscale.columns(width, 250.0, BETWEEN, 3)
     let cell = grayscale.column_width(width, across, BETWEEN)
-    t.heading(mut v, "head", "Folders on your devices", "") { _v => () }
+    let count = if f.others is .Ready { shares, silent } { shares.len() + silent.len() } else { 0 }
+    let few = std.num.max(FEW_PLACES, across * 3)
+    t.heading(mut v, "head", "Folders on your devices", if count > few + 2 { "$count" } else { "" }) { mut v =>
+        if count > few + 2 { t.act(mut v, "all", if s.all_folders { "Show fewer" } else { "Show all" }, .Part, .ToggleFolders) }
+    }
     match f.others {
         .Unread => t.remark(mut v, "looking", "Looking for shared folders…")
         .Barred => draw_rule("Your access rules don’t let this device open shared folders.", t, mut v)
         .Failed(why) => t.trouble(mut v, "failed", .Failed, .Danger, "Can’t look for shared folders", why) { mut v => t.act(mut v, "again", "Try again", .Part, .Ask(.Folders(.FindAgain))) }
         .Ready { shares, silent } => {
             if shares.is_empty() && silent.is_empty() { t.remark(mut v, "none", "Folders your other devices share show up here."); return }
-            t.grid(mut v, "grid", shares.len() + silent.len(), across, BETWEEN) { mut v, i =>
+            t.grid(mut v, "grid", if s.all_folders || count <= few + 2 { count } else { few }, across, BETWEEN) { mut v, i =>
                 if i < shares.len() { draw_remote(f, shares[i], t, cell, narrow, mut v) }
                 else { draw_silent(silent[i - shares.len()], t, cell, narrow, mut v) }
             }
@@ -77,7 +82,7 @@ priv fn draw_others(f: grayscale.folders.State, t: grayscale.Theme, width: f32, 
 
 priv fn draw_remote(f: grayscale.folders.State, share: tailscale.RemoteShare, t: grayscale.Theme, width: f32, in_panel: bool, mut v: ui.View<Msg>) {
     let .Some(path) = f.home_of(share) else { return }
-    let name = grayscale.folders.shown_name(share.name)
+    let name = share.name.clone()
     let more = grayscale.folders.elsewhere(f, path)
     let menu = more.clone()
     menu.insert(0, grayscale.Item { words: "Open", ask: .Folders(.Enter(path.clone())) }) ?? ()
@@ -105,7 +110,7 @@ priv fn draw_own(s: State, f: grayscale.folders.State, w: grayscale.World, t: gr
                 let stop: grayscale.Ask = .Run(.DropShare(share.clone()))
                 let busy = w.is_running(.DropShare(share.clone()))
                 let menu = [grayscale.Item { words: "Open the folder", ask: .Files(.Open(share.path.clone())) }, grayscale.Item { words: "Stop sharing", ask: stop.clone() }].to_vec()
-                draw_spot(Spot { key: "own-${share.name}", name: grayscale.folders.shown_name(share.name), fact: s.places.short(share.path) }, t, cell, false, .Open(share.path.clone()), menu, mut v) { mut v =>
+                draw_spot(Spot { key: "own-${share.name}", name: share.name.clone(), fact: s.places.short(share.path) }, t, cell, false, .Open(share.path.clone()), menu, mut v) { mut v =>
                     if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Ask(stop.clone())) }
                 }
             }

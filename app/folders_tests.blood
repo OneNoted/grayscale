@@ -71,10 +71,10 @@ test "a folder shows folders, then pictures, then other files, and leaves out hi
     assert shown(s) == [".hidden.jpg"]
 }
 
-test "a folder without pictures is all rows" {
+test "a folder without pictures is folders side by side and a row for each file" {
     let s = inside([item("notes.txt"), folder("Later"), item("film.mp4")])
     let .Some(room) = s.folders.room() else { assert false; return }
-    assert room.rows == [.Folder(0), .File(1), .File(2), .End]
+    assert room.rows == [.Heading { sort: .Folders, count: 1 }, .Folders { first: 0, count: 1 }, .Gap(16.0), .Heading { sort: .Files, count: 2 }, .File(1), .File(2), .End]
 }
 
 test "arrows walk the grid by columns and leave it at both ends" {
@@ -428,4 +428,91 @@ test "closing the window right after something opened doesn’t eat the next cli
     idle.folders.settling = true
     idle.folders.rest()
     assert !idle.folders.settling
+}
+
+fn widened(mut s: grayscale.State) { told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 1000.0, scale: 1.0 })) }
+
+fn looked_into(s: grayscale.State) -> Vec<str> { [match glance.errand { .Excerpt { name, .. } => name.clone(), _ => "" } for glance in s.folders.running if glance.errand is .Excerpt { .. }] }
+
+test "in a wide window a press shows a file beside the table, the next one opens it, and only its text is held" {
+    let s = inside([folder("Later"), item("notes.txt"), item("plan.pdf"), item("todo.md")])
+    widened(mut s)
+    told(mut s, .Folders(.Press(below(HARBOUR, "notes.txt"))))
+    assert s.folders.viewer is .None && at(s) == "notes.txt"
+    assert looked_into(s) == ["notes.txt"]
+    came(mut s, s.folders.running[0].errand.clone(), .Read(grayscale.folders.Words { text: "one", whole: 3 }))
+    assert s.folders.album.excerpts.len() == 1 && looked_into(s).is_empty()
+    told(mut s, .Folders(.Step { across: 0, down: 1 }))
+    assert at(s) == "plan.pdf" && s.folders.album.excerpts.is_empty() && looked_into(s).is_empty()
+    told(mut s, .Folders(.Step { across: 0, down: 1 }))
+    assert looked_into(s) == ["todo.md"]
+    told(mut s, .Folders(.Step { across: 0, down: -1 }))
+    assert looked_into(s).is_empty()
+    told(mut s, .Folders(.Press(below(HARBOUR, "plan.pdf"))))
+    assert viewed(s) == "plan.pdf"
+}
+
+test "Escape closes what is beside the table before it leaves the folder, and Enter opens it" {
+    let s = inside([item("notes.txt"), item("plan.pdf")])
+    widened(mut s)
+    told(mut s, .Folders(.Press(below(HARBOUR, "plan.pdf"))))
+    told(mut s, .Folders(.EndSearch))
+    assert at(s) == "" && s.folders.rooms.len() == 1
+    told(mut s, .Folders(.Press(below(HARBOUR, "plan.pdf"))))
+    told(mut s, .Folders(.PressCurrent))
+    assert viewed(s) == "plan.pdf"
+    told(mut s, .Folders(.Eye(.Close)))
+    told(mut s, .Folders(.Eye(.Gone)))
+    told(mut s, .Folders(.EndSearch))
+    told(mut s, .Folders(.EndSearch))
+    assert s.folders.rooms.is_empty()
+}
+
+test "between pictures, and in a small window, a press opens a file at once" {
+    let s = inside([item("a.jpg"), item("notes.txt")])
+    widened(mut s)
+    told(mut s, .Folders(.Press(below(HARBOUR, "notes.txt"))))
+    assert viewed(s) == "notes.txt" && looked_into(s).is_empty()
+    let small = inside([item("notes.txt")])
+    told(mut small, .Folders(.Press(below(HARBOUR, "notes.txt"))))
+    assert viewed(small) == "notes.txt"
+}
+
+test "a folder says what it holds, and only adds up sizes when it knows them all" {
+    let lead = inside([folder("Later"), item("a.jpg"), item("b.jpg"), item("notes.txt"), item(".hidden")])
+    assert (lead.folders.room() ?? grayscale.folders.Room { path: [] }).lead() == "1 folder, 2 pictures and 1 file, on attic-nas"
+    let s = inside([item("a.jpg"), item("notes.txt")])
+    let .Some(room) = s.folders.room() else { assert false; return }
+    assert room.lead() == "1 picture and 1 file, 800 KB, on attic-nas" && room.title() == "Harbour"
+    told(mut s, .Folders(.Search("note")))
+    assert (s.folders.room() ?? grayscale.folders.Room { path: [] }).lead() == "1 of 2 match, on attic-nas"
+    let empty = inside([])
+    assert (empty.folders.room() ?? grayscale.folders.Room { path: [] }).lead() == "On attic-nas"
+}
+
+test "arrows walk folders side by side, and every kind of file has a plain name" {
+    let items = [folder("f${10 + i}") for i in 0..5]
+    items.push(item("notes.txt"))
+    let s = inside(move items)
+    let .Some(room) = s.folders.room() else { assert false; return }
+    assert room.abreast == 3
+    for (across, down, name) in [(0i64, 1i64, "f10"), (1, 0, "f11"), (1, 0, "f12"), (0, 1, "f14"), (0, 1, "notes.txt"), (0, -1, "f13"), (0, -1, "f10")] {
+        told(mut s, .Folders(.Step { across, down }))
+        assert at(s) == name
+    }
+    assert [grayscale.folders.kind_name(name) for name in ["a.PDF", "b.jpg", "c.tar", "d.key", "Makefile", "e.sh", "f.verylongending"]] == ["PDF", "Picture", "Archive", "KEY file", "File", "Code", "File"]
+}
+
+test "the grid stays as it was behind an open picture, and a small preview grows straight to full size" {
+    let s = inside(pictures(12))
+    let before = s.folders.room() ?? grayscale.folders.Room { path: [] }
+    let (across, tile) = (before.across, before.tile)
+    told(mut s, .Folders(.Press(below(HARBOUR, "p1003.jpg"))))
+    assert s.world.is_folded() && s.folders.is_viewing()
+    assert s.folders.room() is .Some(room) && room.across == across && room.tile == tile
+    let (w, h) = grayscale.folders.whole_of(160, 107, 2_800_000)
+    let (wide, tall) = grayscale.folders.fitted(s.world, w, h)
+    let (room_w, room_h) = grayscale.folders.frame(s.world)
+    assert std.f32.abs(wide - room_w) < 1.0 || std.f32.abs(tall - room_h) < 1.0
+    assert grayscale.folders.whole_of(64, 64, 900) == (64, 64)
 }

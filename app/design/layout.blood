@@ -8,7 +8,7 @@ priv const LABELS: f32 = 104.0
 pub struct Room { pub width: f32, pub pad: f32, pub height: f32 }
 
 pub fn World.room<Msg>(w: World, mut v: ui.View<Msg>) -> Room {
-    let bar = w.eased(mut v, "sidebar-width", w.window.w - w.page_width())
+    let bar = w.eased(mut v, "sidebar-width", w.window.w - w.resting_width())
     let pad = w.eased(mut v, "page-margin", w.page_pad())
     Room { width: std.f32.clamp(w.window.w - bar - 2.0 * pad, 1.0, WIDEST), pad, height: w.page_height() }
 }

@@ -58,17 +58,34 @@ pub fn menu_height(items: u64) -> f32 { ITEM * items.to_f32() + ROUND * 2.0 }
 
 pub fn menu_item_id(menu: ui.Id, at: u64) -> ui.Id { menu.child("menu").child("hang").child("edge").child("panel").index(at) }
 
-pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, corner: Corner, width: f32, below: f32, items: Vec<Item>, up: bool = false) {
+priv const MARGIN: f32 = 8.0
+
+@derive(Copy, Eq, Show)
+pub struct Berth { pub across: f32, pub down: f32, pub up: bool = false }
+
+pub fn berth(at: ui.Rect, window: ui.Size, corner: Corner, menu: ui.Size, below: f32) -> Berth {
+    let usual = if corner is .Left { REACH - ROUND - ITEM_PAD } else { EDGE - REACH }
+    let left = at.x + (if corner is .Left { usual } else { at.w + usual - menu.w })
+    let shift = std.f32.max(std.f32.min(window.w - MARGIN - menu.w - left, 0.0), MARGIN - left)
+    let across = usual + shift
+    if at.y + below + menu.h <= window.h - MARGIN { return Berth { across, down: below } }
+    if at.y - menu.h >= MARGIN { return Berth { across, down: 0.0, up: true } }
+    Berth { across, down: std.f32.max(std.f32.max(window.h - MARGIN, menu.h + MARGIN) - at.y, 0.0), up: true }
+}
+
+pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, corner: Corner, width: f32, below: f32, items: Vec<Item>) {
     let open = t.open == menu
     let grown = v.spring("grown", if open { 1.0 } else { 0.0 }, GROW)
     if grown < 0.02 { return }
     let height = menu_height(items.len())
     let left = corner is .Left
+    let window = ui.Size { w: v.width(), h: v.height() }
+    let berth = if t.moored == menu { berth(t.mooring, window, corner, ui.Size { w: width, h: height }, below) } else { Berth { across: if left { REACH - ROUND - ITEM_PAD } else { EDGE - REACH }, down: below } }
     if open { backdrop(mut v) }
-    v.col("menu", ui.Box { w: if left { .Fixed(0.0) } else { .Fill }, h: .Fixed(0.0), align: .End, pad: ui.Insets { top: below } }) { mut v =>
-        v.row("hang", ui.Box { w: .Fixed(if left { ROUND + ITEM_PAD - REACH } else { 0.0 }), h: .Fixed(0.0) }) { mut v =>
-            if !left { v.spacer("out", .Fixed(EDGE - REACH), .Fixed(1.0)) }
-            v.col("edge", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0), align: if left { .Start } else { .End }, justify: if up { .End } else { .Start } }) { mut v =>
+    v.col("menu", ui.Box { w: if left { .Fixed(0.0) } else { .Fill }, h: .Fixed(0.0), align: .End, pad: ui.Insets { top: berth.down } }) { mut v =>
+        v.row("hang", ui.Box { w: .Fixed(std.f32.max(-berth.across, 0.0)), h: .Fixed(0.0) }) { mut v =>
+            if berth.across > 0.0 { v.spacer("out", .Fixed(berth.across), .Fixed(1.0)) }
+            v.col("edge", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0), align: if left { .Start } else { .End }, justify: if berth.up { .End } else { .Start } }) { mut v =>
                 let style = v.style(ui.Style { opacity: ui.clamp01(grown * 1.4), clip_children: grown < 0.999, ..t.raised_style() })
                 let shape = ui.Box { w: .Fixed(width), h: .Fixed(ITEM + (height - ITEM) * grown), pad: ui.Insets.all(ROUND), style }
                 v.col("panel", shape) { mut v =>

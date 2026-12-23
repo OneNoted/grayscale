@@ -31,8 +31,17 @@ pub fn Item.of(found: tailscale.RemoteItem) -> Item {
     }
 }
 
-pub fn shown_name(share: str) -> str {
-    if share.is_empty() { return "" }
-    let first = std.text.decode_char(share, 0).len
-    "${std.text.upper(share[0..first])}${share[first..share.len()]}"
+priv const CALLED: [(str, str); 12] = [
+    (" pdf ", "PDF"), (" mp4 m4v mov mkv avi webm ogv ", "Film"), (" mp3 flac ogg oga opus m4a wav aac ", "Sound"), (" zip gz tgz xz zst bz2 7z rar tar jar ", "Archive")
+    (" iso img dmg ", "Disk image"), (" deb rpm apk exe msi ", "Installer"), (" doc docx odt rtf pages ", "Document"), (" xls xlsx ods csv numbers ", "Spreadsheet")
+    (" ppt pptx odp ", "Slides"), (" sh bash zsh fish py rb js ts rs go c h cpp java lua blood ", "Code"), (" txt md log conf ini cfg toml yaml yml json xml html css ", "Text")
+    (" ttf otf woff woff2 ", "Font")
+]
+
+pub fn kind_name(name: str) -> str {
+    let ending = ending_of(name)
+    if ending.is_empty() { return "File" }
+    if PICTURES.contains(" $ending ") { return "Picture" }
+    for one in CALLED { if one.0.contains(" $ending ") { return one.1.clone() } }
+    if ending.len() < 7 { "${std.text.upper(ending)} file" } else { "File" }
 }

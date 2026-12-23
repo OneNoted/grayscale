@@ -111,10 +111,17 @@ pub fn State.plan(mut s: State, w: grayscale.World) {
         let .Some(item) = room.item(choice) else { continue }
         sources.push(.Shared(room.path_to(item.name)))
     }
+    let near: Option<Source> = match room.shown_beside(w) { .Some(item) => if item.kind is .Words { .Some(.Shared(room.path_to(item.name))) } else { .None }, .None => .None }
     let keys = [key_of(source) for source in sources]
+    if near is .Some(source) { keys.push(key_of(source)) }
     s.call_off { errand => errand.fills() is .Some(source) && !keys.contains(key_of(source)) }
     s.freed.append_copy(s.album.trim(keys))
+    for key in s.album.excerpts.keys() { if !keys.contains(key) { let _ = s.album.excerpts.remove(key) } }
     if s.is_viewing() { return }
+    if near is .Some(source) {
+        let key = key_of(source)
+        if !s.album.excerpts.contains(key) && !s.album.fates.contains(key) && !s.running.any({ glance => glance.errand.fills() is .Some(_) }) { s.begin(.Excerpt { source: source.clone(), name: if source is .Shared(path) { path[path.len() - 1].clone() } else { key } }) }
+    }
     for sharp in [false, true] {
         for i in 0..sources.len() {
             if s.running.len() >= HANDS { return }

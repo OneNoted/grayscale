@@ -46,6 +46,8 @@ pub enum Msg {
     Climb { to: u64 }
     Again
     Press { path: Vec<str> }
+    Look { path: Vec<str> }
+    Unpoint
     PressCurrent
     Step { across: i64, down: i64 }
     Search { query: str }

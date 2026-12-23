@@ -5,6 +5,7 @@ priv const BETWEEN: f32 = 36.0
 priv const LEAST: f32 = 560.0
 priv const FEW: u64 = 12
 priv const CELL: f32 = 276.0
+priv const MOST_TALL: u64 = 8
 priv const APART: f32 = 24.0
 priv const HEAD: f32 = 30.0
 priv const ABOUT: f32 = 26.0
@@ -57,12 +58,14 @@ priv fn draw_lists(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme, 
     if w.watch.failed { t.trouble(mut v, "unread", .Failed, .Danger, "Can’t see what is open on this computer", "Its list of open ports can’t be read.") { _v => () } }
     if !tall.is_empty() {
         let running = !tall.any({ share => !(share.about.life is .Running) })
+        let shown = if all && tall.len() > MOST_TALL + 2 { MOST_TALL } else { tall.len() }
         let moves = rises(w, "rows", tall.len().to_f32() * SHARE, mut v)
         v.col("shares", ui.Box {}) { mut v =>
             t.heading(mut v, "head", if internet { "Public" } else if running { "Running" } else { "Shared from here" }, "${tall.len()}") { _v => () }
-            for share in tall { draw_share(share, s, w, t, width, moves, mut v) }
+            for i in 0..shown { draw_share(tall[i], s, w, t, width, moves, mut v) }
+            if shown < tall.len() { draw_rest(tall.len() - shown, .Step(.Tailnet), t, mut v) }
         }
-        above += HEAD + APART + SHARE * tall.len().to_f32()
+        above += HEAD + APART + SHARE * shown.to_f32()
     }
     if internet && !g.maybe.is_empty() {
         v.col("maybe", ui.Box { style: rising(w, "maybe", above, mut v) }) { mut v =>

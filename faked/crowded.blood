@@ -1,0 +1,60 @@
+namespace faked
+
+priv const LONG: str = "a very long name that somebody wrote in one go without ever thinking about lists or small windows"
+priv const PLACES: [str; 30] = [
+    "archive", "backups", "books", "camera uploads", "contracts", "design", "documents", "films", "finance", "fonts", "games", "guides", "invoices", "letters", "maps"
+    "media", "minutes", "models", "music", "photos", "plans", "projects", "receipts", "recipes", "recordings", "scans", "slides", "templates", "tickets", "a very long folder name for the whole family"
+]
+priv const HOLDERS: [str; 5] = ["attic-nas", "kettle", "lantern", "forge-1", "gauge"]
+priv const ENDINGS: [str; 12] = ["pdf", "txt", "md", "docx", "xlsx", "zip", "mp4", "flac", "sh", "json", "iso", "key"]
+priv const TOPICS: [str; 10] = ["boat plan", "harbour rules", "invoice", "lighthouse visit", "meeting notes", "packing list", "regatta results", "ferry timetable", "insurance", "garden sketch"]
+
+priv fn crowded(mut w: World) {
+    homelab(mut w)
+    w.waiting = []
+    for i in 0..60u64 {
+        let ending = if i % 3 != 2 { "jpg" } else { ENDINGS[i / 3 % 12] }
+        let name = if i % 11 == 3 { "$LONG ${i + 1}.$ending" } else if ending == "jpg" { "IMG_${2041 + i}.jpg" } else { "${TOPICS[i % 10]} ${i + 1}.$ending" }
+        w.waiting.push(Waiting { name, size: match ending { "txt" | "md" => SOURDOUGH.len(), "sh" => BACKUP.len(), _ => 90_000 + i * 7_919 % 41 * 71_000 } })
+    }
+    let serve = crowded_serve()
+    let drive = crowded_drive()
+    w.accounts[0].serve = serve
+    w.accounts[0].drive = .Some(drive)
+}
+
+priv fn crowded_serve() -> std.json.Value {
+    let tcp = std.json.object()
+    let web = std.json.object()
+    for i in 0..40u64 {
+        let port = if i < 4 { [3000u64, 8443, 5173, 8384][i] } else { 4_100 + i }
+        let https = std.json.object()
+        https.push("HTTPS", .Bool(true))
+        tcp.push(std.text.show(port), https.finish())
+        let handlers = std.json.object()
+        handlers.push(if i % 9 == 8 { "/${LONG.replace(" ", "-")}" } else { "/" }, proxy(if port == 8443 { 4321 } else { port }))
+        let site = std.json.object()
+        site.push("Handlers", handlers.finish())
+        web.push("aurora.finch.example.com:$port", site.finish())
+    }
+    let config = std.json.object()
+    config.push("TCP", tcp.finish())
+    config.push("Web", web.finish())
+    config.finish()
+}
+
+priv fn papers() -> Vec<Item> {
+    let items = [Item { path: "2024" }, Item { path: "2025" }, Item { path: "2026" }, Item { path: "Drafts nobody has looked at since the move to the new house" }, Item { path: "Signed" }, Item { path: "Templates" }].to_vec()
+    for i in 0..60u64 {
+        let ending = ENDINGS[i % 12]
+        let name = if i % 13 == 5 { "$LONG ${i + 1}.$ending" } else { "${TOPICS[i % 10]} ${2020 + i % 7}-${digits(i % 12 + 1, 2)}.$ending" }
+        items.push(Item { path: name, size: .Some(if ending == "md" || ending == "txt" { SOURDOUGH.len() } else if ending == "sh" { BACKUP.len() } else { 4_000 + i * 104_729 % 97 * 210_000 }), inside: if ending == "sh" { .Words(BACKUP) } else if ending == "md" || ending == "txt" { .Words(SOURDOUGH) } else { .Letters }, days: i * i % 900 })
+    }
+    move items
+}
+
+priv fn crowded_drive() -> Drive {
+    let shelves = [Shelf { device: HOLDERS[i % 5].clone(), share: PLACES[i].clone(), files: match PLACES[i] { "documents" => papers(), "photos" => summer(), "archive" => archive(), _ => [] } } for i in 0..30u64]
+    let shares = [Share { name: PLACES[i * 3].clone(), path: "/home/maya/${if i % 4 == 3 { "a folder inside a folder with a name that goes on for quite a while/" } else { "" }}${PLACES[i * 3]}" } for i in 0..8u64]
+    Drive { shares, shelves }
+}

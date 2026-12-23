@@ -3,17 +3,22 @@ namespace grayscale.folders
 @derive(Copy)
 priv struct Spot { x: f32, y: f32, w: f32, h: f32 }
 
+priv const PREVIEW: u64 = 512
+priv const WHOLE_FROM: u64 = 100_000
+
+pub fn whole_of(w: u64, h: u64, bytes: u64) -> (u64, u64) { if std.num.max(w, h) <= PREVIEW && bytes >= WHOLE_FROM { (w * 32, h * 32) } else { (w, h) } }
+
 priv fn between(a: f32, b: f32, part: f32) -> f32 { a + (b - a) * part }
 
-priv fn tile_spot(s: State, subject: Subject, w: grayscale.World, page: f32) -> Option<Spot> {
+priv fn tile_spot(s: State, subject: Subject, w: grayscale.World) -> Option<Spot> {
     let .Some(room) = s.room() else { return .None }
     if !(subject.source is .Shared(_)) { return .None }
     let .Some(choice) = room.choice_named(subject.name) else { return .None }
     if !room.is_picture(choice) { return .None }
-    let y = HEAD + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
-    if y + room.tile < HEAD || y > w.page_height() { return .None }
+    let y = head_height(w) + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
+    if y + room.tile < head_height(w) || y > w.page_height() { return .None }
     let column = ((choice - room.folders) % room.across).to_f32()
-    .Some(Spot { x: (page - w.column()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.tile })
+    .Some(Spot { x: (w.resting_width() - w.room_width()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.tile })
 }
 
 pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
@@ -132,7 +137,7 @@ priv fn draw_picture(s: State, viewer: Viewer, subject: Subject, w: grayscale.Wo
     }
     if viewer.fates.get_view(key) is .Some(fate) && sheet is .None { draw_trouble(fate, subject, t, grown, mut v); return }
     if viewer.is_waiting_for_a_word() && sheet is .None { draw_heavy(subject, t, grown, mut v); return }
-    let (from_w, from_h): (u64, u64) = if sheet is .Some(sheet) { (sheet.from_w, sheet.from_h) } else if shot is .Some(shot) { (shot.from_w, shot.from_h) } else { (0, 0) }
+    let (from_w, from_h): (u64, u64) = if sheet is .Some(sheet) { (sheet.from_w, sheet.from_h) } else if shot is .Some(shot) { whole_of(shot.from_w, shot.from_h, subject.size) } else { (0, 0) }
     let image = if sheet is .Some(sheet) { sheet.image } else if shot is .Some(shot) { shot.image } else { ui.ImageId.none() }
     if image.is_none() || from_w == 0 {
         v.col("coming", ui.Box { align: .Center, pad: ui.Insets { top: middle - 12.0 }, style: v.style(ui.Style { opacity: ui.clamp01(grown) }) }) { mut v => t.spinner(mut v, "busy", 24.0, t.c.muted) }
@@ -140,11 +145,11 @@ priv fn draw_picture(s: State, viewer: Viewer, subject: Subject, w: grayscale.Wo
         let (wide, tall) = fitted(w, from_w, from_h)
         let there = Spot { w: std.f32.min(wide * zoom, room_w), h: std.f32.min(tall * zoom, room_h), x: (page - std.f32.min(wide * zoom, room_w)) * 0.5, y: middle - std.f32.min(tall * zoom, room_h) * 0.5 }
         let small = std.f32.min(there.w, there.h) * 0.94
-        let from = tile_spot(s, subject, w, page) ?? Spot { x: (page - small) * 0.5, y: middle - small * 0.5, w: small, h: small }
+        let from = tile_spot(s, subject, w) ?? Spot { x: (page - small) * 0.5, y: middle - small * 0.5, w: small, h: small }
         let spot = Spot { x: between(from.x, there.x, grown), y: between(from.y, there.y, grown), w: between(from.w, there.w, grown), h: between(from.h, there.h, grown) }
         let least = std.f32.max(spot.w / wide, spot.h / tall)
         let scale = std.f32.max(least, zoom * ui.clamp01(grown))
-        let round = v.style(ui.Style { radius: between(10.0, 12.0, grown), corners: .Squircle, clip_children: true, opacity: if tile_spot(s, subject, w, page) is .None { ui.clamp01(grown * 1.5) } else { 1.0 } })
+        let round = v.style(ui.Style { radius: between(10.0, 12.0, grown), corners: .Squircle, clip_children: true, opacity: if tile_spot(s, subject, w) is .None { ui.clamp01(grown * 1.5) } else { 1.0 } })
         v.col("hang", ui.Box { pad: ui.Insets { left: spot.x, top: spot.y } }) { mut v =>
             let away_x = std.f32.abs(pan_x)
             let away_y = std.f32.abs(pan_y)

@@ -94,13 +94,28 @@ pub fn shown(url: str) -> str {
 
 pub fn opens(entry: tailscale.Served) -> bool { entry.listener is .Web { .. } }
 
+pub fn folder_name(path: str) -> str {
+    let name = grayscale.files.file_name(tailscale.bare(path))
+    if name.is_empty() { "/" } else { move name }
+}
+
 pub fn named(target: tailscale.ServeTarget) -> str {
     match target {
         .Proxy(url) => place_of(url)
-        .Folder(path) => grayscale.files.file_name(tailscale.bare(path))
+        .Folder(path) => folder_name(path)
         .Text(body) => quoted(body)
         .Redirect(url) => place_of(url)
         .Forward(address) => place_of(address)
+    }
+}
+
+pub fn offer_name(offer: exposure.Offer) -> str {
+    match offer {
+        .App(url) => place_of(url)
+        .Folder(path) => folder_name(path)
+        .Text(body) => quoted(body)
+        .Redirect(url) => place_of(url)
+        .Share { name, .. } => name.clone()
     }
 }
 

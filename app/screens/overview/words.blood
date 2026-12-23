@@ -23,7 +23,7 @@ pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
             News { icon: icon_of(w, device.id), title: "A new device joined", fact: "${device.name}, $by${when(w.now, device.joined)}", verb: "Look", ask }
         } else { News { icon: .Devices, title: "${devices.len()} new devices joined", fact: listed([device.name.clone() for device in devices]), verb: "Look", ask } }
         .Public { entries, since } => News {
-            icon: .Globe, title: "Anyone can open ${grayscale.serve.named(entries[0].target)}${if entries.len() > 1 { " and ${entries.len() - 1} more" } else { "" }}"
+            icon: .Globe, title: "Anyone can open ${w.name_of(entries[0])}${if entries.len() > 1 { " and ${entries.len() - 1} more" } else { "" }}"
             fact: "Public for ${grayscale.span((w.now.ns - since.ns) / 1_000_000_000)}", verb: if ask is .Go(_) { "Look" } else { "Make private" }, ask
         }
         .Tunnel(tunnel) => News { icon: .Route, title: "${tunnel_name(tunnel)} is running", fact: "What it shares may be public", verb: "Look", ask }

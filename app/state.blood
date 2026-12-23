@@ -78,6 +78,7 @@ pub enum Msg {
     Uncopy { text: str }
     Lapse { hold: u64 }
     Settle { batch: u64 }
+    Moor { menu: ui.Id, at: ui.Rect }
     OpenFirst
     Seen { on: bool }
 }
@@ -138,6 +139,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Steady { w, h } => if s.world.window.w == w && s.world.window.h == h { s.world.window.resized = false }
         .Rest(count) => s.world.traffic.rested = count
+        .Moor { menu, at } => { s.theme.moored = menu; s.theme.mooring = at }
         .OpenFirst => s.open_first(mut cmds)
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
@@ -253,6 +255,11 @@ priv fn State.make_room(mut s: State) {
     s.world.window.viewing = s.folders.is_viewing()
     s.world.window.resized = false
     s.arrange()
+}
+
+pub fn State.moor(s: State, found: Option<ui.Rect>) -> Option<Msg> {
+    let .Some(at) = found else { return .None }
+    if s.theme.open.is_none() || (s.theme.moored == s.theme.open && s.theme.mooring == at) { .None } else { .Some(.Moor { menu: s.theme.open, at }) }
 }
 
 priv fn State.shut(mut s: State, mut cmds: ui.Cmds<Msg>) {

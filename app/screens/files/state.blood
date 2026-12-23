@@ -36,6 +36,7 @@ pub struct State {
     groups: u64 = 0
     pub leaf: u64 = 0
     pub all_sent: bool = false
+    pub all_folders: bool = false
     pub dialog: Dialog = .None
     pub commands: Vec<Command> = []
     last: u64 = 0
@@ -69,6 +70,7 @@ pub enum Msg {
     Open { path: str }
     Leaf { by: i64 }
     ToggleSent
+    ToggleFolders
     Close
 }
 

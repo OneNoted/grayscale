@@ -18,7 +18,7 @@ test "an ordinary file at the socket path is left alone" {
 }
 
 test "every scene has a name the command line accepts" {
-    for name in ["home", "large", "signed-out", "needs-approval", "stopped", "unhealthy", "guest", "stalled", "old", "eventful", "mullvad", "homelab"] {
+    for name in ["home", "crowded", "large", "signed-out", "needs-approval", "stopped", "unhealthy", "guest", "stalled", "old", "eventful", "mullvad", "homelab"] {
         assert faked.Scene.from_name(name).is_some()
     }
     assert faked.Scene.from_name("harbour").is_none()

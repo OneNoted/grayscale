@@ -1,0 +1,32 @@
+namespace grayscale
+
+priv const KNOWN: [(str, str); 9] = [
+    ("sshd", "SSH"), ("cupsd", "Printing"), ("avahi-daemon", "Discovery"), ("mysqld", "MySQL"), ("mariadbd", "MariaDB")
+    ("mongod", "MongoDB"), ("redis-server", "Redis"), ("valkey-server", "Valkey"), ("kdeconnectd", "KDE Connect")
+]
+
+priv const RUNTIMES: [str; 11] = ["node", "nodejs", "bun", "deno", "vite", "next", "java", "php", "ruby", "python", "python3"]
+
+priv fn runs_anything(program: str) -> bool {
+    for name in RUNTIMES { if name == program { return true } }
+    program.starts_with("python3.")
+}
+
+pub fn capital(word: str) -> str {
+    if word.is_empty() { return "" }
+    let first = std.text.decode_char(word, 0).len
+    "${std.text.upper(word[0..first])}${word[first..word.len()]}"
+}
+
+pub fn program_name(program: str) -> str {
+    for known in KNOWN { if known.0 == program { return known.1.clone() } }
+    capital(program)
+}
+
+pub fn name_for(about: exposure.About, other: str) -> str {
+    if !about.title.is_empty() { return about.title.clone() }
+    if about.folder.starts_with("~/") && runs_anything(about.program) { return files.file_name(about.folder) }
+    if about.program.is_empty() { other.clone() } else { program_name(about.program) }
+}
+
+pub fn World.name_of(w: World, entry: tailscale.Served) -> str { serve.shared_name(serve.joined(entry, w)) }

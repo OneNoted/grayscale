@@ -1,0 +1,51 @@
+namespace grayscale.tests
+
+fn panel_of(at: ui.Rect, corner: grayscale.Corner, menu: ui.Size, berth: grayscale.Berth) -> ui.Rect {
+    let edge = if corner is .Left { at.x + berth.across } else { at.x + at.w + berth.across - menu.w }
+    ui.Rect.new(edge, at.y + berth.down - (if berth.up { menu.h } else { 0.0 }), menu.w, menu.h)
+}
+
+fn is_inside(panel: ui.Rect, window: ui.Size) -> bool { panel.x >= 7.9 && panel.right() <= window.w - 7.9 && panel.y >= 7.9 && panel.bottom() <= window.h + 0.1 }
+
+test "a menu always fits in the window, and opens down where it can" {
+    verify.property(seed: 74, trials: 2_000) { mut t =>
+        let window = ui.Size { w: 480.0 + t.pick(2_000).to_f32(), h: 420.0 + t.pick(1_000).to_f32() }
+        let size = ui.Size { w: 160.0 + t.pick(200).to_f32(), h: grayscale.menu_height(1 + t.pick(10)) }
+        let at = ui.Rect.new(t.pick(window.w.to_u64()).to_f32(), t.pick(window.h.to_u64()).to_f32(), t.pick(400).to_f32(), 20.0 + t.pick(60).to_f32())
+        let corner: grayscale.Corner = if t.pick(2) == 0 { .Left } else { .Right }
+        let berth = grayscale.berth(at, window, corner, size, at.h)
+        is_inside(panel_of(at, corner, size, berth), window) && (at.y + at.h + size.h <= window.h - 8.0) == !berth.up
+    }
+}
+
+fn unfolded(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, menu: ui.Id) -> ui.Rect {
+    told(mut s, .Ask(.Unfold { menu, first: 0, back: ui.Id.none() }))
+    if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
+    assert s.moor(w.rect_of(menu)) is .None
+    w.invalidate()
+    for _ in 0..60 { let _ = ticked(mut w, mut s) }
+    let panel = w.rect_of(menu.child("menu").child("hang").child("edge").child("panel")) ?? ui.Rect.zero()
+    told(mut s, .Ask(.Shut))
+    w.invalidate()
+    for _ in 0..60 { let _ = ticked(mut w, mut s) }
+    panel
+}
+
+test "the menu of every share in sight is whole, the first below its row and the last above it" {
+    let s = serving([shared(8000 + i, "/", false) for i in 0..5])
+    s.world.watch.exposed = .Some(report_of([]))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let rows = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists").child("shares")
+    let window = ui.Size { w: s.world.window.w, h: s.world.window.h }
+    let ups: Vec<bool> = []
+    for i in 0..5u64 {
+        let id = rows.child("share https://$HOST:${8000 + i}/")
+        let row = w.rect_of(id) ?? ui.Rect.zero()
+        assert row.h == 70.0
+        let panel = unfolded(mut w, mut s, id)
+        assert panel.h > 80.0
+        if row.bottom() <= window.h { assert is_inside(panel, window); ups.push(panel.y < row.y) }
+    }
+    assert ups.len() >= 4 && !ups[0] && ups[ups.len() - 1]
+}

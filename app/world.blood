@@ -207,9 +207,11 @@ pub fn World.is_short(w: World) -> bool { w.window.h < 600.0 }
 
 pub fn World.page_width(w: World) -> f32 { w.window.w - (if w.is_folded() { RAIL } else { SIDEBAR }) }
 
-pub fn World.page_pad(w: World) -> f32 { if w.page_width() < 768.0 { 24.0 } else { 32.0 } }
+pub fn World.page_pad(w: World) -> f32 { if w.resting_width() < 768.0 { 24.0 } else { 32.0 } }
 
-pub fn World.room_width(w: World) -> f32 { std.f32.clamp(w.page_width() - 2.0 * w.page_pad(), 1.0, WIDEST) }
+pub fn World.resting_width(w: World) -> f32 { w.window.w - (if w.window.folded || w.is_narrow() { RAIL } else { SIDEBAR }) }
+
+pub fn World.room_width(w: World) -> f32 { std.f32.clamp(w.resting_width() - 2.0 * w.page_pad(), 1.0, WIDEST) }
 
 pub fn World.page_height(w: World) -> f32 {
     if w.link is .Lost { w.window.h - BANNER } else { w.window.h }

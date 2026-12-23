@@ -56,6 +56,7 @@ priv fn show(mut state: State, lines: Lines, mut halts: Halts, mut looks: Halts,
         hand_over(mut state, lines, mut halts, options)
         for command in std.mem.replace(mut state.folders.commands, []) { looks.mind(lines.peeks, command) }
         clear_away(std.mem.replace(mut state.folders.freed, []), mut runner)
+        if state.moor(place_of(mut runner, state.theme.open)) is .Some(moor) { let _ = runner.send(mut state, ui.app.MAIN, moor, update) }
         if play.is_on() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
     }
     lines.window.with { w => w.store(0, .Release) }
@@ -65,6 +66,18 @@ priv fn show(mut state: State, lines: Lines, mut halts: Halts, mut looks: Halts,
     clear_away(std.mem.replace(mut state.folders.freed, []), mut runner)
     runner.close()
     closing
+}
+
+priv fn place_of(mut runner: ui.app.Runner<ui.app.Main, Msg>, id: ui.Id) -> Option<ui.Rect> {
+    if id.is_none() { return .None }
+    let .Some(slot) = runner.find_slot(ui.app.MAIN) else { return .None }
+    let place: Option<ui.Rect> = .None
+    let leased = runner.take_slot(slot)
+    if move leased is .Some(lease) {
+        place = lease.session.scene.rect_of(id)
+        runner.restore_slot(slot, move lease)
+    }
+    place
 }
 
 fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, move state: State) -> u8

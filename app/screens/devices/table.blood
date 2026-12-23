@@ -47,7 +47,7 @@ priv fn path_of(peer: tailscale.Peer, w: grayscale.World) -> (str, grayscale.Ink
     if grayscale.talking(peer) { grayscale.connection(peer) } else { ("", .Muted) }
 }
 
-priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: [f32], span: grayscale.TimeSpan, below: f32, mut v: ui.View<Msg>) {
+priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: [f32], span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
     let (path, ink) = path_of(peer, w)
     let (offer, offer_ink) = offers(peer, w)
     let about = system(peer, w)
@@ -81,7 +81,7 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
                     if cells[8] > GAP { t.cell(mut v, "up", cells[8], grayscale.speed_words(sample.up), .Fact, .Muted, true) }
                 } else if !rate.is_empty() && !over { t.cell(mut v, "total", tail, rate, .Fact, .Secondary, true) }
             }
-            if over { signs(peer, w, t, id, side, if now is .Some(_) && !crowded { cells[7] + cells[8] } else { 0.0 }, below, mut v) }
+            if over { signs(peer, w, t, id, side, if now is .Some(_) && !crowded { cells[7] + cells[8] } else { 0.0 }, mut v) }
         }
     }
 }
@@ -92,11 +92,10 @@ priv fn cell(key: str, width: f32, words: str, kind: grayscale.Type, ink: graysc
     v.row(key, ui.Box { w: .Fixed(width) }) { mut v => t.cell(mut v, "words", width - GAP, words, kind, ink) }
 }
 
-priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, row: ui.Id, side: ui.Id, after: f32, below: f32, mut v: ui.View<Msg>) {
+priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, row: ui.Id, side: ui.Id, after: f32, mut v: ui.View<Msg>) {
     let items = [grayscale.Item { words: "Show details", ask: .Reveal(peer.id.clone()) }].to_vec()
     for deed in deeds(peer, w) { if deed.task.busy.is_empty() { items.push(grayscale.Item { words: deed.task.words.clone(), ask: deed.ask.clone() }) } }
     items.append_move(more_items(peer, w))
-    let up = below < grayscale.TABLE_ROW + grayscale.menu_height(items.len()) + 8.0
     let more = side.child("buttons").child("more").child("button")
     let back = if v.is_hovered(more) { ui.Id.none() } else { row }
     v.stack("side", ui.Box { h: .Fill }) { mut v =>
@@ -107,6 +106,6 @@ priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, row:
             }
             t.sign(mut v, "more", .More, "What you can do", .Ask(.Unfold { menu: side, first: 0, back }))
         }
-        t.menu_from(mut v, side, .Right, 236.0, if up { std.f32.max(below - 8.0, 0.0) } else { grayscale.TABLE_ROW }, items, up)
+        t.menu_from(mut v, side, .Right, 236.0, grayscale.TABLE_ROW, items)
     }
 }

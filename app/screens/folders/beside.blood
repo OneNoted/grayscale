@@ -1,0 +1,67 @@
+namespace grayscale.folders
+
+priv const INNER: f32 = PANE - 40.0
+priv const LINE_TALL: f32 = 15.0
+priv const PRINT: f32 = 10.0
+
+pub fn draw_print<M>(words: Words, size: ui.Size, print: f32, tall: f32, t: grayscale.Theme, mut v: ui.View<M>) {
+    let across = (size.w / v.measure_text("0", ui.Font.sized(print, ui.FACE_MONO))).to_u64()
+    let most = (size.h / tall).to_u64()
+    for i in 0..std.num.min(most, words.lines.len()) {
+        let line = words.lines[i]
+        let end = std.num.min(line.to.to_u64(), words.text.floor_char_boundary(std.num.min(line.from.to_u64() + across, words.text.len())))
+        v.row_ix(i, ui.Box { h: .Fixed(tall), align: .Center }) { mut v => draw_strip(words, Strip { line: i.to_u32(), from: line.from, to: end.to_u32() }, print, tall, t, mut v) }
+    }
+    v.decorative()
+}
+
+priv fn draw_beside(room: Room, item: Item, s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let path = room.path_to(item.name)
+    let key = key_of(.Shared(path.clone()))
+    let tall = std.f32.clamp(w.page_height() - 420.0, 120.0, 460.0)
+    let age = if item.changed == 0 { "" } else { w.from_when(std.time.Timestamp { ns: item.changed }) }
+    let x = f.fetching(path)
+    let busy = if x is .Some(going) && !going.is_over() { going.value() } else { "" }
+    v.col("detail", ui.Box { w: .Fixed(PANE), h: .Fill, gap: 14.0, pad: ui.Insets { left: 20.0 - grayscale.EDGE, right: 20.0 - grayscale.EDGE, top: 16.0, bottom: 16.0 } }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
+            t.short_name(mut v, "name", item.name, .Strong, .Text, INNER - 40.0)
+            t.sign(mut v, "close", .Close, "Close", .Unpoint, .Below)
+        }
+        v.col("frame", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+            let id = v.scope_id().child("sheet")
+            let style = v.style(ui.Style { radius: 12.0, corners: .Squircle, clip_children: true, focus_for: id, bg: .Some(t.c.canvas), pressed_bg: .Some(t.c.pressed) })
+            v.stack("sheet", ui.Box { w: .Fixed(INNER), h: .Fixed(tall), style }) { mut v =>
+                v.on_click(.Look(path.clone()))
+                v.describe(0, "Look at ${item.name}")
+                if s.album.excerpts.get_view(key) is .Some(words) && !words.text.trim().is_empty() {
+                    v.col("print", ui.Box { pad: ui.Insets.all(14.0) }) { mut v =>
+                        let across = ((INNER - 28.0) / v.measure_text("0", ui.Font.sized(PRINT, ui.FACE_MONO))).to_u64()
+                        let strips = words.wrapped(std.num.max(across, 8))
+                        for i in 0..std.num.min(strips.len(), ((tall - 28.0) / LINE_TALL).to_u64()) { v.row_ix(i, ui.Box { h: .Fixed(LINE_TALL), align: .Center }) { mut v => draw_strip(words, strips[i], PRINT, LINE_TALL, t, mut v) } }
+                        v.decorative()
+                    }
+                } else if !(item.kind is .Words) || s.album.fates.contains(key) || s.album.excerpts.contains(key) {
+                    v.col("plain", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+                        t.icon(mut v, "icon", sign_for(item.name), 40.0, t.c.muted)
+                        t.word(mut v, "kind", if item.size == 0 { "Empty" } else { kind_name(item.name) }, .Fact, .Muted)
+                        v.decorative()
+                    }
+                }
+            }
+            grayscale.takes_ring(mut v)
+        }
+        v.col("facts", ui.Box {}) { mut v =>
+            t.fact_line(mut v, "kind", "Kind", kind_name(item.name))
+            t.fact_line(mut v, "size", "Size", grayscale.bytes(item.size.to_f64()))
+            t.fact_line(mut v, "changed", "Changed", age)
+        }
+        v.col("tasks", ui.Box {}) { mut v =>
+            t.task(mut v, "look", grayscale.Task { icon: .Search, words: "Look closer", keys: "Enter" }, .Folders(.Look(path.clone())))
+            if x is .Some(done) && done.stage is .Over(.Saved(copy)) { t.task(mut v, "open", grayscale.Task { icon: .Check, words: "Open the saved copy" }, .Files(.Open(copy.clone()))) }
+            else { t.task(mut v, "save", grayscale.Task { icon: .Download, words: "Save to ${f.places.title(f.places.saves)}", busy }, .Files(.Fetch { at: s.at.clone(), path: path.clone(), size: item.size })) }
+            let other = open_item(path, s)
+            t.task(mut v, "elsewhere", grayscale.Task { icon: .External, words: other.words.clone() }, other.ask.clone())
+            t.task(mut v, "copy", grayscale.Task { icon: .Copy, words: if w.copied == tailscale.web_address(s.at, path) { "Copied" } else { "Copy the address" } }, .Copy(tailscale.web_address(s.at, path)))
+        }
+    }
+}

@@ -51,6 +51,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Open(path) => return [.Run(.Files(.Open(move path)))]
         .Leaf(by) => s.turn_leaf(by, w)
         .ToggleSent => s.all_sent = !s.all_sent
+        .ToggleFolders => s.all_folders = !s.all_folders
         .Close => s.dialog = .None
     }
     []

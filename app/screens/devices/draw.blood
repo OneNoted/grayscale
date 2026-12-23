@@ -72,7 +72,7 @@ priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: [f32
             for line in at.first..at.end {
                 match s.lines[line] {
                     .Heading { group, count } => draw_group(s, w, group, count, t, mut v)
-                    .Device(index) => draw_device(s, devices[index], w, t, cells, span, height - line.to_f32() * grayscale.TABLE_ROW + offset, mut v)
+                    .Device(index) => draw_device(s, devices[index], w, t, cells, span, mut v)
                 }
             }
         }
