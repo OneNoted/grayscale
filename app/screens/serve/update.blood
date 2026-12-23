@@ -12,7 +12,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Confirm => return s.submit(w, true)
         .Reconsider => s.with_form { mut form => form.stage = .Filling }
         .Remove(entry) => return s.change(.Remove(move entry))
-        .Restore(entry) => return s.change(.Restore(move entry))
+        .Restore(removed) => if s.is_public_port(removed.entry) { s.dialog = .Restore(move removed) } else { return s.change(.Restore(move removed)) }
+        .RestorePublic(removed) => return s.change(.Restore(move removed))
         .AskPublish(entry) => s.dialog = .Publish(move entry)
         .Publish(entry) => return s.change(.Publish { entry: move entry, public: true })
         .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
@@ -29,6 +30,7 @@ pub fn State.with_form(mut s: State, edit: |mut Form|) {
             s.dialog = .Add(move form)
         }
         .Publish(entry) => s.dialog = .Publish(move entry)
+        .Restore(removed) => s.dialog = .Restore(move removed)
         .None => {}
     }
 }
@@ -59,22 +61,18 @@ priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
 
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     if !(w.journey() is .Connected) || !shown { return [] }
-    if s.tailnet != w.known.tailnet {
-        s.tailnet = w.known.tailnet.clone()
-        s.shares = .Unread
-    }
     if s.changing { [] } else { [.Run(.Serve(.Read))] }
 }
 
 pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move answer {
-        .Shares(entries) => if !s.changing { s.shares = .Ready(move entries) }
+        .Shares(entries) => s.shares = .Ready(move entries)
         .Unread(why) => if !(s.shares is .Ready(_)) { s.shares = .Failed(move why) }
-        .Changed { change, entries } => {
+        .Changed { change, entries, removed } => {
             s.changing = false
             s.shares = .Ready(move entries)
             s.dialog = .None
-            return report(change, w)
+            return s.report(change, removed, w)
         }
         .Refused { change, refusal } => {
             s.changing = false
@@ -84,14 +82,22 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Ve
     []
 }
 
-priv fn report(change: Change, w: grayscale.World) -> Vec<grayscale.Ask> {
+priv fn State.report(s: State, change: Change, removed: Option<tailscale.Removed>, w: grayscale.World) -> Vec<grayscale.Ask> {
     match change {
         .Add(entry) => {
             let address = url(entry, w)
             [.Say { words: "Shared at ${address}", ink: .Success, offer: .Some(grayscale.Offer { label: "Copy", icon: .Copy, ask: .Copy(address) }) }]
         }
-        .Restore(entry) => [.Say { words: "Sharing ${url(entry, w)} again.", ink: .Success, offer: .None }]
-        .Remove(entry) => [.Say { words: "Stopped sharing ${url(entry, w)}", ink: .Success, offer: .Some(grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Restore(entry.clone())) }) }]
+        .Restore(back) => {
+            let address = url(back.entry, w)
+            if !back.entry.funnel || s.is_public_port(back.entry) { return [.Say { words: "Sharing ${address} again.", ink: .Success, offer: .None }] }
+            let publish = grayscale.Offer { label: "Make public", icon: .Globe, ask: .Serve(.AskPublish(back.entry.clone())) }
+            [.Say { words: "Shared again, only with your tailnet.", ink: .Success, offer: .Some(publish) }]
+        }
+        .Remove(entry) => {
+            let undo: Option<grayscale.Offer> = match removed { .Some(gone) => .Some(grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Restore(gone.clone())) }), .None => .None }
+            [.Say { words: "Stopped sharing ${url(entry, w)}", ink: .Success, offer: move undo }]
+        }
         .Publish { entry, public } => {
             let port = entry.listener.port()
             [.Say { words: if public { "Anyone on the internet can now open port ${port}." } else { "Only your tailnet can open port $port now." }, ink: .Success, offer: .None }]

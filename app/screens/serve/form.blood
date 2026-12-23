@@ -115,7 +115,7 @@ pub fn Form.check(f: Form, w: grayscale.World, entries: Vec<tailscale.Served>) -
             .Tcp { .. } => return .Err(Problem { spot: .Port, words: "Port $port already forwards to another service. Choose another port." })
             .Web { mount: taken, https, .. } => {
                 if https != w.known.https { return .Err(Problem { spot: .Port, words: "Port $port already uses ${if https { "HTTPS" } else { "HTTP" }}. Choose another port." }) }
-                if bare(taken) == bare(mount) { return .Err(Problem { spot: .Path, words: "Something is already shared at this address. Choose another path or port." }) }
+                if tailscale.bare(taken) == tailscale.bare(mount) { return .Err(Problem { spot: .Path, words: "Something is already shared at this address. Choose another path or port." }) }
             }
         }
     }
@@ -129,8 +129,6 @@ pub fn public_ports(w: grayscale.World) -> str {
     spans.truncate(spans.len() - 1)
     if spans.is_empty() { "Public sharing only works on port $last." } else { "Public sharing only works on ports ${std.text.join(spans, ", ")} and $last." }
 }
-
-priv fn bare(mount: str) -> str { if mount.ends_with("/") { mount[0..mount.len() - 1].clone() } else { mount.clone() } }
 
 priv fn app_target(words: str) -> Result<tailscale.ServeTarget, str> {
     if port_from(words) is .Some(port) { return .Ok(.Proxy("http://127.0.0.1:$port")) }

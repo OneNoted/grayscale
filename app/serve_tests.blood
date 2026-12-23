@@ -128,18 +128,32 @@ test "a conflict refreshes the list and keeps what was typed" {
     assert changes(s).len() == 1
 }
 
-test "removing offers Undo" {
-    let entry = shared(443, "/", true)
+fn undoing_removal(entry: tailscale.Served, left: Vec<tailscale.Served>) -> grayscale.State {
     let s = serving([entry.clone()])
     told(mut s, .Serve(.Remove(entry.clone())))
     let job = changes(s)[0].clone()
-    finished(mut s, job, .Serve(.Changed { change: .Remove(entry.clone()), entries: [] }))
-    let .Some(toast) = s.toast else { assert false; return }
-    let .Some(offer) = toast.offer else { assert false; return }
-    assert offer.label == "Undo"
+    let removed = tailscale.Removed { entry: entry.clone(), handler: "{}", port: "{}" }
+    finished(mut s, job, .Serve(.Changed { change: .Remove(entry.clone()), entries: left.clone(), removed: .Some(removed) }))
     s.jobs = []
-    told(mut s, .Ask(offer.ask.clone()))
-    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Restore(entry) })]
+    let undo: Option<grayscale.Ask> = if s.toast is .Some(toast) && toast.offer is .Some(offer) && offer.label == "Undo" { .Some(offer.ask.clone()) } else { .None }
+    if move undo is .Some(ask) { told(mut s, .Ask(move ask)) }
+    move s
+}
+
+test "removing offers Undo" {
+    let entry = shared(443, "/", true)
+    let s = undoing_removal(entry, [])
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Restore(tailscale.Removed { entry: entry.clone(), handler: "{}", port: "{}" }) })]
+    finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Restore(tailscale.Removed { entry, handler: "{}", port: "{}" }), entries: [shared(443, "/", false)] }))
+    assert s.toast is .Some(toast) && toast.words == "Shared again, only with your tailnet." && toast.offer is .Some(offer) && offer.label == "Make public"
+}
+
+test "Undo asks before it shares on a port that is public" {
+    let s = undoing_removal(shared(443, "/docs", false), [shared(443, "/", true)])
+    assert changes(s).is_empty()
+    let .Restore(removed) = s.serve.dialog else { assert false; return }
+    told(mut s, .Serve(.RestorePublic(removed.clone())))
+    assert changes(s).len() == 1
 }
 
 test "entries are grouped by port and a running command can’t be changed" {
@@ -150,4 +164,16 @@ test "entries are grouped by port and a running command can’t be changed" {
     assert list[0].is_public()
     assert list[1].can_change() && list[1].can_publish()
     assert !list[2].can_change() && !list[2].can_publish()
+}
+
+test "a list read before a change never brings the old one back" {
+    let s = serving([shared(443, "/", false)])
+    synced(mut s, same(s).status.clone())
+    let early = ticket_of(s, .Serve(.Read))
+    assert early != 0
+    told(mut s, .Serve(.Publish(shared(443, "/", false))))
+    let job = changes(s)[0].clone()
+    finished(mut s, job, .Serve(.Changed { change: .Publish { entry: shared(443, "/", false), public: true }, entries: [shared(443, "/", true)] }))
+    returned(mut s, early, .Serve(.Shares([shared(443, "/", false)])))
+    assert s.serve.entries()[0].funnel
 }
