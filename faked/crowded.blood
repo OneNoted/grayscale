@@ -9,6 +9,11 @@ priv const HOLDERS: [str; 5] = ["attic-nas", "kettle", "lantern", "forge-1", "ga
 priv const ENDINGS: [str; 12] = ["pdf", "txt", "md", "docx", "xlsx", "zip", "mp4", "flac", "sh", "json", "iso", "key"]
 priv const TOPICS: [str; 10] = ["boat plan", "harbour rules", "invoice", "lighthouse visit", "meeting notes", "packing list", "regatta results", "ferry timetable", "insurance", "garden sketch"]
 
+priv const ODD: [(str, u64); 6] = [
+    ("harbour from the train.jpg", 200_000), ("regatta poster.jpg", 3_000_000), ("lighthouse scan.jpg", 24_000_000), ("old sea chart.jpg", 30_000_000)
+    ("harbour \u{202e}gpj.sh", 300), ("two\nlines\u{7}.txt", 600)
+]
+
 priv fn crowded(mut w: World) {
     homelab(mut w)
     w.waiting = []
@@ -17,6 +22,7 @@ priv fn crowded(mut w: World) {
         let name = if i % 11 == 3 { "$LONG ${i + 1}.$ending" } else if ending == "jpg" { "IMG_${2041 + i}.jpg" } else { "${TOPICS[i % 10]} ${i + 1}.$ending" }
         w.waiting.push(Waiting { name, size: match ending { "txt" | "md" => SOURDOUGH.len(), "sh" => BACKUP.len(), _ => 90_000 + i * 7_919 % 41 * 71_000 } })
     }
+    for i in 0..ODD.len() { w.waiting[if i < 3 { i + 1 } else { i + 3 }] = Waiting { name: ODD[i].0.clone(), size: ODD[i].1 } }
     let serve = crowded_serve()
     let drive = crowded_drive()
     w.accounts[0].serve = serve

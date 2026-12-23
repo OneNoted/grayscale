@@ -94,8 +94,8 @@ test "folders list real files with their sizes and explain what they can’t sho
 }
 
 layer Switching: tailscale.Daemon needs { tailscale.Daemon } {
-    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> tailscale.Ending fails { tailscale.ApiError } {
-        let ending = tailscale.Daemon.download(path, stop, { chunk => on_chunk(chunk) })?
+    fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8], Option<u64>| -> bool) -> tailscale.Ending fails { tailscale.ApiError } {
+        let ending = tailscale.Daemon.download(path, stop, { chunk, size => on_chunk(chunk, size) })?
         tailscale.switch_account("c3d4")?
         ending
     }

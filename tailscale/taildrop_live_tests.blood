@@ -158,8 +158,8 @@ test "looking at the start of a waiting file leaves it waiting" {
                 let go = std.sync.WaitFlag.new()
                 defer go.close()
                 let before = tailscale.waiting_files()?
-                assert (tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? ?? []).len() == 1_000
-                assert (tailscale.read_waiting("ferry-tickets.pdf", 1_000_000, go)? ?? []).len() == 184_320
+                assert tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? is .Some(start) && start.bytes.len() == 1_000 && start.whole == 184_320
+                assert tailscale.read_waiting("ferry-tickets.pdf", 1_000_000, go)? is .Some(all) && all.bytes.len() == 184_320 && all.whole == 184_320
                 assert tailscale.waiting_files()? == before
                 go.notify_all()
                 assert tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? is .None
