@@ -15,7 +15,12 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             let _ = s.list.scroll_to(0)
         }
         .Seek => return [.Focus(field())]
-        .Sort(order) => { s.order = order; s.arrange(w); return [.Focus(field())] }
+        .Sort(order) => {
+            s.order = order
+            s.arrange(w)
+            if s.at is .Some(at) { s.show(at, w) }
+            return [.Focus(field())]
+        }
         .Point(town) => s.pointed = move town
         .Close => {
             s.query = ""
@@ -34,7 +39,10 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             } else if s.plan_at_rest(w).beside(s.rows, at, open) is .Some(to) { s.at = .Some(to); s.show(to, w) }
         }
         .Press(row) => return s.press(row, w)
-        .PressCurrent => if s.at is .Some(at) && at < s.rows.len() { return s.press(s.rows[at].clone(), w) }
+        .PressCurrent => if s.at is .Some(at) && at < s.rows.len() {
+            if s.sees(at, w) { return s.press(s.rows[at].clone(), w) }
+            s.show(at, w)
+        }
         .Scroll(dy) => { s.fold = .None; let _ = s.list.scroll_by(dy) }
         .Measure => {
             if is_measuring(s, w) { s.waiting = []; return [] }
@@ -84,6 +92,12 @@ priv fn State.step(mut s: State, by: i64, w: grayscale.World) {
     if to < 0 || to > last { return }
     s.at = .Some(to.to_u64())
     s.show(to.to_u64(), w)
+}
+
+priv fn State.sees(s: State, row: u64, w: grayscale.World) -> bool {
+    let .Some(slot) = s.plan_at_rest(w).slot(row) else { return true }
+    let middle = slot.y + slot.h * 0.5 - ui.engine.points(s.list.offset())
+    middle >= 0.0 && middle <= list_height(w)
 }
 
 priv fn State.show(mut s: State, row: u64, w: grayscale.World) {

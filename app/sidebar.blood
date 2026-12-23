@@ -155,7 +155,7 @@ priv fn draw_connection(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn World.way_ink(w: World) -> Ink { if w.picked() is .Direct { .Muted } else if w.trouble() is .Some(_) { .Warning } else { .Accent } }
+pub fn World.way_ink(w: World) -> Ink { if w.picked() is .Direct { .Muted } else if w.trouble() is .Some(_) { .Warning } else { .Accent } }
 
 priv fn draw_way(s: State, t: Theme, switches: bool, mut v: ui.View<Msg>) {
     let w = s.world

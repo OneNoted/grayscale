@@ -83,8 +83,7 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     if w.journey() is .SignedOut { out.push(Entry { icon: .Key, title: "Sign in", hint: "Tailscale", ask: .SignIn }) }
     if !(w.journey().has_page()) { out.push(Entry { icon: .Exit, title: "Choose exit node", hint: "Exit nodes", ask: .BrowseExits }) }
     for account in w.others() { out.push(Entry { icon: .Person, title: "Switch to ${grayscale.accounts.title(account)}", hint: account.user.login.clone(), ask: .Accounts(grayscale.accounts.switching(account)) }) }
-    let now = grayscale.exits.now(w)
-    if now.choice { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${now.title}", also: "turn off exit node VPN disable", ask: .Leave(.Straight) }) }
+    if !(w.picked() is .Direct) { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${w.via()}", also: "turn off exit node VPN disable", ask: .Leave(.Straight) }) }
     if w.suggestion() is .Some(best) && !(w.picked() is .Automatic) && grayscale.exits.chooses_by_itself(w.known.version) {
         out.push(Entry { icon: .Exit, title: "Use Tailscale’s pick", hint: w.long_name_of(best), also: "automatic closest nearest exit node VPN on", ask: .Leave(.Automatic) })
     }

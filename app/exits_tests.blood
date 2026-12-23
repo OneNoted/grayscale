@@ -555,3 +555,64 @@ test "a city is picked by the nearest dot, also where cities crowd, and at the e
     }
     assert s.exits.town_under(c, 5.0, c.h - 5.0).is_empty()
 }
+
+test "turning off is offered and works while a switch is still on its way, and after it has failed" {
+    for from in [tailscale.ExitChoice.Direct, .Device("fi-hel-wg-001")] {
+        let s = vpn()
+        prefer(mut s, tailscale.Prefs { exit: from.clone() })
+        s.jobs.clear()
+        choose(mut s, .Country("SE"))
+        let to = tailscale.ExitChoice.Device("se-got-wg-002")
+        assert commands(mut s).contains("Go straight to the internet")
+        told(mut s, .Ask(.Dismiss))
+        assert s.ways_out()[0].words == "Straight to the internet" && !s.ways_out()[0].chosen
+        told(mut s, .Exits(.Step(1)))
+        assert s.exits.rows[s.exits.at ?? 99] is .Straight
+        s.jobs.clear()
+        told(mut s, .Exits(.PressCurrent))
+        assert asked(s) == [grayscale.Job.UseExit { choice: .Direct, before: to.clone() }]
+        finished(mut s, .UseExit { choice: to.clone(), before: from.clone() }, .Changed(tailscale.Prefs { exit: to.clone() }))
+        assert s.toast is .None
+        assert s.world.takes(.Straight)
+        finished(mut s, .UseExit { choice: .Direct, before: to.clone() }, .Failed("Tailscale isn’t answering."))
+        assert lines(s).contains("straight") && commands(mut s).contains("Go straight to the internet")
+    }
+}
+
+test "Enter shows a choice that was scrolled away instead of going there unseen" {
+    let s = travelled(600)
+    s.world.window.h = 480.0
+    s.exits.arrange(s.world)
+    told(mut s, .Exits(.Step(1)))
+    told(mut s, .Exits(.Step(1)))
+    assert s.exits.rows[s.exits.at ?? 99] is .Device { .. }
+    told(mut s, .Exits(.Toggle("false/GE")))
+    s.jobs.clear()
+    told(mut s, .Exits(.Scroll(400.0)))
+    let away = s.exits.list.offset()
+    assert away > 0
+    told(mut s, .Exits(.PressCurrent))
+    assert asked(s).is_empty() && s.exits.list.offset() < away
+    told(mut s, .Exits(.PressCurrent))
+    assert asked(s) == [grayscale.Job.UseExit { choice: .Device("n4"), before: .Direct }]
+}
+
+test "the choice is still in sight after the countries change order" {
+    let s = on_map(vpn())
+    s.world.known.servers = []
+    for i in 0..60u64 {
+        let place = tailscale.Location { country: "Land ${i + 10}", country_code: "L${i + 10}", city: "Town ${i + 10}", city_code: "T${i + 10}", latitude: 55.0 - i.to_f64(), longitude: 20.0 }
+        s.world.known.servers.push(tailscale.Peer { offers_exit: true, location: .Some(place), ..device("land-${i + 10}", "land-${i + 10}", true) })
+    }
+    s.world.window.h = 480.0
+    s.exits.arrange(s.world)
+    told(mut s, .Exits(.Sort(.Near)))
+    told(mut s, .Exits(.Step(-1)))
+    assert s.exits.rows[s.exits.at ?? 0] is .Place(place) && place.title == "Land 69"
+    s.world.relays[0].latitude = -20.0
+    told(mut s, .Exits(.Sort(.Near)))
+    assert s.exits.rows[s.exits.at ?? 0] is .Place(place) && place.title == "Land 69"
+    let .Some(slot) = s.exits.plan_at_rest(s.world).slot(s.exits.at ?? 0) else { assert false; return }
+    let offset = ui.engine.points(s.exits.list.offset())
+    assert slot.y >= offset && slot.y + slot.h <= offset + grayscale.exits.list_height(s.world)
+}

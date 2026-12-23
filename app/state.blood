@@ -416,6 +416,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             let before = s.world.picked()
             s.toast = .None
             s.start_job(.UseExit { choice: move choice, before })
+            s.exits.arrange(s.world)
         }
         .Leave(way) => {
             let settled = s.world.takes(way) && (way is .Straight | .Automatic || (s.world.picked_node() is .Some(node) && node.online))
@@ -583,7 +584,7 @@ priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
-    if job is .UseExit { choice, before } {
+    if job is .UseExit { choice, before } && !s.world.running.any({ ticket => ticket.job is .UseExit { .. } }) {
         let words = match choice {
             .Direct => "Stopped using an exit node."
             .Automatic => "Tailscale now chooses your exit node."
