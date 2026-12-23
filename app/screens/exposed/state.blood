@@ -2,6 +2,7 @@ namespace grayscale.exposed
 
 pub const BUILT: bool = true
 
+@derive(Copy)
 pub struct State { pub open: bool = false }
 
 @derive(Eq)

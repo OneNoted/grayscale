@@ -112,10 +112,10 @@ priv fn draw_place(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.V
 }
 
 priv fn reach_menu(public: bool, entry: Option<tailscale.Served>, w: grayscale.World) -> Vec<grayscale.Item> {
-    let private: grayscale.Ask = match entry { .Some(entry) => .Serve(.Unpublish(entry.clone())), .None => .Serve(.Reach(false)) }
-    let open: grayscale.Ask = match entry { .Some(entry) => .Serve(.AskPublish(entry.clone())), .None => .Serve(.Reach(true)) }
+    let private: grayscale.Ask = match entry { .Some(known) => .Serve(.Unpublish(known.clone())), .None => .Serve(.Reach(false)) }
+    let open: grayscale.Ask = match entry { .Some(known) => .Serve(.AskPublish(known.clone())), .None => .Serve(.Reach(true)) }
     let anyone = if w.known.funnel_ports.is_empty() || !w.known.https { grayscale.Item { words: "Allow public sharing…", note: "Admin console", ask: .OpenPage(ACCESS) } }
-        else if entry is .Some(entry) && !w.known.allows_funnel(entry.listener.port()) { grayscale.Item { words: "Anyone on the internet", note: "Not on this port", ask: .Say { words: public_ports(w), ink: .Accent, offer: .None } } }
+        else if entry is .Some(known) && !w.known.allows_funnel(known.listener.port()) { grayscale.Item { words: "Anyone on the internet", note: "Not on this port", ask: .Say { words: public_ports(w), ink: .Accent, offer: .None } } }
         else { grayscale.Item { words: "Anyone on the internet", chosen: public, ask: if public { .Shut } else { move open } } }
     [grayscale.Item { words: "Only my tailnet", chosen: !public, ask: if public { move private } else { .Shut } }, move anyone]
 }

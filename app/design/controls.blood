@@ -73,22 +73,6 @@ pub struct IconButton {
     pub h: f32 = 32.0
 }
 
-pub fn Theme.icon_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, b: IconButton, move msg: Msg) {
-    let base = ui.Style { focus_for: v.scope_id().child(key).child("button"), border_w: 1.0, border: .Some(ui.Color.clear()), pressed_border: .Some(t.c.focus), ..t.button_style(.Plain, .Ready) }
-    let style = v.style(if b.chosen { ui.Style { bg: .Some(t.c.selected), hover_bg: .Some(t.c.selected), ..base } } else { base })
-    let ink = if b.chosen { t.c.accent } else if b.phase is .Off { t.c.muted } else { t.c.secondary }
-    v.stack(key, ui.Box.fixed(b.w, b.h)) { mut v =>
-        let id = v.scope_id().child("button")
-        v.row("button", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), align: .Center, justify: .Center, style }) { mut v =>
-            if b.phase is .Ready { v.on_click(move msg) }
-            v.describe((if b.phase is .Ready { 0 } else { ui.DISABLED }) | (if b.chosen { ui.SELECTED } else { 0 }), b.name)
-            if b.phase is .Busy { t.spinner(mut v, "busy", 20.0, ink) } else { t.icon(mut v, "icon", b.icon, 20.0, ink) }
-        }
-        if b.phase is .Ready { takes_ring(mut v) }
-        if v.is_hovered(id) { t.tip(mut v, b.name, b.tip, b.w, b.h) }
-    }
-}
-
 pub fn Theme.toggle<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, on: bool, phase: Phase, move msg: Msg) {
     let id = v.scope_id().child(key)
     let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
@@ -108,33 +92,6 @@ pub fn Theme.switch_track<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, slide: f
     v.row(key, ui.Box { w: .Fixed(36.0), h: .Fixed(22.0), align: .Center, pad: ui.Insets { left: 3.0 + 14.0 * slide }, style: track }) { mut v =>
         if phase is .Busy { t.spinner(mut v, "busy", 16.0, ink) }
         else { v.rect("thumb", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(ink), corners: .Circle }) }) }
-    }
-}
-
-@inline
-pub fn Theme.segmented<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, labels: [str], chosen: u64, pick: |u64| -> Msg) {
-    let frame = v.style(ui.Style {
-        bg: .Some(t.c.canvas), border_w: 1.0, border: .Some(t.c.line)
-        radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.all(4.0)
-    })
-    let plain = ui.Style { radius: RADIUS_SMALL, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.c.hover), pressed_bg: .Some(t.c.pressed) }
-    let fill = v.style(ui.Style { radius: RADIUS_SMALL, bg: .Some(t.c.layer), border_w: 1.0, border: .Some(t.c.edge), transition: .Curve(FEEDBACK) })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(36.0), gap: 4.0, align: .Center, style: frame }) { mut v =>
-        for i in 0..labels.len() {
-            let style = v.style(ui.Style { focus_for: v.scope_id().index(i), ..plain })
-            v.stack_ix(i, ui.Box { w: .Hug, h: .Fixed(28.0), style }) { mut v =>
-                v.on_click(pick(i))
-                v.describe(ui.SELECTABLE | (if i == chosen { ui.SELECTED } else { 0 }), labels[i])
-                if i == chosen {
-                    v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: fill })
-                    v.shared("${key}-chosen")
-                }
-                v.row("inner", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-                    t.word(mut v, "label", labels[i], .Label, if i == chosen { .Text } else { .Secondary })
-                }
-            }
-            takes_ring(mut v)
-        }
     }
 }
 

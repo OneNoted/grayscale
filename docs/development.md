@@ -74,7 +74,7 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 `--screen` also opens what a screen can show, such as `files/pebble`, `files/send`, `files/folder`, `services/add` or `devices/attic-nas`.
 
-[Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `setting.blood` for a switch, a choice or a value typed in place, `fold.blood` for what unfolds under a row, `tile.blood`, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu. `boxed.blood` and the pieces only old screens use go away when the last screen has moved.
+[Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `page.blood` for a page and its sections, `row.blood`, `setting.blood` for a switch, a choice or a value typed in place, `fold.blood` for what unfolds under a row, `tile.blood`, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu.
 
 A screen draws a virtual list with `Theme.rolling()`, so the wheel also scrolls when the pointer is on a row. Drawing can’t see which control has the keyboard. A control tells the app with `takes_ring` or `holds`, and a row reads `Theme.held` to show its actions. `Theme.open` is the one menu that is open. A container must never answer a press itself, because that takes the press from the controls inside it.
 

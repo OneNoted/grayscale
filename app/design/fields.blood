@@ -1,12 +1,5 @@
 namespace grayscale
 
-pub fn Theme.field_frame<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, wrong: bool, pad: ui.Insets) -> ui.StyleId {
-    v.style(ui.Style {
-        bg: .Some(t.c.canvas), border_w: if wrong { 2.0 } else { 1.0 }, border: .Some(if wrong { t.c.danger } else { t.c.edge })
-        radius: RADIUS_CONTROL, corners: .Squircle, pad, focus_for: id
-    })
-}
-
 pub fn Theme.field_ink<Msg>(t: Theme, mut v: ui.View<Msg>, empty: bool) -> ui.StyleId {
     v.style(ui.Style {
         font: Type.Body.font(), color: .Some(if empty { t.c.muted } else { t.c.text }), caret_ink: .Some(t.c.accent)

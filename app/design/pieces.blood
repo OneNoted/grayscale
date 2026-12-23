@@ -1,19 +1,5 @@
 namespace grayscale
 
-@inline
-pub fn Theme.strip<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, height: f32, chosen: bool, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
-    let style = v.style(ui.Style {
-        radius: RADIUS_CONTROL, corners: .Squircle, pad: ui.Insets.xy(12.0, 0.0)
-        bg: .Some(if chosen { t.c.selected } else { ui.Color.clear() })
-        hover_bg: .Some(if chosen { t.c.selected } else { t.c.hover })
-        pressed_bg: .Some(if chosen { t.c.selected } else { t.c.pressed }), focus_for: v.scope_id().child(key)
-    })
-    v.row(key, ui.Box { h: .Fixed(height), gap: 12.0, align: .Center, style }) { mut v =>
-        v.on_click(move msg)
-        body(mut v)
-    }
-}
-
 pub fn Theme.fact<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, ink: Ink) {
     v.row(key, ui.Box { pad: ui.Insets.xy(EDGE, 6.0) }) { mut v =>
         v.text_box("name", label, .Fixed(120.0), .Hug, v.style(t.type_style(.Small, .Muted)))
@@ -58,18 +44,6 @@ pub fn Theme.skeleton<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, w: f32, h: f
 }
 
 @inline
-pub fn Theme.empty<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, title: str, words: str, actions: |mut ui.View<Msg>| -> ()) {
-    v.col(key, ui.Box { h: .Fill, justify: .Center, align: .Center }) { mut v =>
-        v.col("inner", ui.Box { max_w: 400.0, gap: 8.0, align: .Center }) { mut v =>
-            t.icon(mut v, "icon", icon, 24.0, t.c.muted)
-            t.centred(mut v, "title", title, 400.0, .Strong, .Text)
-            t.centred(mut v, "words", words, 400.0, .Small, .Secondary)
-            v.row("actions", ui.Box { gap: 8.0, justify: .Center, pad: ui.Insets { top: 8.0 } }) { mut v => actions(mut v) }
-        }
-    }
-}
-
-@inline
 pub fn Theme.blank<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, actions: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box { h: .Fill, justify: .Center, align: .Center, gap: 4.0, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
         t.centred(mut v, "title", title, 360.0, .Label, .Text)
@@ -107,15 +81,3 @@ priv fn broken<Msg>(mut v: ui.View<Msg>, words: str, width: f32, font: ui.Font) 
     move lines
 }
 
-@inline
-pub fn Theme.notice<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, ink: Ink, words: str, actions: |mut ui.View<Msg>| -> ()) {
-    let style = v.style(ui.Style {
-        radius: RADIUS_CONTROL, corners: .Squircle, bg: .Some(ui.Color.over_srgb(t.c.panel, t.ink(ink), 0.08))
-        border_w: 1.0, border: .Some(ui.Color.over_srgb(t.c.panel, t.ink(ink), 0.3)), pad: ui.Insets.xy(12.0, 10.0)
-    })
-    v.row(key, ui.Box { gap: 12.0, align: .Center, style }) { mut v =>
-        t.icon(mut v, "icon", icon, 20.0, t.ink(ink))
-        t.prose(mut v, "words", words, .Small, .Text)
-        actions(mut v)
-    }
-}
