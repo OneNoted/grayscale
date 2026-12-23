@@ -16,7 +16,7 @@ fn ticked(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) -> ui.engine.F
 }
 
 fn live_block() -> ui.Id {
-    grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("body").child("traffic").child("graph").child("live").child("strip").child("block-1")
+    grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("body").child("traffic").child("chart").child("graph").child("live").child("strip").child("block-1")
 }
 
 test "a new sample slides the graph without drawing the screen again" {
@@ -42,7 +42,7 @@ test "a new sample slides the graph without drawing the screen again" {
     assert kinds == ["paint", "idle"]
     assert start.x > rest.x
     let step = before.x - rest.x
-    assert step > 11.0 && step < 13.0
+    assert step > 12.5 && step < 12.9
 }
 
 test "the slide ends once nobody can see it move" {

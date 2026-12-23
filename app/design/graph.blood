@@ -46,7 +46,7 @@ priv fn Theme.plot(t: Theme, mut c: ui.canvas.Ctx, area: ui.Rect, samples: [Samp
 priv const SPAN: u64 = HISTORY - 2
 priv const BLOCK: u64 = 60
 
-priv fn headroom(peak: f32) -> f32 {
+pub fn headroom(peak: f32) -> f32 {
     let step: f32 = 1000.0
     while step * 10.0 < peak { step = step * 10.0 }
     for k in [1.0f32, 1.25, 1.6, 2.0, 2.5, 3.2, 4.0, 5.0, 6.4, 8.0, 10.0] { if step * k >= peak { return step * k } }
@@ -120,20 +120,10 @@ priv fn Theme.marker<Msg>(t: Theme, mut v: ui.View<Msg>, size: ui.Size, x: f32, 
     }
 }
 
-pub fn Theme.spark<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, samples: [Sample], count: u64) {
-    let points = pairs(samples, count % 2 == 1)
-    let top = std.f32.max(highest(points) * 1.08, 1000.0)
-    v.canvas_static(key, size) { mut c =>
-        let step = size.w / (SPAN / 2).to_f32()
-        for back in 1..points.len() {
-            let x = size.w - step * (back - 1).to_f32()
-            if x - step < -0.5 { break }
-            let from = ui.canvas.Pt.new(x - step, height_at(points[back], top, size.h))
-            let to = ui.canvas.Pt.new(x, height_at(points[back - 1], top, size.h))
-            c.line(from, to, ui.canvas.StrokeStyle { width: 1.75, ink: t.c.accent, caps: ui.CAP_ROUND })
-        }
-    }
-    v.decorative()
+pub fn Theme.spark<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, samples: [Sample], count: u64, ink: Ink = .Accent) {
+    let points = if samples.len() <= 32 { [s.down + s.up for s in samples] } else { pairs(samples, count % 2 == 1) }
+    if samples.len() > 32 { points.reverse() }
+    t.trend(mut v, key, size, points, ink)
 }
 
 pub fn pairs(samples: [Sample], single: bool) -> Vec<f32> {
@@ -146,12 +136,6 @@ pub fn pairs(samples: [Sample], single: bool) -> Vec<f32> {
         at -= 2
     }
     move points
-}
-
-priv fn highest(points: Vec<f32>) -> f32 {
-    let top: f32 = 0.0
-    for point in points { top = std.f32.max(top, point) }
-    top
 }
 
 pub fn samples_back(at: f32) -> u64 { (SPAN.to_f32() * (1.0 - at) + 0.5).to_u64() }

@@ -32,13 +32,11 @@ pub fn State.starts_sliding(mut s: State, w: grayscale.World) -> bool {
     true
 }
 
-pub const MOST_BUSY: u64 = 3
+pub const MOST_BUSY: u64 = 6
 
 pub fn State.refresh(mut s: State, w: grayscale.World) {
-    let busy = [(peer.id.clone(), flow(w.traffic.of(peer.id))) for peer in w.devices() if peer.active && !w.is_this(peer)]
-    busy.retain { one => one.1 > 0.0 }
+    let busy = [(peer.id.clone(), flow(w.traffic.of(peer.id))) for peer in w.devices() if grayscale.talking(peer) && !w.is_this(peer)]
     busy.sort_by { a, b => b.1.cmp(a.1) }
-    busy.truncate(MOST_BUSY)
     s.busy = [one.0.clone() for one in busy]
 }
 

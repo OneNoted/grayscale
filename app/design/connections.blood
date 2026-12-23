@@ -1,0 +1,34 @@
+namespace grayscale
+
+pub fn talking(peer: tailscale.Peer) -> bool { peer.online && !peer.expired && (peer.active || !(peer.route is .Idle)) }
+
+pub fn connection(peer: tailscale.Peer) -> (str, Ink) {
+    match peer.route {
+        .Direct(_) => ("Direct", .Success)
+        .PeerRelay(_) => ("Your relay", .Warning)
+        .Derp(code) => (if code.is_empty() { "Relayed" } else { "Through ${place(code)}" }, .Warning)
+        .Idle => ("", .Muted)
+    }
+}
+
+pub fn World.delay(w: World, peer: tailscale.Peer) -> str {
+    if peer.online && w.delays.get_view(peer.id) is .Some(.Took(ms)) { delay_words(ms) } else { "" }
+}
+
+pub fn World.since_start(w: World) -> str {
+    let .Some(at) = w.up_since else { return " since Tailscale started" }
+    let seconds = (w.now.ns - at.ns) / 1_000_000_000
+    if seconds < 60 { " since Tailscale started" } else { " in ${span(seconds)}" }
+}
+
+pub fn Theme.rate<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, speed: f32, direction: str, ink: Ink) {
+    let parts = speed_words(speed).split(" ")
+    v.row(key, ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        t.number(mut v, "speed", parts[0], parts[1])
+        v.col("direction", ui.Box { w: .Hug, pad: ui.Insets { top: 6.0 } }) { mut v => t.word(mut v, "label", direction, .Small, ink) }
+    }
+}
+
+pub fn Theme.pressable(t: Theme, id: ui.Id) -> ui.Style {
+    ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.c.hover), pressed_bg: .Some(t.c.pressed) }
+}

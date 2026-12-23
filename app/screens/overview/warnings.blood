@@ -1,0 +1,42 @@
+namespace grayscale.overview
+
+pub fn blocking(w: grayscale.World) -> Option<view tailscale.Warning> {
+    for i in 0..w.warnings.len() { if w.warnings[i].blocks_traffic && !w.warnings[i].title.is_empty() { return .Some(w.warnings[i]) } }
+    .None
+}
+
+pub fn title(w: grayscale.World) -> str {
+    let online = w.online_count()
+    if w.link is .Lost { return "${grayscale.amount(online, "device was", "devices were")} online" }
+    if blocking(w) is .Some(warning) { return warning.title.clone() }
+    if w.devices().len() < 2 { return "Only this device so far" }
+    if online < 2 { "Only this device is online" } else { "$online of ${w.devices().len()} devices are online" }
+}
+
+priv fn draw_warnings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.warnings.is_empty() && w.known.health.is_empty() { return }
+    v.col("health", ui.Box {}) { mut v =>
+        let first = blocking(w)
+        if first is .Some(warning) {
+            v.row("first", ui.Box { gap: 16.0, align: .End, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, bottom: 8.0 } }) { mut v =>
+                t.prose(mut v, "words", warning.text, .Small, .Secondary)
+                draw_remedy(warning, t, mut v)
+            }
+        }
+        for warning in w.warnings {
+            if first is .Some(other) && other.code == warning.code { continue }
+            let (icon, ink) = sign_of(warning.severity)
+            t.trouble(mut v, warning.code, icon, ink, if warning.title.is_empty() { "Tailscale has a warning" } else { warning.title.clone() }, warning.text) { mut v => draw_remedy(warning, t, mut v) }
+        }
+        if !w.warnings.is_empty() { return }
+        for i in 0..w.known.health.len() { t.trouble(mut v, "health-$i", .Warning, .Warning, "Tailscale has a warning", w.known.health[i]) { _v => () } }
+    }
+}
+
+priv fn draw_remedy(warning: tailscale.Warning, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if warning.remedy is .Some(remedy) { t.act(mut v, "fix", remedy.label, .Label, .Ask(.OpenPage(remedy.url.clone()))) }
+}
+
+priv fn sign_of(severity: tailscale.Severity) -> (grayscale.Icon, grayscale.Ink) {
+    match severity { .High => (.Warning, .Danger), .Medium => (.Warning, .Warning), .Low => (.Info, .Muted) }
+}

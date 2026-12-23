@@ -13,6 +13,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             let first = w.devices()[s.rows[0]].id.clone()
             s.choose(first, w)
         }
+        .Browse(filter) => { s.chosen = .None; s.query = ""; return update(mut s, .Show(filter), w) }
         .Show(filter) => { s.filter = filter; s.arrange(w); s.to_top(); return [.Focus(field())] }
         .Sort(order) => { s.order = order; s.arrange(w); s.to_top(); return [.Focus(field())] }
         .Choose(device) => {
@@ -97,7 +98,9 @@ priv fn State.show_chosen(mut s: State, w: grayscale.World) {
 pub fn Filter.keeps(f: Filter, w: grayscale.World, peer: tailscale.Peer) -> bool {
     match f {
         .All => true
-        .Online => peer.online
+        .Online => peer.online && !peer.expired
+        .Offline => !peer.online && !peer.expired
+        .SignedOut => peer.expired
         .Mine => w.is_mine(peer)
         .Tagged => !peer.tags.is_empty()
     }
