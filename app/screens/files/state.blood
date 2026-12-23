@@ -28,6 +28,8 @@ pub enum Command { Start { load: Load }, Stop { id: u64 }, Drop { id: u64 } }
 pub struct State {
     pub places: Places = Places {}
     pub inbox: Inbox = .Unread
+    known: Option<Vec<tailscale.WaitingFile>> = .None
+    tried: i64 = 0
     pub arriving: Vec<tailscale.Incoming> = []
     pub transfers: Vec<Transfer> = []
     pub dialog: Dialog = .None

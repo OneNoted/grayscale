@@ -1,9 +1,14 @@
 namespace grayscale.files
 
+priv const RETRY_NS: i64 = 10_000_000_000
+
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     s.arrange(w)
     if !(w.journey() is .Connected) { return [] }
-    if shown || s.inbox is .Unread { [.Run(.Files(.ReadInbox))] } else { [] }
+    let again = s.inbox is .Failed(_) && (w.now.ns - s.tried >= RETRY_NS || w.now.ns < s.tried)
+    if !shown && !again && !(s.inbox is .Unread) { return [] }
+    s.tried = w.now.ns
+    [.Run(.Files(.ReadInbox))]
 }
 
 pub fn State.forget(mut s: State) {
@@ -36,7 +41,8 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
         .Deleted => return [read_again()]
         .Waiting(files) => {
             let fresh: Vec<tailscale.WaitingFile> = []
-            if s.inbox is .Ready(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
+            if s.known is .Some(known) { fresh = [file.clone() for file in files if !known.any { other => other.name == file.name }] }
+            s.known = .Some(files.clone())
             s.inbox = .Ready(move files)
             let asks = if shown { [] } else { announce(fresh) }
             if !fresh.is_empty() { asks.push(.TakeFiles(move fresh)) }
@@ -94,6 +100,7 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, shown: bool) ->
         .Saved(path) => {
             s.batch += 1
             if s.inbox is .Ready(files) { s.inbox = .Ready([file.clone() for file in files if file.name != name]) }
+            if s.known is .Some(files) { s.known = .Some([file.clone() for file in files if file.name != name]) }
             if s.transfers.any({ x => x.is_save() && !x.is_over() }) { return [read_again()] }
             let count = std.mem.replace(mut s.batch, 0)
             if shown { return [read_again()] }

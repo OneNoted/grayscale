@@ -229,6 +229,28 @@ test "an arriving file offers to save it, and old ones stay quiet" {
     assert s.files.transfers.len() == 1
 }
 
+test "one failed look at the inbox is tried again, and forgets nothing" {
+    let s = sharing()
+    s.bell.on = true
+    answered(mut s, .Waiting([waiting("old.txt")]))
+    news(mut s, .Arrived)
+    answered(mut s, .Unread("Tailscale took too long to answer."))
+    s.unseen = true
+    s.jobs.clear()
+    s.world.running.clear()
+    synced(mut s, mine())
+    assert !asked(s).contains(.Files(.ReadInbox))
+    s.files.tried = 0
+    synced(mut s, mine())
+    assert asked(s).contains(.Files(.ReadInbox))
+    answered(mut s, .Waiting([waiting("old.txt"), waiting("harbour.jpg")]))
+    assert [file.name.clone() for file in s.bell.files] == ["harbour.jpg"]
+    s.jobs.clear()
+    s.files.tried = 0
+    synced(mut s, mine())
+    assert !asked(s).contains(.Files(.ReadInbox))
+}
+
 test "saving several files reports once" {
     let s = sharing()
     answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt")]))
