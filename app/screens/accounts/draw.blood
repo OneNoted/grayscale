@@ -8,7 +8,7 @@ pub fn draw(_s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Ms
             v.col("content", ui.Box { w: .Fixed(room), gap: 32.0 }) { mut v =>
                 t.line(mut v, "title", "Accounts", .Heading, .Text)
                 draw_current(w, t, room, mut v)
-                draw_others(w, t, room, mut v)
+                if !(w.accounts is .Known { .. }) || w.me() is .Some(_) || !w.others().is_empty() { draw_others(w, t, room, mut v) }
             }
         }
     }

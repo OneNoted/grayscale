@@ -92,8 +92,10 @@ priv fn draw_person(w: World, t: Theme, mut v: ui.View<Msg>) {
     }
     let (name, login) = if w.moving is .Switching { to, .. } { (to.clone(), "Switching…") }
         else if w.me() is .Some(me) { (me.name.clone(), me.login.clone()) }
-        else { ("Accounts", "Not signed in") }
-    t.avatar(mut v, "avatar", name, 32.0)
+        else { ("Accounts", if w.journey() is .SignedOut | .Browser(_) { "Not signed in" } else { "Unknown for now" }) }
+    if w.me() is .None && w.moving is .Settled {
+        v.row("nobody", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) }
+    } else { t.avatar(mut v, "avatar", name, 32.0) }
     v.col("who", ui.Box { w: .Fill }) { mut v =>
         t.line(mut v, "name", name, .Label, .Text)
         t.line(mut v, "login", login, .Caption, .Muted)
