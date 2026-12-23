@@ -31,12 +31,17 @@ pub fn settled(before: Option<f32>, ms: f32) -> f32 {
 }
 
 @derive(Eq, Show)
-pub struct Spot { pub device: str, pub at: Option<f32>, pub slot: f32, pub right: bool, pub talks: bool }
+pub struct Spot { pub device: str, pub index: u64 = 0, pub at: Option<f32>, pub slot: f32, pub right: bool, pub talks: bool }
 
 priv fn usual_delay(w: grayscale.World, device: str) -> Option<f32> {
     let .Some(.Took(now)) = w.delays.get_view(device) else { return .None }
     let pulses: Vec<f32> = w.pulses.lookup(device) ?? []
     .Some(usual(pulses) ?? now.to_f32())
+}
+
+pub fn Spot.peer(spot: Spot, w: grayscale.World) -> Option<view tailscale.Peer> {
+    let devices = w.devices()
+    if spot.index < devices.len() && devices[spot.index].id == spot.device { .Some(devices[spot.index]) } else { w.device(spot.device) }
 }
 
 pub fn State.place(mut s: State, w: grayscale.World) {
@@ -53,7 +58,7 @@ pub fn State.place(mut s: State, w: grayscale.World) {
         let at: Option<f32> = match ms { .Some(took) => .Some(settled(old.lookup(peer.id), took)), .None => .None }
         let many = halves[i % 2]
         let slot = if many < 2 { 0.0 } else { LEANS * (2.0 * (i / 2).to_f32() / (many - 1).to_f32() - 1.0) }
-        spots.push(Spot { device: peer.id.clone(), at, slot, right: i % 2 == 0, talks: grayscale.talking(peer) })
+        spots.push(Spot { device: peer.id.clone(), index: order[i], at, slot, right: i % 2 == 0, talks: grayscale.talking(peer) })
     }
     s.spots = move spots
 }

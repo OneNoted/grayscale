@@ -162,6 +162,7 @@ pub fn World.arrive(mut w: World, move look: Look, asked: u64, tick: u64) {
     if status.this is .Some(this) && !this.id.is_empty() { status.peers.insert(0, this.clone()) ?? () }
     if w.turn is .Turning { landed, .. } && is_after(asked, landed) { w.turn = .Settled }
     w.known = move status
+    w.drop_gone()
     if asked < w.changed_at { return }
     if prefs is .Some(_) { w.saved = move prefs }
     if !(accounts is .Unread) { w.accounts = move accounts }

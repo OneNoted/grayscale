@@ -3,6 +3,7 @@ namespace grayscale.overview
 pub struct State {
     pub scrub: Option<f32> = .None
     pub busy: Vec<str> = []
+    pub order: Vec<u64> = []
 }
 
 pub enum Msg {
@@ -26,6 +27,7 @@ pub fn State.refresh(mut s: State, w: grayscale.World) {
     let busy = [(peer.id.clone(), flow(w.traffic.of(peer.id))) for peer in w.devices() if grayscale.talking(peer) && !w.is_this(peer)]
     busy.sort_by { a, b => b.1.cmp(a.1) }
     s.busy = [one.0.clone() for one in busy]
+    s.order = in_order(s.busy, w)
 }
 
 priv fn flow(samples: Vec<grayscale.Sample>) -> f64 {

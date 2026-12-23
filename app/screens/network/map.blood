@@ -45,8 +45,8 @@ priv fn dots_of(s: State, w: grayscale.World, goal: Dial, dial: Dial, marks: [f3
     let dots: Vec<Dot> = []
     for i in 0..s.spots.len() {
         let spot = s.spots[i]
-        let name = match w.device(spot.device) { .Some(peer) => peer.name.clone(), .None => "" }
-        let width = v.measure_text(name, name_type(spot.talks).font()) + 2.0
+        let named = spot.talks || s.spots.len() <= NAMED_UP_TO
+        let width = if named && spot.peer(w) is .Some(peer) { v.measure_text(peer.name, name_type(spot.talks).font()) + 2.0 } else { 0.0 }
         tags.push(Tag { at: goal.point(spot.at ?? goal.far, spot.slot, spot.right), width, right: spot.right, talks: spot.talks, known: spot.at is .Some(_) })
         let at = v.spring("at-${spot.device}", spot.at ?? goal.far, GLIDES)
         let slot = v.spring("slot-${spot.device}", if spot.right { spot.slot } else { spot.slot - 4.0 }, GLIDES)
@@ -110,7 +110,7 @@ priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, dial: Dial,
             for i in part * A_CANVAS..std.num.min(dots.len(), (part + 1) * A_CANVAS) {
                 let spot = s.spots[dots[i].spot]
                 if !spot.talks { continue }
-                let .Some(peer) = w.device(spot.device) else { continue }
+                let .Some(peer) = spot.peer(w) else { continue }
                 let (_, ink) = grayscale.connection(peer)
                 let relayed = ink is .Warning
                 let width = thickness(w.traffic.of(spot.device))
@@ -133,7 +133,7 @@ priv fn draw_dots(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Siz
 }
 
 priv fn draw_dot(spot: Spot, at: ui.canvas.Pt, small: f32, w: grayscale.World, t: grayscale.Theme, pointed: str, mut c: ui.canvas.Ctx) {
-    let ink = if spot.talks && w.device(spot.device) is .Some(peer) { path_ink(peer, t) } else { t.c.edge }
+    let ink = if spot.talks && spot.peer(w) is .Some(peer) { path_ink(peer, t) } else { t.c.edge }
     if spot.device == pointed { c.line(at, at, ui.canvas.StrokeStyle { width: 24.0, ink: ink.with_alpha(0.16), caps: ui.CAP_ROUND }) }
     if spot.at is .None && !spot.talks {
         c.arc(at, small * 0.5 - 0.75, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5, ink: t.c.edge.with_alpha(0.6) })
@@ -146,7 +146,7 @@ priv fn draw_dot(spot: Spot, at: ui.canvas.Pt, small: f32, w: grayscale.World, t
 priv fn draw_name(s: State, w: grayscale.World, t: grayscale.Theme, dot: Dot, mut v: ui.View<Msg>) {
     if dot.hang is .Hidden { return }
     let spot = s.spots[dot.spot]
-    let .Some(peer) = w.device(spot.device) else { return }
+    let .Some(peer) = spot.peer(w) else { return }
     let r = dot.hang.rect(dot.at, dot.width)
     let ink: grayscale.Ink = if spot.talks || spot.device == s.pointed { .Text } else { .Muted }
     v.col("name-${spot.device}", ui.Box { pad: ui.Insets { left: std.f32.max(r.x, 0.0), top: std.f32.max(r.y - 1.0, 0.0) } }) { mut v =>
@@ -158,7 +158,7 @@ priv fn draw_name(s: State, w: grayscale.World, t: grayscale.Theme, dot: Dot, mu
 
 priv fn draw_card(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, dot: Dot, mut v: ui.View<Msg>) {
     let spot = s.spots[dot.spot]
-    let .Some(peer) = w.device(spot.device) else { return }
+    let .Some(peer) = spot.peer(w) else { return }
     let link = w.link(peer)
     let lines = [if !spot.talks { if link.is_empty() { "Online, not measured" } else { "Quiet, $link" } } else { link }].to_vec()
     if spot.talks && w.traffic.now(spot.device) is .Some(now) { lines.push("${grayscale.speed_words(now.down)} from it, ${grayscale.speed_words(now.up)} to it") }
