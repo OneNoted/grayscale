@@ -40,7 +40,7 @@ priv fn draw_title(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) 
     v.col("title", ui.Box { gap: 4.0 }) { mut v =>
         t.line(mut v, "where", if w.link is .Lost { "Last seen on ${tailnet}" } else { "Connected to ${tailnet}" }, .Heading, .Text)
         let who = if w.me() is .Some(me) { "Signed in as ${me.name}, ${me.login}. " } else { "" }
-        t.line(mut v, "who", "${who}${grayscale.amount(w.online_count(), "device", "devices")} online.", .Body, .Secondary)
+        t.line(mut v, "who", "${who}${grayscale.amount(w.online_count(), "device", "devices")} ${if w.link is .Lost { "were online" } else { "online" }}.", .Body, .Secondary)
     }
 }
 

@@ -43,8 +43,8 @@ priv fn draw_list(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
 }
 
 priv fn draw_order(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    v.stack("order", ui.Box.hug()) { mut v =>
-        if width < 640.0 { t.icon_button(mut v, "open", .Sort, "Sort by ${std.text.lower(s.order.title())}", .Ready, .ToggleOrders) }
+    v.row("order", ui.Box.hug()) { mut v =>
+        if width < 640.0 { t.icon_button(mut v, "open", grayscale.IconButton { icon: .Sort, name: "Sort by ${std.text.lower(s.order.title())}" }, .ToggleOrders) }
         else { t.button(mut v, "open", s.order.title(), grayscale.Button { icon: .Some(.Sort) }, .ToggleOrders) }
         if s.ordering {
             t.menu(mut v, "menu", 200.0, .ToggleOrders) { mut v =>

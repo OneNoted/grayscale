@@ -62,26 +62,47 @@ pub fn Theme.button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, b:
     }
 }
 
-pub fn Theme.icon_button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, name: str, phase: Phase, move msg: Msg) {
-    let style = v.style(t.button_style(.Plain, if phase is .Off { .Ready } else { phase }))
-    v.stack(key, ui.Box.hug()) { mut v =>
+@derive(Copy, Eq)
+pub enum Side { Below, Above, Beside }
+
+pub struct IconButton {
+    pub icon: Icon
+    pub name: str
+    pub phase: Phase = .Ready
+    pub tip: Side = .Below
+    pub chosen: bool = false
+    pub w: f32 = 32.0
+    pub h: f32 = 32.0
+}
+
+pub fn Theme.icon_button<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, b: IconButton, move msg: Msg) {
+    let base = t.button_style(.Plain, .Ready)
+    let style = v.style(if b.chosen { ui.Style { bg: .Some(t.c.selected), hover_bg: .Some(t.c.selected), ..base } } else { base })
+    let ink = if b.chosen { t.c.accent } else if b.phase is .Off { t.c.muted } else { t.c.secondary }
+    v.stack(key, ui.Box.fixed(b.w, b.h)) { mut v =>
         let id = v.scope_id().child("button")
-        v.row("button", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style }) { mut v =>
-            if phase is .Ready { v.on_click(move msg) }
-            v.describe(if phase is .Ready { 0 } else { ui.DISABLED }, name)
-            if phase is .Busy { t.spinner(mut v, "busy", 20.0, t.c.secondary) }
-            else { t.icon(mut v, "icon", icon, 20.0, if phase is .Off { t.c.muted } else { t.c.secondary }) }
+        v.row("button", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), align: .Center, justify: .Center, style }) { mut v =>
+            if b.phase is .Ready { v.on_click(move msg) }
+            v.describe((if b.phase is .Ready { 0 } else { ui.DISABLED }) | (if b.chosen { ui.SELECTED } else { 0 }), b.name)
+            if b.phase is .Busy { t.spinner(mut v, "busy", 20.0, ink) } else { t.icon(mut v, "icon", b.icon, 20.0, ink) }
         }
-        if v.is_hovered(id) { t.tip(mut v, name) }
+        if v.is_hovered(id) { t.tip(mut v, b) }
     }
 }
 
-pub fn Theme.tip<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
-    v.col("tip", ui.Box { w: .Fill, h: .Fixed(0.0), align: .Center, pad: ui.Insets { top: 38.0 } }) { mut v => t.tip_bubble(mut v, words) }
-}
-
-pub fn Theme.side_tip<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
-    v.col("tip", ui.Box { w: .Fill, h: .Fixed(0.0), pad: ui.Insets { left: 56.0, top: 8.0 } }) { mut v => t.tip_bubble(mut v, words) }
+priv fn Theme.tip<Msg>(t: Theme, mut v: ui.View<Msg>, b: IconButton) {
+    let pad = match b.tip {
+        .Below => ui.Insets { top: b.h + 6.0 }
+        .Above => ui.Insets.zero()
+        .Beside => ui.Insets { left: b.w + 8.0, top: (b.h - 24.0) * 0.5 }
+    }
+    v.col("tip", ui.Box {
+        w: .Fill, h: .Fixed(0.0), pad
+        align: if b.tip is .Beside { .Start } else { .Center }, justify: if b.tip is .Above { .End } else { .Start }
+    }) { mut v =>
+        t.tip_bubble(mut v, b.name)
+        if b.tip is .Above { v.spacer("lift", .Fixed(1.0), .Fixed(6.0)) }
+    }
 }
 
 priv fn Theme.tip_bubble<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {

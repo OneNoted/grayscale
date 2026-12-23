@@ -62,7 +62,7 @@ priv fn State.rank(mut s: State) {
 
 priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
     let out: Vec<Entry> = []
-    for screen in grayscale.SCREENS {
+    for screen in grayscale.screens() {
         out.push(Entry { icon: screen.icon(), title: screen.title(), hint: "Go to screen", ask: .Go(screen) })
     }
     if w.can_turn() {

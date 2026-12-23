@@ -15,7 +15,7 @@ pub fn Theme.mark<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: f32, glow:
                 v.rect("band-${i}", ui.Box { w: .Fixed(size / 4.0), h: .Fixed(size), style: v.style(ui.Style { bg: .Some(ink) }) })
             }
         }
-        if glow is .Working {
+        if glow is .Working && !t.calm {
             v.canvas("sweep", ui.Size { w: size, h: size }) { mut c, _time =>
                 let half = size * 0.5
                 c.line(ui.canvas.Pt.new(-size, half), ui.canvas.Pt.new(size * 1.2, half), ui.canvas.StrokeStyle {

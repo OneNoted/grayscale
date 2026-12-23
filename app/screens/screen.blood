@@ -1,14 +1,34 @@
 namespace grayscale
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Overview, Devices }
+pub enum Screen { Overview, Devices, Exits, Files, Serve, Network, Accounts, Settings }
 
-pub const SCREENS: [Screen; 2] = [.Overview, .Devices]
+priv const ALL: [Screen; 8] = [.Overview, .Devices, .Exits, .Files, .Serve, .Network, .Accounts, .Settings]
+
+pub fn screens() -> Vec<Screen> { [screen for screen in ALL if screen.is_built()] }
+
+priv fn Screen.is_built(s: Screen) -> bool {
+    match s {
+        .Overview | .Devices => true
+        .Exits => exits.BUILT
+        .Files => files.BUILT
+        .Serve => serve.BUILT
+        .Network => network.BUILT
+        .Accounts => accounts.BUILT
+        .Settings => settings.BUILT
+    }
+}
 
 pub fn Screen.title(s: Screen) -> str {
     match s {
         .Overview => "Overview"
         .Devices => "Devices"
+        .Exits => "Exit nodes"
+        .Files => "Files"
+        .Serve => "Serve"
+        .Network => "Network"
+        .Accounts => "Accounts"
+        .Settings => "Settings"
     }
 }
 
@@ -16,10 +36,16 @@ pub fn Screen.icon(s: Screen) -> Icon {
     match s {
         .Overview => .Overview
         .Devices => .Devices
+        .Exits => .Exit
+        .Files => .Files
+        .Serve => .Serve
+        .Network => .Network
+        .Accounts => .Person
+        .Settings => .Settings
     }
 }
 
 pub fn Screen.named(name: str) -> Option<Screen> {
-    for screen in SCREENS { if std.text.lower(screen.title()) == name { return .Some(screen) } }
+    for screen in screens() { if std.text.lower(screen.title()) == name { return .Some(screen) } }
     .None
 }

@@ -24,7 +24,8 @@ priv fn shortcuts(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'k' }, ctrl, .Ask(.OpenPalette))
     v.key(.Char { ch: 'f' }, ctrl, .Ask(.FindDevice))
     v.key(.Char { ch: '/' }, ctrl, .Ask(.ShowShortcuts))
-    for i in 0..SCREENS.len() { v.key(.Char { ch: '1' + i.to_u32() }, ctrl, .Ask(.Go(SCREENS[i]))) }
+    let screens = screens()
+    for i in 0..screens.len() { v.key(.Char { ch: '1' + i.to_u32() }, ctrl, .Ask(.Go(screens[i]))) }
 }
 
 priv fn draw_page(s: State, mut v: ui.View<Msg>) {
@@ -36,6 +37,12 @@ priv fn draw_page(s: State, mut v: ui.View<Msg>) {
     match s.screen {
         .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, s.theme, mut v) }
         .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, s.theme, mut v) }
+        .Exits => v.scope("exits", { move msg => Msg.Exits(move msg) }) { mut v => exits.draw(s.exits, s.world, s.theme, mut v) }
+        .Files => v.scope("files", { move msg => Msg.Files(move msg) }) { mut v => files.draw(s.files, s.world, s.theme, mut v) }
+        .Serve => v.scope("serve", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw(s.serve, s.world, s.theme, mut v) }
+        .Network => v.scope("network", { move msg => Msg.Network(move msg) }) { mut v => network.draw(s.network, s.world, s.theme, mut v) }
+        .Accounts => v.scope("accounts", { move msg => Msg.Accounts(move msg) }) { mut v => accounts.draw(s.accounts, s.world, s.theme, mut v) }
+        .Settings => v.scope("settings", { move msg => Msg.Settings(move msg) }) { mut v => settings.draw(s.settings, s.world, s.theme, mut v) }
     }
 }
 
@@ -44,7 +51,7 @@ priv fn draw_banner(s: State, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(t.c.canvas, t.c.warning, 0.12)), pad: ui.Insets.xy(s.world.page_pad(), 0.0) })
     v.row("banner", ui.Box { h: .Fixed(BANNER), gap: 12.0, align: .Center, style }) { mut v =>
         t.icon(mut v, "icon", .Warning, 20.0, t.c.warning)
-        t.line(mut v, "words", "Lost contact with Tailscale. This is what Grayscale last knew, ${since(s.world.now, s.world.known_at)}.", .Small, .Text)
+        t.line(mut v, "words", "Lost contact with Tailscale. Last update ${since(s.world.now, s.world.known_at)}.", .Small, .Text)
         t.button(mut v, "start", "Start Tailscale", Button { phase: s.world.phase(.StartService), icon: .Some(.Power) }, .Ask(.StartService))
     }
 }
@@ -71,7 +78,7 @@ priv fn draw_operator(s: State, mut v: ui.View<Msg>) {
 }
 
 priv const KEYS: [(str, str); 7] = [
-    ("Search or run a command", "Ctrl K"), ("Find a device", "Ctrl F"), ("Go to a screen", "Ctrl 1 or 2")
+    ("Search or run a command", "Ctrl K"), ("Find a device", "Ctrl F"), ("Go to a screen", "Ctrl 1, 2, …")
     ("Next or previous device", "Down or Up"), ("Close what’s open", "Esc"), ("Move between controls", "Tab"), ("Show this list", "Ctrl /")
 ]
 
@@ -79,16 +86,14 @@ priv fn draw_shortcuts(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     t.dialog(mut v, "shortcuts", 440.0, .None, .Ask(.Dismiss)) { mut v =>
         v.col("inner", ui.Box { gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
-            v.row("head", ui.Box { align: .Center, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
-                t.line(mut v, "title", "Keyboard shortcuts", .Title, .Text)
-                t.icon_button(mut v, "close", .Close, "Close", .Ready, .Ask(.Dismiss))
-            }
+            t.line(mut v, "title", "Keyboard shortcuts", .Title, .Text)
             for i in 0..KEYS.len() {
                 v.row_ix(i, ui.Box { h: .Fixed(32.0), align: .Center }) { mut v =>
                     t.line(mut v, "what", KEYS[i].0, .Small, .Secondary)
                     t.keycap(mut v, "key", KEYS[i].1)
                 }
             }
+            v.row("actions", ui.Box { justify: .End, pad: ui.Insets { top: 8.0 } }) { mut v => t.button(mut v, "close", "Close", Button { tone: .Primary }, .Ask(.Dismiss)) }
         }
     }
 }
@@ -100,7 +105,7 @@ priv fn draw_toast(toast: Toast, t: Theme, mut v: ui.View<Msg>) {
             t.icon(mut v, "icon", if toast.ink is .Danger { .Failed } else { .Done }, 20.0, t.ink(toast.ink))
             v.text_box("words", toast.words, .Hug, .Hug, v.style(t.type_style(.Small, .Text)))
             if toast.undo is .Some(undo) { t.button(mut v, "undo", "Undo", Button { compact: true, icon: .Some(.Undo) }, .Ask(undo.clone())) }
-            t.icon_button(mut v, "close", .Close, "Dismiss", .Ready, .Ask(.Dismiss))
+            t.icon_button(mut v, "close", IconButton { icon: .Close, name: "Dismiss", tip: .Above }, .Ask(.Dismiss))
         }
     }
 }

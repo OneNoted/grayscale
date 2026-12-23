@@ -6,7 +6,7 @@ pub fn draw_panel(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, 
     v.key(.Escape, ui.Mods {}, .Close)
     v.col("panel", ui.Box { w: .Fixed(width), h: .Fill, style }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(72.0), gap: 12.0, align: .Center, pad: ui.Insets { left: if back { 12.0 } else { pad }, right: 16.0, top: 8.0 } }) { mut v =>
-            if back { t.icon_button(mut v, "back", .ChevronLeft, "Back to devices", .Ready, .Close) }
+            if back { t.icon_button(mut v, "back", grayscale.IconButton { icon: .ChevronLeft, name: "Back to devices" }, .Close) }
             t.icon(mut v, "icon", grayscale.system_icon(peer), 24.0, t.c.secondary)
             v.col("words", ui.Box { w: .Fill }) { mut v =>
                 t.line(mut v, "name", peer.name, .Strong, .Text)
@@ -15,7 +15,7 @@ pub fn draw_panel(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, 
                     t.line(mut v, "seen", grayscale.seen(w.now, peer), .Small, .Secondary)
                 }
             }
-            if !back { t.icon_button(mut v, "close", .Close, "Close", .Ready, .Close) }
+            if !back { t.icon_button(mut v, "close", grayscale.IconButton { icon: .Close, name: "Close" }, .Close) }
         }
         v.scroll("facts", ui.Box.fill()) { mut v =>
             v.col("inner", ui.Box { gap: 24.0, pad: ui.Insets { left: pad - 8.0, right: pad - 8.0, top: 8.0, bottom: 24.0 } }) { mut v =>

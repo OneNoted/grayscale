@@ -160,7 +160,7 @@ pub fn Theme.icon<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, size
 
 pub fn Theme.spinner<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
     v.canvas(key, ui.Size { w: size, h: size }) { mut c, _time =>
-        t.glyphs.paint(mut c, .Loading, ui.canvas.Pt.new(0.0, 0.0), size, ink, .Spin { rad_per_s: 5.5 })
+        t.glyphs.paint(mut c, .Loading, ui.canvas.Pt.new(0.0, 0.0), size, ink, if t.calm { .Breathe { period_ns: 1_600_000_000, low: 0.45 } } else { .Spin { rad_per_s: 5.5 } })
     }
     v.decorative()
 }

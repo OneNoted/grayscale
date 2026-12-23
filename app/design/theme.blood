@@ -54,6 +54,7 @@ pub fn Palette.of(scheme: Scheme) -> Palette {
 pub struct Theme {
     pub scheme: Scheme
     pub c: Palette
+    pub calm: bool = false
     priv glyphs: Glyphs
 }
 

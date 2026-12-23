@@ -18,6 +18,12 @@ pub struct State {
     pub screen: Screen = .Overview
     pub overview: overview.State = overview.State {}
     pub devices: devices.State = devices.State {}
+    pub exits: exits.State = exits.State {}
+    pub files: files.State = files.State {}
+    pub serve: serve.State = serve.State {}
+    pub network: network.State = network.State {}
+    pub accounts: accounts.State = accounts.State {}
+    pub settings: settings.State = settings.State {}
     pub overlay: Overlay = .None
     pub toast: Option<Toast> = .None
     pub jobs: Vec<Job> = []
@@ -32,6 +38,12 @@ pub enum Msg {
     Ask { ask: Ask }
     Overview { msg: overview.Msg }
     Devices { msg: devices.Msg }
+    Exits { msg: exits.Msg }
+    Files { msg: files.Msg }
+    Serve { msg: serve.Msg }
+    Network { msg: network.Msg }
+    Accounts { msg: accounts.Msg }
+    Settings { msg: settings.Msg }
     Palette { msg: palette.Msg }
     Resized { info: ui.WindowInfo }
     Expire { toast: u64 }
@@ -54,6 +66,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Ask(ask) => s.grant(move ask, mut cmds)
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
         .Devices(inner) => if devices.update(mut s.devices, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Exits(inner) => if exits.update(mut s.exits, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Files(inner) => if files.update(mut s.files, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Serve(inner) => if serve.update(mut s.serve, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Network(inner) => if network.update(mut s.network, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Accounts(inner) => if accounts.update(mut s.accounts, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
+        .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
         .Resized(info) => {
             s.world.window = Viewport { w: info.w, h: info.h }
@@ -196,5 +214,6 @@ priv fn State.say(mut s: State, words: str, ink: Ink, move undo: Option<Ask>, mu
 }
 
 priv fn State.wear(mut s: State) {
+    s.theme.calm = s.calm
     s.theme.wear(match s.choice { .Dark => .Dark, .Light => .Light, .Desktop => s.desktop })
 }
