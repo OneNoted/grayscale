@@ -3,7 +3,10 @@ namespace tailscale
 pub const TAILDRIVE: str = "100.100.100.100:8080"
 
 @derive(Eq, Show)
-pub enum RemoteItem { Folder { name: str }, File { name: str, size: Option<u64> } }
+pub enum RemoteItem { Folder { name: str }, File { name: str, size: Option<u64>, changed: Option<std.time.Timestamp> } }
+
+@derive(Eq, Show)
+pub struct Piece { pub bytes: Vec<u8>, pub whole: u64 }
 
 @derive(Eq, Show)
 pub struct RemoteShare { pub device: str, pub name: str }
@@ -15,11 +18,13 @@ priv const CONNECT_MS: u64 = 5_000
 priv const LISTING_MS: u64 = 10_000
 priv const DOWNLOAD_MS: u64 = 60_000
 priv const LISTING_LIMIT: u64 = 16_777_216
-priv const WANTED: str = "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/></prop></propfind>"
+priv const WANTED: str = "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/><getlastmodified/></prop></propfind>"
 
 pub fn RemoteItem.name(item: RemoteItem) -> str { match item { .Folder(name) => name.clone(), .File { name, .. } => name.clone() } }
 
 pub fn dav_address(at: str, path: Vec<str>) -> str { "dav://$at${remote_path(path)}" }
+
+pub fn web_address(at: str, path: Vec<str>) -> str { "http://$at${remote_path(path)}" }
 
 pub fn shared_folders(at: str, status: Status, stop: std.sync.WaitFlag) -> Option<Elsewhere>
     needs { std.sys.Net, std.sys.Poll } fails { ApiError, ShareError }
@@ -99,6 +104,44 @@ pub fn save_remote(at: str, path: Vec<str>, folder: str, stop: std.sync.WaitFlag
     .Some(saved_as.clone())
 }
 
+pub fn read_remote(at: str, path: Vec<str>, from: u64, length: u64, stop: std.sync.WaitFlag) -> Option<Piece>
+    needs { std.sys.Net, std.sys.Poll } fails { ApiError }
+{
+    if length == 0 { return .Some(Piece { bytes: [], whole: 0 }) }
+    let .Some(wire) = reach(at, stop)? else { return .None }
+    defer wire.close()
+    wire.patience_ms = .Some(LISTING_MS)
+    let .Some(head) = wire.ask("GET ${remote_path(path)} HTTP/1.0\r\nHost: $at\r\nRange: bytes=$from-${from + length - 1}\r\n\r\n", stop)? else { return .None }
+    let .Some(coming) = head.length else { fail .Garbled("a file without a size") }
+    let whole = match head.status {
+        206 => {
+            let .Some((start, whole)) = read_span(head.span) else { fail .Garbled("a part of a file") }
+            if start != from || coming > length || start + coming > whole { fail .Garbled("another part of the file") }
+            whole
+        }
+        200 if from == 0 => coming
+        _ => fail .Garbled("a part of a file")
+    }
+    let wanted = std.num.min(coming, length)
+    while wire.received.len() < wanted {
+        match wire.receive(stop)? {
+            .More => ()
+            .Stopped => return .None
+            .End => fail .Garbled("a file that ended early")
+        }
+    }
+    wire.received.truncate(wanted)
+    .Some(Piece { bytes: std.mem.replace(mut wire.received, std.bytes.Bytes.new()).into_vec(), whole })
+}
+
+priv fn read_span(words: str) -> Option<(u64, u64)> {
+    if !words.starts_with("bytes ") { return .None }
+    let parts = words.replace("bytes ", "").replace("/", "-").split("-")
+    if parts.len() != 3 { return .None }
+    let ends = [(try std.num.parse_u64(part)).ok() for part in parts]
+    if ends[0] is .Some(start) && ends[1] is .Some(_) && ends[2] is .Some(whole) { .Some((start, whole)) } else { .None }
+}
+
 priv fn remote_path(path: Vec<str>) -> str {
     let whole = ""
     for part in path {
@@ -135,7 +178,7 @@ priv fn Wire.ask(mut w: Wire, request: str, stop: std.sync.WaitFlag) -> Option<H
     w.receive_head(stop)?
 }
 
-priv struct Listed { href: str = "", folder: bool = false, size: Option<u64> = .None }
+priv struct Listed { href: str = "", folder: bool = false, size: Option<u64> = .None, changed: Option<std.time.Timestamp> = .None }
 
 priv fn read_listing(bytes: [u8], path: Vec<str>) -> Vec<RemoteItem> fails { ApiError } {
     let responses = try { read_responses(bytes)? } catch {
@@ -148,7 +191,7 @@ priv fn read_listing(bytes: [u8], path: Vec<str>) -> Vec<RemoteItem> fails { Api
         if parts == path { itself = true; continue }
         if parts.len() != path.len() + 1 || parts.slice(0, path.len()) != path || !is_plain_name(parts[path.len()]) { fail .Garbled("a listing that points outside its folder") }
         let name = parts[path.len()].clone()
-        items.push(if response.folder { .Folder(name) } else { .File { name, size: response.size } })
+        items.push(if response.folder { .Folder(name) } else { .File { name, size: response.size, changed: response.changed } })
     }
     if !itself { fail .Garbled("a listing of another folder") }
     items.sort_by { a, b => std.text.lower(a.name()).cmp(std.text.lower(b.name())) }
@@ -178,10 +221,24 @@ priv fn read_responses(bytes: [u8]) -> Vec<Listed> fails { xml.Error } {
             .EndTag => {
                 if token.named(buffer, "href") && now.href.is_empty() { now.href = words.trim() }
                 if token.named(buffer, "getcontentlength") { now.size = (try std.num.parse_u64(words.trim())).ok() }
+                if token.named(buffer, "getlastmodified") { now.changed = http_date(words.trim()) }
                 if token.named(buffer, "response") { found.push(std.mem.replace(mut now, Listed {})) }
             }
             .Comment | .Pi | .Declaration => ()
         }
     }
     move found
+}
+
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+priv fn http_date(words: str) -> Option<std.time.Timestamp> {
+    let parts = words.split(" ")
+    if parts.len() != 6 || parts[5] != "GMT" { return .None }
+    for i in 0..MONTHS.len() {
+        if MONTHS[i] != parts[2] { continue }
+        let month = if i < 9 { "0${i + 1}" } else { "${i + 1}" }
+        return (try std.time.parse_rfc3339("${parts[3]}-$month-${parts[1]}T${parts[4]}Z")).ok()
+    }
+    .None
 }

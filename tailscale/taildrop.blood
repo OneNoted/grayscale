@@ -93,6 +93,16 @@ pub fn save_waiting(name: str, folder: str, stop: std.sync.WaitFlag, on_progress
     .Some(path.clone())
 }
 
+pub fn read_waiting(name: str, length: u64, stop: std.sync.WaitFlag) -> Option<Vec<u8>> needs { Daemon } fails { ApiError } {
+    let start = std.bytes.Bytes.new()
+    let ending = Daemon.download("files/${escaped(name)}", stop) { chunk =>
+        start.push_bytes(chunk[0..std.num.min(chunk.len(), length - start.len())])
+        start.len() < length
+    }?
+    if ending is .Stopped && start.len() < length { return .None }
+    .Some(start.into_vec())
+}
+
 priv fn is_plain_name(name: str) -> bool { !(name.is_empty() || name == "." || name == ".." || name.contains("/") || name.contains("\0")) }
 
 priv fn create_beside(folder: str, name: str) -> (std.os.Fd, str) needs { std.sys.Fs } fails { FileError } {

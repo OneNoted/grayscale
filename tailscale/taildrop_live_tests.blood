@@ -144,3 +144,26 @@ test "a stopped save leaves nothing behind" {
         }
     }
 }
+
+test "looking at the start of a waiting file leaves it waiting" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("grayscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        scope {
+            let server = fork { den.host(.Home) }
+            defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            provide { tailscale.Daemon.Unix(den.socket.clone()) } {
+                let go = std.sync.WaitFlag.new()
+                defer go.close()
+                let before = tailscale.waiting_files()?
+                assert (tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? ?? []).len() == 1_000
+                assert (tailscale.read_waiting("ferry-tickets.pdf", 1_000_000, go)? ?? []).len() == 184_320
+                assert tailscale.waiting_files()? == before
+                go.notify_all()
+                assert tailscale.read_waiting("ferry-tickets.pdf", 1_000, go)? is .None
+            }
+        }
+    }
+}

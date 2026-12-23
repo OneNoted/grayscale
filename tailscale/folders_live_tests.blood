@@ -5,7 +5,7 @@ fn Den.host_folders(den: Den, scene: faked.Scene, port: std.sync.Atomic<u64>) ne
 }
 
 fn sketch(items: Vec<tailscale.RemoteItem>) -> Vec<str> {
-    [match item { .Folder(name) => "$name/", .File { name, size } => "$name ${size ?? 0}" } for item in items]
+    [match item { .Folder(name) => "$name/", .File { name, size, .. } => "$name ${size ?? 0}" } for item in items]
 }
 
 fn poke(path: str) needs { tailscale.Daemon } fails { tailscale.ApiError } {
@@ -28,10 +28,10 @@ test "folders on other devices are found, opened and saved without overwriting" 
                 defer go.close()
                 let status = tailscale.status()?
                 let .Some(found) = tailscale.shared_folders(at, status, go)? else { assert false; return }
-                assert [("${share.name} on ${share.device}") for share in found.shares] == ["films on attic-nas", "photos on attic-nas", "scans on lantern"]
+                assert [("${share.name} on ${share.device}") for share in found.shares] == ["archive on attic-nas", "films on attic-nas", "photos on attic-nas", "scripts on attic-nas", "scans on lantern"]
                 assert found.silent.is_empty()
                 let photos: Vec<str> = ["Harbour Finch", "attic-nas", "photos"]
-                assert sketch(tailscale.list_folder(at, photos, go)? ?? []) == ["2025 & before/", "harbour 100%.jpg 420000", "läsmig.txt 12", "nothing yet.txt 0"]
+                assert sketch(tailscale.list_folder(at, photos, go)? ?? []) == ["2025 & before/", "Odd ones/", "Summer at the harbour/", "harbour 100%.jpg 420000", "läsmig.txt 12", "nothing yet.txt 0"]
                 assert sketch(tailscale.list_folder(at, ["Harbour Finch", "attic-nas", "photos", "2025 & before"], go)? ?? []) == ["garden.jpg 48000"]
                 assert tailscale.list_folder(at, ["Harbour Finch", "lantern", "scans"], go)? == .Some([])
                 std.sys.write_text(den.path("harbour 100%.jpg"), "mine")?
@@ -46,6 +46,12 @@ test "folders on other devices are found, opened and saved without overwriting" 
                 assert steps.len() > 2 && steps[steps.len() - 1] == 420_000
                 let .Some(empty) = tailscale.save_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], den.folder, go) { _, _ => () }? else { assert false; return }
                 assert std.sys.Fs.read(empty)?.is_empty()
+                let notes = ["Harbour Finch", "attic-nas", "photos", "läsmig.txt"].to_vec()
+                assert tailscale.read_remote(at, notes, 0, 5, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("abcde"), whole: 12 })
+                assert tailscale.read_remote(at, notes, 10, 500, go)? == .Some(tailscale.Piece { bytes: std.bytes.of_str("kl"), whole: 12 })
+                assert tailscale.read_remote(at, ["Harbour Finch", "attic-nas", "photos", "nothing yet.txt"], 0, 500, go)? == .Some(tailscale.Piece { bytes: [], whole: 0 })
+                let beyond = try tailscale.read_remote(at, notes, 12, 500, go)
+                assert beyond is .Err(.Refused { status: 416, .. })
                 let missing = try tailscale.list_folder(at, ["Harbour Finch", "attic-nas", "music"], go)
                 assert missing is .Err(.Refused { status: 404, .. })
                 poke("pretend/doze?device=attic-nas")?
@@ -71,7 +77,7 @@ fn answer_folders_once(listener: std.os.Fd, reply: [u8]) -> bool needs { std.sys
 }
 
 @derive(Copy)
-enum Asking { Listing, Saving }
+enum Asking { Listing, Saving, Reading }
 
 fn reply_to(asking: Asking, reply: str, folder: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
@@ -86,6 +92,10 @@ fn reply_to(asking: Asking, reply: str, folder: str) -> str needs { std.sys.Fs, 
         words = try {
             match asking {
                 .Listing => std.text.join(sketch(tailscale.list_folder(at, ["net", "nas"], never)? ?? []), ", ")
+                .Reading => {
+                    let piece = tailscale.read_remote(at, ["net", "nas", "a.txt"], 10, 20, never)? ?? tailscale.Piece { bytes: [], whole: 0 }
+                    "${std.text.from_utf8_lossy(piece.bytes)} of ${piece.whole}"
+                }
                 .Saving => { let _ = tailscale.save_remote(at, ["net", "nas", "films", "a.mp4"], folder, never) { _, _ => () }?; "saved" }
             }
         } catch {
@@ -122,6 +132,20 @@ test "an answer from the folder server is refused rather than followed or guesse
         assert reply_to(.Listing, "HTTP/1.1 207 Multi-Status\r\n\r\n<D:multistatus><D:resp", "")? == "garbled: a folder on another device"
         assert reply_to(.Listing, "HTTP/1.1 207 Multi-Status\r\nContent-Length: 900\r\n\r\n<a/>", "")? == "garbled: a listing that ended early"
         assert reply_to(.Listing, "SSH-2.0-OpenSSH\r\n\r\n", "")? == "garbled: a status line"
+    }
+}
+
+fn part(reply: str) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } { reply_to(.Reading, reply, "")? }
+
+test "a part of a file must be the part that was asked for" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert part("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-13/90\r\nContent-Length: 4\r\n\r\nfour")? == "four of 90"
+        assert part("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/90\r\nContent-Length: 4\r\n\r\nfour")? == "garbled: another part of the file"
+        assert part("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-99/90\r\nContent-Length: 90\r\n\r\nfour")? == "garbled: another part of the file"
+        assert part("HTTP/1.1 206 Partial Content\r\nContent-Range: words\r\nContent-Length: 4\r\n\r\nfour")? == "garbled: a part of a file"
+        assert part("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfour")? == "garbled: a part of a file"
+        assert part("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-13/90\r\nContent-Length: 4\r\n\r\nfo")? == "garbled: a file that ended early"
+        assert part("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-13/90\r\n\r\nfour")? == "garbled: a file without a size"
     }
 }
 
