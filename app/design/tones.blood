@@ -132,8 +132,8 @@ pub fn Palette.dressed(t: Tones) -> Palette {
     if contrast(muted, canvas) > contrast(text, canvas) * 0.7 { muted = reaching(ui.Color.mix_srgb(text, canvas, 0.5), grounds, READS, pole) }
     let secondary = reaching(ui.Color.mix_srgb(text, canvas, 0.24), grounds, 5.6, pole)
     let accent = if vividness(wanted) < COLOURLESS { text } else { reaching(wanted, grounds, READS, pole) }
-    let danger = settled(listed_tones(t.bad, dangers(t.scheme())), own.danger, REDS, [accent], grounds, pole)
-    let warning = settled(listed_tones(t.warn, t.warmer, warnings(t.scheme())), own.warning, YELLOWS, [accent, danger, text], grounds, pole)
+    let danger = settled(listed_tones(t.bad, dangers(t.scheme())), own.danger, REDS, accent, [], grounds, pole)
+    let warning = settled(listed_tones(t.warn, t.warmer, warnings(t.scheme())), own.warning, YELLOWS, accent, [danger, text], grounds, pole)
     let green = reaching(hex(t.good ?? 0), grounds, READS, pole)
     let success = if t.good is .Some(rgb) && looks_good(green) && (vividness(green) >= COLOURLESS || vividness(hex(rgb)) < COLOURLESS) { green } else { reaching(own.success, grounds, READS, pole) }
     let track = reaching(ui.Color.mix_srgb(canvas, ink, 0.24), [canvas, panel], if dark { 1.7 } else { 1.5 }, pole)
@@ -164,7 +164,7 @@ priv fn picked(named: ui.Color, canvas: ui.Color, hover: ui.Color, lead: ui.Colo
     ui.Color.mix_srgb(canvas, hex(if dark { 0x000000 } else { 0xFFFFFF }), 0.45)
 }
 
-priv const HOLDS_TEXT: f32 = 8.0
+priv const HOLDS_TEXT: f32 = 7.3
 priv const APART: f32 = 0.045
 
 @derive(Copy)
@@ -174,20 +174,21 @@ priv const REDS: Hues = Hues { least: -15.0, most: 48.0 }
 priv const YELLOWS: Hues = Hues { least: 40.0, most: 118.0 }
 priv const VIVID: f32 = 0.05
 priv const DISTINCT: f32 = 0.09
+priv const RELATED: f32 = 0.05
 
 priv fn dangers(scheme: Scheme) -> Vec<u32> { if scheme is .Dark { [0xFFA3AD, 0xFF8A70, 0xFF8FC0] } else { [0xAA263D, 0x8C2A10, 0x8A1050] } }
 
 priv fn warnings(scheme: Scheme) -> Vec<u32> { if scheme is .Dark { [0xF5CB83, 0xFF9A5C, 0xFFD400, 0xE8E05A] } else { [0x784A08, 0xA13D00, 0x5E5200, 0x6A3400] } }
 
-priv fn settled(wanted: Vec<u32>, own: ui.Color, hues: Hues, others: [ui.Color], grounds: [ui.Color], pole: ui.Color) -> ui.Color {
+priv fn settled(wanted: Vec<u32>, own: ui.Color, hues: Hues, accent: ui.Color, others: [ui.Color], grounds: [ui.Color], pole: ui.Color) -> ui.Color {
     let best = reaching(own, grounds, READS, pole)
     let furthest: f32 = 0.0
     for rgb in wanted {
         let c = reaching(hex(rgb), grounds, READS, pole)
         if vividness(c) < VIVID || hue(c) < hues.least || hue(c) > hues.most { continue }
-        let nearest: f32 = 1.0
-        for other in others { nearest = std.f32.min(nearest, difference(c, other)) }
-        if nearest >= DISTINCT { return c }
+        let nearest = difference(c, accent) / DISTINCT
+        for other in others { nearest = std.f32.min(nearest, difference(c, other) / RELATED) }
+        if nearest >= 1.0 { return c }
         if nearest > furthest { furthest = nearest; best = c }
     }
     best
@@ -222,6 +223,6 @@ pub fn Palette.accented(p: Palette, scheme: Scheme, rgb: u32) -> Palette {
     next.on_accent = over(next.accent, p.canvas, p.text)
     next.focus = ui.Color.mix_srgb(next.accent, p.text, 0.3)
     if difference(next.accent, p.other) < 0.12 { next.other = p.secondary }
-    next.warning = settled(warnings(scheme), p.warning, YELLOWS, [next.accent, p.danger, p.text], grounds, pole)
+    next.warning = settled(warnings(scheme), p.warning, YELLOWS, next.accent, [p.danger, p.text], grounds, pole)
     move next
 }

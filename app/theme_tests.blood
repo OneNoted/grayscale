@@ -62,11 +62,19 @@ test "a warning looks like one, whatever a theme calls yellow" {
     assert grayscale.hue(online.success) > 112.0
 }
 
+test "a chosen row is lit up on a softer dark page too, and a warm theme keeps its own yellow" {
+    let soft = grayscale.Palette.dressed(grayscale.Tones { ground: 0x2C333E, text: 0xDCE0E8, accent: 0x84A2C0, chosen: .Some(0x4A5468) })
+    assert grayscale.brightness(soft.selected) > grayscale.brightness(soft.canvas) && unreadable(soft) == ""
+    let warm = grayscale.Palette.dressed(grayscale.Tones { ground: 0x201F27, text: 0xDAD4B8, accent: 0x809AD4, warn: .Some(0xC2A470), bad: .Some(0xC44448) })
+    assert grayscale.difference(warm.warning, grayscale.hex(0xC2A470)) < 0.08 && unalarming(warm) == ""
+}
+
 test "the chosen row, the row under the pointer and the page are three different things" {
     for chosen in [Option<u32>.None, .Some(0x20242C), .Some(0x2A2F38), .Some(0x808080)] {
         let c = grayscale.Palette.dressed(grayscale.Tones { chosen, ..dusk() })
         assert grayscale.difference(c.selected, c.hover) >= 0.04
         assert grayscale.difference(c.hover, c.canvas) >= 0.02
+        assert grayscale.brightness(c.selected) > grayscale.brightness(c.canvas)
     }
 }
 
