@@ -29,6 +29,7 @@ pub struct Row {
     pub here: bool = false
     pub inset: f32 = 0.0
     pub width: f32 = 0.0
+    pub side: f32 = LEAST
 }
 
 priv fn Row.lead(r: Row) -> f32 { r.inset + (if r.icon is .Some(_) { ICON + GAP } else { 0.0 }) }
@@ -82,7 +83,7 @@ pub fn Row.spoken(r: Row) -> str {
 priv fn Theme.row_words<Msg>(t: Theme, mut v: ui.View<Msg>, r: Row) {
     let value = if r.value.is_empty() { 0.0 } else { v.measure_text(r.value, r.value_type.font()) + GAP }
     let fact = if r.fact.is_empty() { 0.0 } else { std.f32.min(v.measure_text(r.fact, r.fact_type.font()), 120.0) + 10.0 }
-    let room = std.f32.max(r.width_in(t) - r.lead() - std.f32.max(value, if r.acts is .Never { 0.0 } else { LEAST }) - fact, 80.0)
+    let room = std.f32.max(r.width_in(t) - r.lead() - std.f32.max(value, if r.acts is .Never { 0.0 } else { r.side }) - fact, 80.0)
     let ink: Ink = if r.chosen { .Accent } else if r.phase is .Off { .Secondary } else { r.tint }
     let name = shortened(mut v, r.name, Type.Name.font(), room)
     v.row("words", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>

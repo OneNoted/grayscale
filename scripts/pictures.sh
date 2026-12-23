@@ -28,8 +28,9 @@ devices devices/attic-nas dark 1280x800 600
 exit-nodes exit-nodes light 1280x800 100000 wait:900
 files files dark 1280x800 100000 move:760,360 wait:300
 send files/pebble light 1280x800 100000 wait:400
-serve serve dark 1280x800 600
-share serve/add light 1280x800 600
+services services dark 1280x800 600
+exposure exposure dark 1280x800 600
+share services light 1280x800 100000 wait:600 press:640,118 type:~/Documents wait:500
 network network dark 1280x800 600
 accounts accounts light 1280x800 600
 settings settings dark 1280x800 600

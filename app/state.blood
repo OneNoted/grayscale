@@ -191,7 +191,7 @@ priv fn State.forget(mut s: State) {
     s.devices = devices.State { order: s.devices.order }
     s.exits = exits.State {}
     s.files.forget()
-    s.serve = serve.State {}
+    s.serve = serve.State { home: s.serve.home.clone() }
     s.network.lock = .Unread
     s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked) }
     s.toast = .None

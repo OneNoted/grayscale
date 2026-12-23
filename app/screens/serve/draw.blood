@@ -1,102 +1,207 @@
 namespace grayscale.serve
 
+priv const TALL: f32 = 52.0
+priv const ACTS: f32 = 236.0
+
+priv fn form() -> ui.Id { grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("body").child("share") }
+
+pub fn field() -> ui.Id { form().child("ask").child("slot").child("field") }
+
+pub fn place_field() -> ui.Id { form().child("said").child("where").child("place").child("field") }
+
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.boxed_page(mut v, w, "Serve", "Open an app, a folder or a note on this device from your other devices.", { mut v =>
-        if s.shares is .Ready(entries) && !entries.is_empty() { t.button(mut v, "add", "Share something", grayscale.Button { tone: .Primary, icon: .Some(.Add) }, .Add) }
-    }) { mut v, room =>
-        match s.shares {
-            .Unread => t.panel(mut v, "reading") { mut v =>
-                v.col("lines", ui.Box { gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
-                    t.skeleton(mut v, "one", 280.0, 12.0)
-                    t.skeleton(mut v, "two", 180.0, 8.0)
-                }
-            }
-            .Failed(why) => t.notice(mut v, "failed", .Failed, .Danger, why) { _v => () }
-            .Ready(entries) => {
-                if entries.is_empty() { draw_nothing(t, mut v) }
-                for group in groups(entries) { draw_group(group, s, w, t, room, mut v) }
-            }
+    t.page(mut v, "Services", { _v => () }) { mut v =>
+        v.col("share", ui.Box { gap: 6.0, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 4.0, bottom: 6.0 } }) { mut v =>
+            draw_field(s, w, t, mut v)
+            draw_said(s, w, t, mut v)
         }
+        draw_own(s, w, t, mut v)
+        draw_others(s, w, t, mut v)
         draw_limits(w, t, mut v)
     }
 }
 
-priv fn draw_nothing(t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.panel(mut v, "nothing") { mut v =>
-        v.col("inner", ui.Box { h: .Fixed(240.0) }) { mut v =>
-            t.empty(mut v, "empty", .Serve, "Nothing is shared", "Give a web app, a folder or a few words an address that your other devices can open.") { mut v =>
-                t.button(mut v, "add", "Share something", grayscale.Button { tone: .Primary, icon: .Some(.Add) }, .Add)
+priv fn draw_field(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(17.0, grayscale.TEXT)
+    let frame = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.c.canvas, t.c.layer, 0.62)), radius: grayscale.RADIUS_FLOAT, corners: .Squircle, pad: ui.Insets { left: 18.0, right: 9.0 } })
+    let input = v.style(ui.Style { font, ..v.lookup_style(t.field_ink(mut v, s.draft.words.is_empty())) })
+    let ending = s.ending()
+    v.row("ask", ui.Box { h: .Fixed(TALL), gap: 12.0, align: .Center, style: frame }) { mut v =>
+        v.stack("slot", ui.Box { h: .Fixed(24.0) }) { mut v =>
+            if !ending.is_empty() {
+                let typed = v.measure_text(s.draft.words, font)
+                v.row("ghost", ui.Box { h: .Fill, pad: ui.Insets { left: typed } }) { mut v => v.text_box("ending", ending, .Fill, .Fixed(24.0), v.style(ui.Style { font, color: .Some(t.c.muted.with_alpha(0.7)) })) }
+                v.decorative()
+            }
+            v.field("field", "A port, an address, a folder or some text", s.draft.words, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move words => .Type(move words) }
+            v.on_key(.Enter, ui.Mods {}, .Submit)
+            if !ending.is_empty() {
+                v.on_key(.Tab, ui.Mods {}, .Complete)
+                v.on_key(.Down, ui.Mods {}, .Pick(1))
+                v.on_key(.Up, ui.Mods {}, .Pick(-1))
+            }
+        }
+        if !ending.is_empty() { t.word(mut v, "tab", "Tab", .Note, .Muted) }
+        if !s.draft.words.trim().is_empty() { t.button(mut v, "go", "Share", grayscale.Button { tone: .Primary, phase: if s.changing && !(s.dialog is .Share(_)) { .Busy } else { .Ready } }, .Submit) }
+    }
+}
+
+priv fn draw_said(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let trouble = s.trouble(w)
+    v.col("said", ui.Box { min_h: 28.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        if s.draft.trouble is .None {
+            let looked = typed_path(s.draft.words, s.home) is .Some(path) && s.is_looking_at(path)
+            let astray = looked && s.draft.look.found is .Missing | .File
+            if s.draft.placing || (s.preview(w) is .Some(_) && !astray) { draw_where(s, w, t, mut v) }
+            if !trouble.is_empty() && !(astray && !s.ending().is_empty()) { draw_note("trouble", trouble, if s.draft.tried { .Danger } else { .Muted }, t, mut v) }
+            if looked && !s.draft.look.warning().is_empty() { draw_note("warning", s.draft.look.warning(), .Warning, t, mut v) }
+        }
+        match s.draft.trouble {
+            .None => {}
+            .Moved => draw_note("moved", "$MOVED Look at your entry and share again.", .Danger, t, mut v)
+            .Said(why) => draw_note("said", why, .Danger, t, mut v)
+            .Administrator(command) => {
+                draw_note("administrator", "Tailscale only lets an administrator share folders. Run this command in a terminal instead.", .Warning, t, mut v)
+                v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", command, w.copied) }
             }
         }
     }
 }
 
-priv fn draw_limits(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    if !w.known.https {
-        t.notice(mut v, "https", .Info, .Accent, "HTTPS is off in this tailnet, so addresses here start with http. Traffic between your devices is still encrypted. An admin can turn HTTPS on.") { mut v =>
-            t.button(mut v, "open", "Admin console", grayscale.Button { compact: true, icon: .Some(.External) }, .Ask(.OpenPage(DNS)))
-        }
-    } else if w.known.funnel_ports.is_empty() {
-        t.notice(mut v, "funnel", .Info, .Accent, "Only your tailnet can open what you share. Making something public needs Funnel, which an admin can allow for this device.") { mut v =>
-            t.button(mut v, "open", "Admin console", grayscale.Button { compact: true, icon: .Some(.External) }, .Ask(.OpenPage(ACCESS)))
-        }
+priv fn draw_note(key: str, words: str, ink: grayscale.Ink, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { min_h: 28.0, align: .Center }) { mut v => t.prose(mut v, "words", words, .Fact, ink) }
+}
+
+priv fn draw_where(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let words = read(s.draft.words, s.home).words()
+    let address = match s.preview(w) { .Some(.Ok(entry)) => shown(url(entry, w)), .Some(.Err(_)) | .None => host(w) }
+    let public = s.preview(w) is .Some(.Ok(entry)) && entry.funnel
+    let reach = if public { "Anyone" } else { "Only my tailnet" }
+    let room = w.column() - 36.0
+    let needed = v.measure_text(words, grayscale.Type.Fact.font()) + v.measure_text(address, grayscale.Type.Code.font()) + v.measure_text(reach, grayscale.Type.Fact.font()) + 60.0
+    let split = needed > room && !s.draft.placing
+    if split { v.row("words", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v => t.line(mut v, "text", words, .Fact, .Muted) } }
+    v.row("where", ui.Box { h: .Fixed(28.0), gap: 2.0, align: .Center }) { mut v =>
+        if !split && !s.draft.placing { v.row("words", ui.Box { w: .Hug, pad: ui.Insets { right: 2.0 } }) { mut v => t.word(mut v, "text", words, .Fact, .Muted) } }
+        if s.draft.placing { draw_place(s, w, t, mut v) } else { draw_address(address, split, t, mut v) }
+        v.space()
+        t.value(mut v, "reach", grayscale.Value { words: reach, name: "Who can open it", ink: if public { .Warning } else { .Secondary } }, .Right, 292.0, reach_menu(public, .None, w))
     }
 }
 
-priv fn owner_words(owner: tailscale.ServeOwner) -> str {
-    match owner {
-        .Device => ""
-        .Service(name) => "Part of the service ${name.replace("svc:", "")}"
-        .Command(_) => "Shared by a “tailscale serve” command that’s still running. Stop it in its terminal to end this."
+priv fn draw_address(address: str, first: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("address")
+    let over = v.is_hovered(id)
+    v.row("address", ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: if first { 0.0 } else { grayscale.REACH }, right: grayscale.REACH }, ..t.bare(id) }) }) { mut v =>
+        v.on_click(.ChangePlace)
+        v.describe(0, "Change the address, $address")
+        t.word(mut v, "text", address, .Code, if over { .Accent } else { .Text })
     }
+    grayscale.takes_ring(mut v)
 }
 
-priv fn draw_group(group: Group, s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
-    let public = group.is_public()
-    let first = group.entries[0]
-    let key = "group-${group.port}-${owner_words(group.owner)}"
-    t.boxed_group(mut v, key, "Port ${group.port}", { _v => () }) { mut v =>
-        v.row("reach", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 12.0 } }) { mut v =>
-            t.icon(mut v, "icon", if public { .Globe } else { .Lock }, 20.0, if public { t.c.warning } else { t.c.success })
-            v.col("words", ui.Box { w: .Fill }) { mut v =>
-                t.line(mut v, "who", if public { "Anyone on the internet" } else { "Your tailnet" }, .Strong, .Text)
-                let words = if !(group.owner is .Device) { owner_words(group.owner) }
-                    else if public { "No sign-in needed. This counts for everything on port ${group.port}." }
-                    else { "Only devices in ${if w.known.tailnet.is_empty() { "your tailnet" } else { w.known.tailnet.clone() }} can open this." }
-                t.prose(mut v, "about", words, .Small, .Secondary)
-            }
-            if group.can_publish() {
-                let allowed = public || w.known.allows_funnel(group.port)
-                if allowed || !w.known.funnel_ports.is_empty() {
-                    t.word(mut v, "label", "Public", .Label, if allowed { .Secondary } else { .Muted })
-                    let phase: grayscale.Phase = if s.changing { .Busy } else if allowed { .Ready } else { .Off }
-                    t.toggle(mut v, "public", if public { "Make port ${group.port} private" } else { "Make port ${group.port} public" }, public, phase, if public { .Unpublish(first.clone()) } else { .AskPublish(first.clone()) })
-                }
-            }
-        }
-        if group.can_publish() && !public && !w.known.allows_funnel(group.port) && !w.known.funnel_ports.is_empty() {
-            v.row("ports", ui.Box { pad: ui.Insets { left: 44.0, right: 12.0, bottom: 12.0 } }) { mut v => t.prose(mut v, "words", public_ports(w), .Small, .Muted) }
-        }
-        t.divider(mut v, "line")
-        for i in 0..group.entries.len() { v.col_at("entry", i, ui.Box {}) { mut v => draw_entry(group.entries[i], group.can_change(), s, w, t, room, mut v) } }
+priv fn draw_place(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let input = v.style(ui.Style { font: grayscale.Type.Code.font(), ..v.lookup_style(t.field_ink(mut v, (s.draft.place ?? "").is_empty())) })
+    t.word(mut v, "host", host(w), .Code, .Muted)
+    v.row("place", ui.Box { w: .Fixed(170.0), h: .Fixed(26.0), align: .Center, style: v.style(ui.Style { bg: .Some(t.c.layer), radius: 6.0, corners: .Squircle, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) }) { mut v =>
+        v.field("field", ":443/path", s.draft.place ?? "", ui.FieldSpec { h: .Fixed(20.0), style: input }) { move words => .Place(move words) }
+        v.on_key(.Enter, ui.Mods {}, .Placed)
+        v.on_key(.Escape, ui.Mods {}, .ChoosePlace)
     }
+    t.act(mut v, "done", "Done", .Part, .Placed)
+}
+
+priv fn reach_menu(public: bool, entry: Option<tailscale.Served>, w: grayscale.World) -> Vec<grayscale.Item> {
+    let private: grayscale.Ask = match entry { .Some(entry) => .Serve(.Unpublish(entry.clone())), .None => .Serve(.Reach(false)) }
+    let open: grayscale.Ask = match entry { .Some(entry) => .Serve(.AskPublish(entry.clone())), .None => .Serve(.Reach(true)) }
+    let anyone = if w.known.funnel_ports.is_empty() || !w.known.https { grayscale.Item { words: "Allow public sharing…", note: "Admin console", ask: .OpenPage(ACCESS) } }
+        else if entry is .Some(entry) && !w.known.allows_funnel(entry.listener.port()) { grayscale.Item { words: "Anyone on the internet", note: "Not on this port", ask: .Say { words: public_ports(w), ink: .Accent, offer: .None } } }
+        else { grayscale.Item { words: "Anyone on the internet", chosen: public, ask: if public { .Shut } else { move open } } }
+    [grayscale.Item { words: "Only my tailnet", chosen: !public, ask: if public { move private } else { .Shut } }, move anyone]
 }
 
 priv fn target_icon(target: tailscale.ServeTarget) -> grayscale.Icon {
     match target { .Proxy(_) => .Terminal, .Folder(_) => .Files, .Text(_) => .Document, .Redirect(_) => .External, .Forward(_) => .Route }
 }
 
-priv fn draw_entry(entry: tailscale.Served, editable: bool, s: State, w: grayscale.World, t: grayscale.Theme, room: f32, mut v: ui.View<Msg>) {
+priv fn draw_own(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    match s.shares {
+        .Unread => {}
+        .Failed(why) => t.row(mut v, "failed", grayscale.Row { icon: .Some(.Failed), ink: .Danger, name: "Can’t see what is shared", fact: why.clone(), still: true }, .None) { _v => () }
+        .Ready(entries) => {
+            if entries.is_empty() { return }
+            t.section(mut v, "own", "From this device", { _v => () }) { mut v => for entry in in_order(entries) { draw_entry(entry, w, t, mut v) } }
+        }
+    }
+}
+
+priv fn draw_entry(entry: tailscale.Served, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let address = url(entry, w)
     let copied = w.copied == address
-    t.boxed_item(mut v, "item") { mut v =>
-        t.icon(mut v, "icon", target_icon(entry.target), 20.0, t.c.secondary)
-        v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-            t.short_name(mut v, "address", address, .Code, .Text, room - 224.0)
-            t.line(mut v, "target", target_words(entry.target), .Caption, .Muted)
+    let key = "entry $address"
+    let over = t.over(mut v, key)
+    t.row(mut v, key, grayscale.Row {
+        icon: .Some(target_icon(entry.target)), name: named(entry.target), fact: shown(address), fact_type: .Code, fact_ink: .Secondary, acts: .Always, side: ACTS, moves: true
+    }, .Some(.Ask(if opens(entry) { .OpenPage(address.clone()) } else { .Copy(address.clone()) }))) { mut v =>
+        if over {
+            t.sign(mut v, "copy", if copied { .Check } else { .Copy }, if copied { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))
+            if opens(entry) { t.sign(mut v, "open", .External, "Open in your browser", .Ask(.OpenPage(address.clone()))) }
+            if can_change(entry) { t.sign(mut v, "remove", .Trash, "Stop sharing", .Remove(entry.clone())) }
         }
-        t.icon_button(mut v, "copy", grayscale.IconButton { icon: if copied { .Check } else { .Copy }, name: if copied { "Copied" } else { "Copy address" } }, .Ask(.Copy(address.clone())))
-        if opens(entry) { t.icon_button(mut v, "open", grayscale.IconButton { icon: .External, name: "Open in your browser" }, .Ask(.OpenPage(address.clone()))) }
-        if editable { t.icon_button(mut v, "remove", grayscale.IconButton { icon: .Trash, name: "Stop sharing", phase: if s.changing { .Off } else { .Ready } }, .Remove(entry.clone())) }
+        match entry.owner {
+            .Command(_) => draw_owner("From a running command", t, mut v)
+            .Service(name) => draw_owner("Part of ${name.replace("svc:", "")}", t, mut v)
+            .Device => if can_publish(entry) || entry.funnel {
+                t.value(mut v, "reach", grayscale.Value { words: if entry.funnel { "Anyone" } else { "My tailnet" }, name: "Who can open it", ink: if entry.funnel { .Warning } else { .Secondary } }, .Right, 292.0, reach_menu(entry.funnel, .Some(entry.clone()), w))
+            } else { draw_owner("My tailnet", t, mut v) }
+        }
+    }
+}
+
+priv fn draw_owner(words: str, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("owner", ui.Box { w: .Hug, pad: ui.Insets { left: 4.0, right: grayscale.REACH } }) { mut v => t.word(mut v, "words", words, .Fact, .Secondary) }
+}
+
+priv fn draw_others(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if s.services.is_empty() { return }
+    t.section(mut v, "others", "On your tailnet", { _v => () }) { mut v => for service in s.services { draw_service(service, w, t, mut v) } }
+}
+
+pub struct Way { pub fact: str, pub page: str = "", pub address: str }
+
+pub fn way(service: tailscale.Service) -> Way {
+    match service.page {
+        .At(url) => Way { fact: shown(url), page: url.clone(), address: url.clone() }
+        .Unsure(address) => Way { fact: address.clone(), page: "http://$address", address: address.clone() }
+        .NotWeb => {
+            let place = if service.host.is_empty() { if service.addresses.is_empty() { "" } else { service.addresses[0].clone() } } else { service.host.clone() }
+            let ports = [if span.first == 0 && span.last == 65_535 { "any port" } else if span.first == span.last { std.text.show(span.first) } else { "${span.first} to ${span.last}" } for span in service.ports]
+            let one = service.ports.len() == 1 && service.ports[0].first == service.ports[0].last
+            Way {
+                fact: if ports.is_empty() { place.clone() } else if one { "Port ${ports[0]}" } else { "Ports ${grayscale.overview.listed(ports)}" }
+                address: if one { "$place:${service.ports[0].first}" } else { place }
+            }
+        }
+    }
+}
+
+priv fn draw_service(service: tailscale.Service, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let way = way(service)
+    let web = !way.page.is_empty()
+    let copied = w.copied == way.address
+    t.row(mut v, service.id, grayscale.Row {
+        icon: .Some(if web { .Globe } else { .Server }), name: service.name.clone(), fact: way.fact.clone()
+        fact_type: if web { .Code } else { .Fact }, fact_ink: if web { .Secondary } else { .Muted }, acts: .Pointed, value: if copied { "Copied" } else { "" }
+    }, .Some(.Ask(if web { .OpenPage(way.page.clone()) } else { .Copy(way.address.clone()) }))) { mut v =>
+        if web { t.act(mut v, "open", "Open", .Label, .Ask(.OpenPage(way.page.clone()))) }
+        t.sign(mut v, "copy", if copied { .Check } else { .Copy }, if copied { "Copied" } else { "Copy address" }, .Ask(.Copy(way.address.clone())))
+    }
+}
+
+priv fn draw_limits(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.known.https { return }
+    v.row("https", ui.Box { min_h: 44.0, gap: 10.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
+        t.prose(mut v, "words", "HTTPS is off in this tailnet, so addresses start with http. Traffic between your devices is still encrypted.", .Small, .Muted)
+        t.act(mut v, "open", "Turn it on", .Label, .Ask(.OpenPage(DNS)))
     }
 }

@@ -12,25 +12,35 @@ pub enum Shares {
 
 pub enum Dialog {
     None
-    Add { form: Form }
+    Share { entry: tailscale.Served }
     Publish { entry: tailscale.Served }
     Restore { removed: tailscale.Removed }
 }
 
 pub struct State {
     pub shares: Shares = .Unread
+    pub draft: Draft = Draft {}
+    pub services: Vec<tailscale.Service> = []
     pub dialog: Dialog = .None
     pub changing: bool = false
+    pub home: str = ""
+    services_at: i64 = 0
 }
 
 @derive(Eq)
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Add
-    Enter { entry: Entry }
+    Type { words: str }
+    Complete
+    Pick { by: i64 }
+    Reach { public: bool }
+    ChangePlace
+    Place { words: str }
+    Placed
+    ChoosePlace
     Submit
     Confirm
-    Reconsider
     Remove { entry: tailscale.Served }
     Restore { removed: tailscale.Removed }
     RestorePublic { removed: tailscale.Removed }
@@ -41,35 +51,35 @@ pub enum Msg {
     Close
 }
 
-pub struct Group { pub owner: tailscale.ServeOwner, pub port: u64, pub entries: Vec<tailscale.Served> }
-
 pub fn State.entries(s: State) -> Vec<tailscale.Served> { if s.shares is .Ready(entries) { entries.clone() } else { [] } }
 
 pub fn State.is_public_port(s: State, entry: tailscale.Served) -> bool {
     s.entries().any { other => other.funnel && other.owner == entry.owner && other.listener.port() == entry.listener.port() }
 }
 
-pub fn Group.is_public(g: Group) -> bool { g.entries.any { entry => entry.funnel } }
+pub fn can_change(entry: tailscale.Served) -> bool { !(entry.owner is .Command(_)) }
 
-pub fn Group.can_change(g: Group) -> bool { !(g.owner is .Command(_)) }
-
-pub fn Group.can_publish(g: Group) -> bool {
-    g.owner is .Device && g.entries.any { entry => match entry.listener { .Web { https, .. } => https, .Tcp { tls_host, .. } => tls_host is .Some(_) } }
+pub fn can_publish(entry: tailscale.Served) -> bool {
+    entry.owner is .Device && match entry.listener { .Web { https, .. } => https, .Tcp { tls_host, .. } => tls_host is .Some(_) }
 }
 
-pub fn groups(entries: Vec<tailscale.Served>) -> Vec<Group> {
-    let out: Vec<Group> = []
-    for entry in entries {
-        let port = entry.listener.port()
-        let at = out.find_index { group => group.port == port && group.owner == entry.owner }
-        if at is .Some(i) { out[i].entries.push(entry.clone()) } else { out.push(Group { owner: entry.owner.clone(), port, entries: [entry.clone()] }) }
-    }
-    out.sort_by { (a: Group, b: Group) -> Ordering => a.port.cmp(b.port) }
-    move out
+pub fn in_order(entries: Vec<tailscale.Served>) -> Vec<tailscale.Served> {
+    let list = entries.clone()
+    list.sort_by { (a: tailscale.Served, b: tailscale.Served) -> Ordering => {
+        let port = a.listener.port().cmp(b.listener.port())
+        if port is .Equal { a.url().cmp(b.url()) } else { port }
+    } }
+    move list
 }
 
 pub fn url(entry: tailscale.Served, w: grayscale.World) -> str {
     if entry.listener is .Tcp { port, tls_host } && tls_host is .None { "${host(w)}:$port" } else { entry.url() }
+}
+
+pub fn shown(url: str) -> str {
+    let words = url.clone()
+    for scheme in ["https://", "http://", "tls://", "tcp://"] { if words.starts_with(scheme) { words = words[scheme.len()..words.len()].clone() } }
+    tailscale.bare(words)
 }
 
 pub fn opens(entry: tailscale.Served) -> bool { entry.listener is .Web { .. } }
@@ -80,7 +90,7 @@ pub fn named(target: tailscale.ServeTarget) -> str {
         .Folder(path) => grayscale.files.file_name(tailscale.bare(path))
         .Text(body) => quoted(body)
         .Redirect(url) => place_of(url)
-        .Forward(address) => address.clone()
+        .Forward(address) => place_of(address)
     }
 }
 
@@ -92,14 +102,4 @@ pub fn place_of(url: str) -> str {
     rest = tailscale.bare(rest)
     for local in ["127.0.0.1", "[::1]"] { if rest.starts_with(local) { rest = "localhost${rest[local.len()..rest.len()]}" } }
     rest
-}
-
-pub fn target_words(target: tailscale.ServeTarget) -> str {
-    match target {
-        .Proxy(url) => "Shows what runs at $url"
-        .Folder(path) => "Shows the files in $path"
-        .Text(body) => "Shows the text “$body”"
-        .Redirect(url) => "Sends people to $url"
-        .Forward(address) => "Passes connections to $address"
-    }
 }

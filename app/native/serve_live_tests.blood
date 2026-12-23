@@ -14,12 +14,9 @@ layer Meddler(entry: view tailscale.Served): tailscale.Daemon needs { tailscale.
     fn download(path: str, stop: std.sync.WaitFlag, on_chunk: |[u8]| -> bool) -> tailscale.Ending fails { tailscale.ApiError } { tailscale.Daemon.download(path, stop, { chunk => on_chunk(chunk) })? }
 }
 
-fn typed(mut s: grayscale.State, kind: grayscale.serve.Kind, target: str, path: str, port: str) {
-    told(mut s, .Ask(.Serve(.Add)))
-    told(mut s, .Serve(.Enter(.Kind(kind))))
-    told(mut s, .Serve(.Enter(.Target(target.clone()))))
-    told(mut s, .Serve(.Enter(.Path(path.clone()))))
-    told(mut s, .Serve(.Enter(.Port(port.clone()))))
+fn typed(mut s: grayscale.State, words: str, place: str) {
+    told(mut s, .Serve(.Type(words.clone())))
+    told(mut s, .Serve(.Place(place.clone())))
 }
 
 test "an entry is added, made public, removed and brought back" {
@@ -37,15 +34,21 @@ test "an entry is added, made public, removed and brought back" {
                 carry_on(mut s, den.folder)
                 assert s.serve.entries().len() == 1
 
-                typed(mut s, .Folder, den.path("missing"), "/files", "8443")
+                typed(mut s, den.path("missing"), ":8443/files")
+                carry_on(mut s, den.folder)
+                assert s.serve.trouble(s.world).starts_with("There’s no folder at")
+                told(mut s, .Serve(.Submit))
+                assert asked(s).is_empty()
+                s.serve.draft.look = grayscale.serve.Look {}
                 told(mut s, .Serve(.Submit))
                 carry_on(mut s, den.folder)
-                assert form(s).trouble is .Said(why) && why.starts_with("There’s no folder at")
-                assert form(s).folder == den.path("missing")
-                told(mut s, .Serve(.Enter(.Target(den.folder.clone()))))
+                assert s.serve.draft.trouble is .Said(why) && why.starts_with("There’s no folder at")
+                assert s.serve.draft.words == den.path("missing")
+                told(mut s, .Serve(.Type(den.folder.clone())))
+                carry_on(mut s, den.folder)
                 told(mut s, .Serve(.Submit))
                 carry_on(mut s, den.folder)
-                assert s.serve.dialog is .None
+                assert s.serve.draft.words.is_empty()
                 assert s.serve.entries().len() == 2
                 let entry = s.serve.entries()[1].clone()
                 assert entry.url() == "https://aurora.harbour-finch.example.com:8443/files/"
@@ -82,11 +85,11 @@ test "someone else’s change wins and the form keeps what was typed" {
                 caught_up(mut s, grayscale.look()?, 10)
                 carry_on(mut s, den.folder)
                 let theirs = tailscale.Served { listener: .Web { host: "aurora.harbour-finch.example.com", port: 443, mount: "/theirs", https: true }, target: .Text("hello") }
-                typed(mut s, .App, "5173", "/mine", "443")
+                typed(mut s, "5173", ":443/mine")
                 told(mut s, .Serve(.Submit))
                 provide { Meddler(theirs) } { carry_on(mut s, den.folder) }
-                assert form(s).trouble is .Moved
-                assert form(s).app == "5173"
+                assert s.serve.draft.trouble is .Moved
+                assert s.serve.draft.words == "5173"
                 assert s.serve.entries().len() == 2
 
                 let config = tailscale.serve_config()?
@@ -94,10 +97,10 @@ test "someone else’s change wins and the form keeps what was typed" {
                 config.save()?
                 told(mut s, .Serve(.Submit))
                 carry_on(mut s, den.folder)
-                assert form(s).trouble is .Moved
+                assert s.serve.draft.trouble is .Moved
                 told(mut s, .Serve(.Submit))
                 carry_on(mut s, den.folder)
-                assert s.serve.dialog is .None
+                assert s.serve.draft.words.is_empty()
                 assert s.serve.entries().any { entry => entry.url().ends_with("/mine") }
             }
         }
@@ -179,7 +182,7 @@ test "Undo never makes a port public that was made private meanwhile" {
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let s = reading(den)?
-                typed(mut s, .App, "5173", "/mine", "443")
+                typed(mut s, "5173", ":443/mine")
                 told(mut s, .Serve(.Submit))
                 carry_on(mut s, den.folder)
                 told(mut s, .Serve(.Publish(s.serve.entries()[0].clone())))
@@ -210,7 +213,7 @@ test "Undo never makes a port private that was made public meanwhile, and asks b
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let s = reading(den)?
-                typed(mut s, .App, "5173", "/mine", "443")
+                typed(mut s, "5173", ":443/mine")
                 told(mut s, .Serve(.Submit))
                 carry_on(mut s, den.folder)
                 told(mut s, .Serve(.Remove(s.serve.entries()[1].clone())))
@@ -263,11 +266,11 @@ test "the command for sharing a folder is as public as the person chose" {
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 for public in [false, true] {
                     let s = reading(den)?
-                    typed(mut s, .Folder, den.folder, "/files", "8443")
-                    told(mut s, .Serve(.Enter(.Public(public))))
+                    typed(mut s, den.folder, ":8443/files")
+                    told(mut s, .Serve(.Reach(public)))
                     told(mut s, .Serve(if public { .Confirm } else { .Submit }))
                     provide { Locked } { carry_on(mut s, den.folder) }
-                    let .Administrator(command) = form(s).trouble else { assert false; return }
+                    let .Administrator(command) = s.serve.draft.trouble else { assert false; return }
                     assert command.starts_with(if public { "sudo tailscale funnel --bg --https=8443 " } else { "sudo tailscale serve --bg --https=8443 " })
                 }
             }

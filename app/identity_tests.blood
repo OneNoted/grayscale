@@ -99,16 +99,16 @@ test "moving to an account that is off frees the switch" {
 
 test "learning which account this is keeps what the person was typing" {
     let s = connected()
-    told(mut s, .Ask(.Serve(.Add)))
+    told(mut s, .Serve(.Type("3000")))
     told(mut s, .Settings(.Route("10.9.0.0/16")))
     told(mut s, .Ask(.ShowOperator))
     belong(mut s, .Barred)
     assert s.overlay is .Operator
     belong(mut s, .Known { all: [account("a", "example.com")], current: "a" })
     assert s.overlay is .None
-    assert s.serve.dialog is .Add(_)
+    assert s.serve.draft.words == "3000"
     synced(mut s, network(.Running))
-    assert s.serve.dialog is .Add(_)
+    assert s.serve.draft.words == "3000"
 }
 
 test "a change asked for one account carries its name, and a refusal for the wrong one says so" {

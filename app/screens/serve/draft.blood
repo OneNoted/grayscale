@@ -1,0 +1,190 @@
+namespace grayscale.serve
+
+@derive(Eq, Show)
+pub enum Reading {
+    Nothing
+    App { url: str }
+    Folder { path: str }
+    Text { body: str }
+    Wrong { why: str }
+}
+
+@derive(Eq, Show)
+pub enum Trouble { None, Said { why: str }, Moved, Administrator { command: str } }
+
+@derive(Eq, Show)
+pub struct Place { pub port: u64, pub mount: str }
+
+pub struct Draft {
+    pub words: str = ""
+    pub place: Option<str> = .None
+    pub placing: bool = false
+    pub public: bool = false
+    pub tried: bool = false
+    pub trouble: Trouble = .None
+    pub look: Look = Look {}
+    pub pick: u64 = 0
+}
+
+pub fn read(words: str, home: str) -> Reading {
+    let typed = words.trim()
+    if typed.is_empty() { return .Nothing }
+    for mark in ["\"", "“"] { if typed.starts_with(mark) { return quoted_text(typed) } }
+    if typed.starts_with("/") { return .Folder(folder_from(typed)) }
+    if typed == "~" || typed.starts_with("~/") { return .Folder(folder_from("$home${typed[1..typed.len()]}")) }
+    if is_number(typed) { return if port_from(typed) is .Some(port) { .App("http://127.0.0.1:$port") } else { .Wrong("There’s no port $typed. Ports go from 1 to 65535.") } }
+    if app_address(typed) is .Some(url) { .App(url.clone()) } else { .Text(words.clone()) }
+}
+
+priv fn quoted_text(typed: str) -> Reading {
+    let body = typed.clone()
+    for mark in ["\"", "“"] { if body.starts_with(mark) { body = body[mark.len()..body.len()].clone() } }
+    for mark in ["\"", "”"] { if body.ends_with(mark) { body = body[0..body.len() - mark.len()].clone() } }
+    if body.trim().is_empty() { .Nothing } else { .Text(body) }
+}
+
+priv fn folder_from(typed: str) -> str { std.path.normalize(typed) }
+
+priv fn is_number(words: str) -> bool { std.bytes.of_str(words).all { c => c >= '0' && c <= '9' } }
+
+priv fn port_from(words: str) -> Option<u64> {
+    let port = std.num.parse_u64(words.trim()) ?? 0
+    if port == 0 || port > 65_535 { .None } else { .Some(port) }
+}
+
+priv fn app_address(words: str) -> Option<str> {
+    let rest = words.clone()
+    let scheme = "http://"
+    for known in ["https+insecure://", "https://", "http://"] {
+        if words.starts_with(known) { scheme = known.clone(); rest = words[known.len()..words.len()].clone(); break }
+    }
+    if rest.contains(" ") { return .None }
+    let slash = rest.find("/") ?? rest.len()
+    let host = rest[0..slash].clone()
+    let colon = std.text.rfind(host, ":") ?? host.len()
+    let numbered = if colon == host.len() { words.contains("://") || host == "localhost" } else { port_from(host[colon + 1..host.len()].clone()) is .Some(_) }
+    let named = colon > 0 && !is_number(host[0..colon].clone())
+    if named && numbered { .Some("$scheme$rest") } else { .None }
+}
+
+pub fn Reading.target(r: Reading) -> Option<tailscale.ServeTarget> {
+    match r {
+        .App(url) => .Some(.Proxy(url.clone()))
+        .Folder(path) => .Some(.Folder(path.clone()))
+        .Text(body) => .Some(.Text(body.clone()))
+        .Nothing | .Wrong(_) => .None
+    }
+}
+
+pub fn Reading.words(r: Reading) -> str {
+    match r {
+        .App(url) => if url.starts_with("http://127.0.0.1:") { "The app on port ${url.replace("http://127.0.0.1:", "")} opens at" } else { "What runs at ${place_of(url)} opens at" }
+        .Folder(path) => "The files in ${if path == "/" { "/" } else { grayscale.files.file_name(path) }} open at"
+        .Text(_) => "This text opens at"
+        .Nothing | .Wrong(_) => ""
+    }
+}
+
+priv const USUAL: [u64; 3] = [443, 8443, 10000]
+priv const PLAIN: [u64; 3] = [80, 8080, 8000]
+
+priv fn taken_ports(w: grayscale.World, entries: Vec<tailscale.Served>) -> Vec<u64> {
+    let ports = [entry.listener.port() for entry in entries]
+    if w.watch.exposed is .Some(report) {
+        for thing in report.things { if thing.what is .Listening { number, .. } && (thing.on_tailnet || thing.reach is .Networks) { ports.push(number) } }
+    }
+    move ports
+}
+
+pub fn free_place(w: grayscale.World, entries: Vec<tailscale.Served>, public: bool, name: str) -> Place {
+    let taken = taken_ports(w, entries)
+    for port in (if w.known.https { USUAL } else { PLAIN }) { if !taken.contains(port) && (!public || w.known.allows_funnel(port)) { return Place { port, mount: "/" } } }
+    if public {
+        for span in w.known.funnel_ports { for port in span.first..span.last + 1 { if !taken.contains(port) && w.known.allows_funnel(port) { return Place { port, mount: "/" } } } }
+        for shared in [true, false] {
+            for entry in entries {
+                if entry.funnel != shared || !(entry.owner is .Device) || !(entry.listener is .Web { .. }) || !w.known.allows_funnel(entry.listener.port()) { continue }
+                return Place { port: entry.listener.port(), mount: free_mount(entries, entry.listener.port(), name) }
+            }
+        }
+    }
+    let port: u64 = if w.known.https { 8444 } else { 8081 }
+    while taken.contains(port) { port += 1 }
+    Place { port, mount: "/" }
+}
+
+priv fn free_mount(entries: Vec<tailscale.Served>, port: u64, name: str) -> str {
+    let used = [tailscale.bare(mount) for entry in entries if entry.listener.port() == port && entry.listener is .Web { mount, .. }]
+    let mount = "/$name"
+    let copy: u64 = 1
+    while used.contains(mount) { copy += 1; mount = "/$name-$copy" }
+    move mount
+}
+
+pub fn read_place(typed: str, host: str, usual: u64) -> Result<Place, str> {
+    let rest = typed.trim()
+    for scheme in ["https://", "http://"] { if rest.starts_with(scheme) { rest = rest[scheme.len()..rest.len()].clone() } }
+    if !host.is_empty() && rest.starts_with(host) { rest = rest[host.len()..rest.len()].clone() }
+    if rest.starts_with(":") { rest = rest[1..rest.len()].clone() }
+    let slash = rest.find("/") ?? rest.len()
+    let number = rest[0..slash].clone()
+    let mount = if slash == rest.len() { "/" } else { rest[slash..rest.len()].clone() }
+    let chosen: Option<u64> = if number.is_empty() { .Some(usual) } else { port_from(number) }
+    let .Some(port) = chosen else { return .Err("Use a port from 1 to 65535, such as :8443.") }
+    if mount.contains(" ") || mount.contains("?") || mount.contains("#") || mount.contains("//") { return .Err("Use a path such as /photos, without spaces, ? or #.") }
+    .Ok(Place { port, mount })
+}
+
+pub fn host(w: grayscale.World) -> str {
+    match w.known.this { .Some(this) => grayscale.without_dot(this.dns_name), .None => "" }
+}
+
+priv fn short_name(target: tailscale.ServeTarget) -> str {
+    let name = match target { .Folder(path) => tailscale.share_name_for(path, []), .Text(_) => "note", .Proxy(url) => place_of(url).replace("localhost:", ""), .Redirect(_) | .Forward(_) => "app" }
+    let safe = ""
+    for i in 0..name.len() { let c = name.byte(i); safe.push(if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { name[i..i + 1].clone() } else { "-" }) }
+    move safe
+}
+
+pub fn Draft.place(d: Draft, target: tailscale.ServeTarget, w: grayscale.World, entries: Vec<tailscale.Served>) -> Result<Place, str> {
+    if d.place is .Some(typed) { read_place(typed, host(w), if w.known.https { 443 } else { 80 }) } else { .Ok(free_place(w, entries, d.public, short_name(target))) }
+}
+
+pub fn is_public_port(entries: Vec<tailscale.Served>, port: u64) -> bool { entries.any { entry => entry.funnel && entry.listener.port() == port } }
+
+pub fn neighbours(entry: tailscale.Served, entries: Vec<tailscale.Served>) -> Vec<tailscale.Served> {
+    [other.clone() for other in entries if other.owner == entry.owner && other.listener.port() == entry.listener.port() && other.listener != entry.listener]
+}
+
+pub fn Draft.entry(d: Draft, target: tailscale.ServeTarget, w: grayscale.World, entries: Vec<tailscale.Served>) -> Result<tailscale.Served, str> {
+    let found = d.place(target, w, entries)
+    let place = match found { .Ok(place) => place.clone(), .Err(why) => return .Err(why.clone()) }
+    let mount = if target is .Folder(_) && !place.mount.ends_with("/") { "${place.mount}/" } else { place.mount.clone() }
+    let listener = tailscale.Listener.Web { host: host(w), port: place.port, mount, https: w.known.https }
+    .Ok(tailscale.Served { listener, target: target.clone(), funnel: d.public || is_public_port(entries, place.port) })
+}
+
+pub fn problem(entry: tailscale.Served, w: grayscale.World, entries: Vec<tailscale.Served>) -> str {
+    let .Web { port, mount, .. } = entry.listener else { return "" }
+    if entry.funnel && !w.known.allows_funnel(port) { return public_ports(w) }
+    for other in entries {
+        if other.listener.port() != port { continue }
+        if !(other.owner is .Device) { return "Port $port is in use by something else this device shares. Choose another port." }
+        match other.listener {
+            .Tcp { .. } => return "Port $port already forwards to another service. Choose another port."
+            .Web { mount: taken, https, .. } => {
+                if https != w.known.https { return "Port $port already uses ${if https { "HTTPS" } else { "HTTP" }}. Choose another port." }
+                if tailscale.bare(taken) == tailscale.bare(mount) { return "Something is already shared at this address. Choose another path or port." }
+            }
+        }
+    }
+    ""
+}
+
+pub fn public_ports(w: grayscale.World) -> str {
+    if w.known.funnel_ports.is_empty() { return "Public sharing isn’t allowed in this tailnet." }
+    let spans = [if span.first == span.last { std.text.show(span.first) } else { "${span.first} to ${span.last}" } for span in w.known.funnel_ports]
+    let last = spans[spans.len() - 1].clone()
+    spans.truncate(spans.len() - 1)
+    if spans.is_empty() { "Public sharing only works on port $last." } else { "Public sharing only works on ports ${std.text.join(spans, ", ")} and $last." }
+}

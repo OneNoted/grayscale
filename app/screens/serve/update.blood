@@ -3,14 +3,39 @@ namespace grayscale.serve
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {
         .Ask(ask) => return [move ask]
-        .Add => {
-            s.dialog = .Add(Form.open(w))
-            return [.Go(.Serve), .Focus(first_field())]
+        .Add => return [.Go(.Serve), .Focus(field())]
+        .Type(words) => {
+            s.draft.words = move words
+            s.draft.trouble = .None
+            s.draft.tried = false
+            s.draft.pick = 0
+            return s.look_there()
         }
-        .Enter(entry) => s.with_form { mut form => form.take(entry.clone()) }
+        .Complete => if !s.ending().is_empty() {
+            s.draft.words = s.completed()
+            s.draft.pick = 0
+            return s.look_there()
+        }
+        .Pick(by) => {
+            let count = s.draft.look.inside.len().to_i64()
+            if count > 0 { s.draft.pick = ((s.draft.pick.to_i64() + by + count) % count).to_u64() }
+        }
+        .Reach(public) => {
+            let stuck = s.draft.place is .Some(_) && !public && s.preview(w) is .Some(.Ok(entry)) && is_public_port(s.entries(), entry.listener.port())
+            if stuck { s.draft.place = .None }
+            s.draft.public = public
+            s.draft.trouble = .None
+        }
+        .ChangePlace => {
+            if s.draft.place is .None && s.preview(w) is .Some(.Ok(entry)) { s.draft.place = .Some(place_words(entry)) }
+            s.draft.placing = true
+            return [.Focus(place_field())]
+        }
+        .Place(words) => { s.draft.place = .Some(move words); s.draft.trouble = .None }
+        .Placed => { s.draft.placing = false; return [.Focus(field())] }
+        .ChoosePlace => { s.draft.placing = false; s.draft.place = .None; return [.Focus(field())] }
         .Submit => return s.submit(w, false)
         .Confirm => return s.submit(w, true)
-        .Reconsider => s.with_form { mut form => form.stage = .Filling }
         .Remove(entry) => return s.change(.Remove(move entry))
         .Restore(removed) => if s.is_public_port(removed.entry) { s.dialog = .Restore(move removed) } else { return s.change(.Restore(move removed)) }
         .RestorePublic(removed) => return s.change(.Restore(move removed))
@@ -30,34 +55,38 @@ priv fn State.beside(s: State, entry: tailscale.Served) -> Vec<str> {
     move there
 }
 
-pub fn State.with_form(mut s: State, edit: |mut Form|) {
-    let dialog = std.mem.replace(mut s.dialog, .None)
-    match move dialog {
-        .Add(form) => {
-            edit(mut form)
-            s.dialog = .Add(move form)
-        }
-        .Publish(entry) => s.dialog = .Publish(move entry)
-        .Restore(removed) => s.dialog = .Restore(move removed)
-        .None => {}
+priv fn place_words(entry: tailscale.Served) -> str {
+    let .Web { port, mount, .. } = entry.listener else { return "" }
+    ":$port${if mount == "/" { "" } else { tailscale.bare(mount) }}"
+}
+
+priv fn State.look_there(s: State) -> Vec<grayscale.Ask> {
+    match typed_path(s.draft.words, s.home) { .Some(path) => [.Run(.Serve(.Look { path: path.clone(), home: s.home.clone() }))], .None => [] }
+}
+
+pub fn State.preview(s: State, w: grayscale.World) -> Option<Result<tailscale.Served, str>> {
+    match read(s.draft.words, s.home).target() { .Some(target) => .Some(s.draft.entry(target, w, s.entries())), .None => .None }
+}
+
+pub fn State.trouble(s: State, w: grayscale.World) -> str {
+    let reading = read(s.draft.words, s.home)
+    if reading is .Wrong(why) { return why.clone() }
+    if typed_path(s.draft.words, s.home) is .Some(path) && s.is_looking_at(path) {
+        let trouble = s.draft.look.trouble(s.draft.words)
+        if !trouble.is_empty() { return trouble }
     }
+    match s.preview(w) { .Some(.Err(why)) => why.clone(), .Some(.Ok(entry)) => problem(entry, w, s.entries()), .None => "" }
 }
 
 priv fn State.submit(mut s: State, w: grayscale.World, sure: bool) -> Vec<grayscale.Ask> {
-    if s.shares is .Failed(why) { let words = why.clone(); s.with_form { mut form => form.trouble = .Said(words.clone()) } }
-    if !(s.shares is .Ready(_)) || s.changing { return [] }
-    let entries = s.entries()
-    let ready: Option<tailscale.Served> = .None
-    s.with_form { mut form =>
-        form.tried = true
-        if form.check(w, entries) is .Ok(entry) {
-            if form.is_public(entries) && !sure { form.stage = .Confirming } else {
-                form.stage = .Saving
-                ready = .Some(entry.clone())
-            }
-        } else { form.stage = .Filling }
-    }
-    if ready is .Some(entry) { s.change(.Add(entry.clone())) } else { [] }
+    if s.changing { return [] }
+    if s.shares is .Failed(why) { s.draft.trouble = .Said(why.clone()); return [] }
+    if !(s.shares is .Ready(_)) { return [] }
+    s.draft.tried = true
+    if !s.trouble(w).is_empty() { s.dialog = .None; return [] }
+    let .Some(.Ok(entry)) = s.preview(w) else { return [] }
+    if entry.funnel && !sure { s.dialog = .Share(entry.clone()); return [] }
+    s.change(.Add(entry.clone()))
 }
 
 priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
@@ -67,19 +96,30 @@ priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
     [.Run(.Serve(.Change { seen: entries.clone(), change }))]
 }
 
+priv const APART_NS: i64 = 20_000_000_000
+
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
     if !(w.journey() is .Connected) || !shown { return [] }
-    if s.changing { [] } else { [.Run(.Serve(.Read))] }
+    let asks: Vec<grayscale.Ask> = []
+    if !s.changing { asks.push(.Run(.Serve(.Read))) }
+    if s.services_at == 0 || w.now.ns - s.services_at > APART_NS {
+        s.services_at = w.now.ns
+        asks.push(.Run(.Serve(.Services(w.known.dns_suffix.clone()))))
+    }
+    move asks
 }
 
 pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move answer {
         .Shares(entries) => s.shares = .Ready(move entries)
+        .Looked(look) => if typed_path(s.draft.words, s.home) is .Some(path) && path == look.path { s.draft.look = move look }
+        .Services(all) => s.services = move all
         .Unread(why) => if !(s.shares is .Ready(_)) { s.shares = .Failed(move why) }
         .Changed { change, entries, removed } => {
             s.changing = false
             s.shares = .Ready(move entries)
             s.dialog = .None
+            if change is .Add(_) { s.draft = Draft {} }
             return s.report(change, removed, w)
         }
         .Refused { change, refusal } => {
@@ -126,14 +166,8 @@ priv fn State.refuse(mut s: State, change: Change, move refusal: Refusal) -> Vec
         .Administrator(command) => .Administrator(move command)
         .Said(why) => .Said(move why)
     }
-    if change is .Add(_) && s.dialog is .Add(_) {
-        s.with_form { mut form =>
-            form.stage = .Filling
-            form.trouble = trouble.clone()
-        }
-        return []
-    }
     s.dialog = .None
+    if change is .Add(_) { s.draft.trouble = trouble; return [] }
     let words = match trouble { .Moved => MOVED.clone(), .Said(why) => why.clone(), .Administrator(_) | .None => return [] }
     [.Say { words, ink: .Danger, offer: .None }]
 }

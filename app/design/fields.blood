@@ -1,13 +1,5 @@
 namespace grayscale
 
-pub struct Field {
-    pub name: str
-    pub sample: str
-    pub value: str
-    pub hint: str = ""
-    pub problem: str = ""
-}
-
 pub fn Theme.field_frame<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, wrong: bool, pad: ui.Insets) -> ui.StyleId {
     v.style(ui.Style {
         bg: .Some(t.c.canvas), border_w: if wrong { 2.0 } else { 1.0 }, border: .Some(if wrong { t.c.danger } else { t.c.edge })
@@ -20,23 +12,6 @@ pub fn Theme.field_ink<Msg>(t: Theme, mut v: ui.View<Msg>, empty: bool) -> ui.St
         font: Type.Body.font(), color: .Some(if empty { t.c.muted } else { t.c.text }), caret_ink: .Some(t.c.accent)
         bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero()
     })
-}
-
-@inline
-pub fn Theme.field<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, f: Field, move enter: Msg, send: |move str| -> Msg) {
-    let wrong = !f.problem.is_empty()
-    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
-        t.line(mut v, "name", f.name, .Label, .Text)
-        let id = v.scope_id().child("frame").child("field")
-        let frame = t.field_frame(mut v, id, wrong, ui.Insets.xy(12.0, 0.0))
-        let input = t.field_ink(mut v, f.value.is_empty())
-        v.row("frame", ui.Box { h: .Fixed(36.0), align: .Center, style: frame }) { mut v =>
-            v.field("field", f.sample, f.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
-            v.on_key(.Enter, ui.Mods {}, move enter)
-        }
-        if wrong { t.prose(mut v, "problem", f.problem, .Small, .Danger) }
-        else if !f.hint.is_empty() { t.prose(mut v, "hint", f.hint, .Small, .Secondary) }
-    }
 }
 
 pub fn Theme.short_name<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, kind: Type, ink: Ink, width: f32) {

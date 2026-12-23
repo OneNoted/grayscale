@@ -18,95 +18,146 @@ fn serving(entries: Vec<tailscale.Served>) -> grayscale.State {
     move s
 }
 
-fn filled(mut s: grayscale.State, target: str, path: str, port: str) {
-    told(mut s, .Ask(.Serve(.Add)))
-    told(mut s, .Serve(.Enter(.Target(target.clone()))))
-    told(mut s, .Serve(.Enter(.Path(path.clone()))))
-    told(mut s, .Serve(.Enter(.Port(port.clone()))))
+fn filled(mut s: grayscale.State, words: str, place: str) {
+    told(mut s, .Serve(.Type(words.clone())))
+    if !place.is_empty() { told(mut s, .Serve(.Place(place.clone()))) }
+    s.jobs.retain { ticket => !(ticket.job is .Serve(.Look { .. })) }
 }
 
-fn form(s: grayscale.State) -> grayscale.serve.Form { if s.serve.dialog is .Add(form) { form.clone() } else { grayscale.serve.Form {} } }
+fn address(s: grayscale.State) -> str { match s.serve.preview(s.world) { .Some(.Ok(entry)) => entry.url(), .Some(.Err(why)) => why.clone(), .None => "" } }
 
-fn problem(s: grayscale.State) -> str {
-    match form(s).check(s.world, s.serve.entries()) { .Err(problem) => problem.words.clone(), .Ok(_) => "" }
-}
+fn problem(s: grayscale.State) -> str { s.serve.trouble(s.world) }
 
-fn target(words: str) -> Option<tailscale.ServeTarget> {
-    let s = serving([])
-    filled(mut s, words, "/", "443")
-    match form(s).check(s.world, []) { .Ok(entry) => .Some(entry.target.clone()), .Err(_) => .None }
-}
+fn target(words: str) -> Option<tailscale.ServeTarget> { grayscale.serve.read(words, "/home/mira").target() }
 
 fn changes(s: grayscale.State) -> Vec<grayscale.Job> { [job.clone() for job in asked(s) if job is .Serve(.Change { .. })] }
 
-test "the address follows what is typed" {
-    let s = serving([])
-    filled(mut s, "", "photos", "8443")
-    assert form(s).address(s.world) == "https://$HOST:8443/photos"
-    told(mut s, .Serve(.Enter(.Port("443"))))
-    assert form(s).address(s.world) == "https://$HOST/photos"
-    told(mut s, .Serve(.Enter(.Kind(.Folder))))
-    assert form(s).address(s.world) == "https://$HOST/photos/"
-}
-
-test "a web app can be a port, a host or an address" {
+test "one field understands a port, an address, a folder and text" {
     assert target("3000") == .Some(tailscale.ServeTarget.Proxy("http://127.0.0.1:3000"))
+    assert target(" 3000 ") == target("3000")
     assert target("localhost:8080") == .Some(tailscale.ServeTarget.Proxy("http://localhost:8080"))
     assert target("https+insecure://localhost:8443/app") == .Some(tailscale.ServeTarget.Proxy("https+insecure://localhost:8443/app"))
     assert target("http://nas") == .Some(tailscale.ServeTarget.Proxy("http://nas"))
-    for wrong in ["", "70000", "0", "nas", "80 80", "localhost:x", "http://"] { assert target(wrong) is .None }
+    assert target("/srv/photos/") == .Some(tailscale.ServeTarget.Folder("/srv/photos"))
+    assert target("~/Pictures") == .Some(tailscale.ServeTarget.Folder("/home/mira/Pictures"))
+    assert target("~") == .Some(tailscale.ServeTarget.Folder("/home/mira"))
+    for text in ["Back on Monday", "nas", "12:30", "see localhost:3000 later", "80 80"] { assert target(text) == .Some(tailscale.ServeTarget.Text(text.clone())) }
+    assert target("\"3000\"") == .Some(tailscale.ServeTarget.Text("3000"))
+    assert target("“/shrug”") == .Some(tailscale.ServeTarget.Text("/shrug"))
+    for wrong in ["", "  ", "70000", "0", "\"\""] { assert target(wrong) is .None }
+    assert grayscale.serve.read("70000", "") == .Wrong("There’s no port 70000. Ports go from 1 to 65535.")
+}
+
+test "it says in words what it understood" {
+    let said = [grayscale.serve.read(words, "/home/mira").words() for words in ["5173", "nas:8080", "~/Pictures/holiday photos", "Back on Monday"]]
+    assert said == ["The app on port 5173 opens at", "What runs at nas:8080 opens at", "The files in holiday photos open at", "This text opens at"]
+}
+
+test "the port outside is one nobody uses, so nothing is replaced or made public by accident" {
+    let s = serving([])
+    filled(mut s, "3000", "")
+    assert address(s) == "https://$HOST/"
+    s.serve.shares = .Ready([shared(443, "/", true)])
+    assert address(s) == "https://$HOST:8443/"
+    s.serve.shares = .Ready([shared(443, "/", true), tailscale.Served { owner: .Command("abc"), ..shared(8443, "/", false) }])
+    assert address(s) == "https://$HOST:10000/"
+    let list = [thing.clone() for thing in [exposure.Thing { on_tailnet: true, ..listening(10_000, "backup", .Networks) }, listening(8444, "notes", .ThisComputer)]]
+    s.world.watch.exposed = .Some(report_of(list))
+    assert address(s) == "https://$HOST:8444/"
+    s.world.known.https = false
+    s.serve.shares = .Ready([])
+    assert address(s) == "http://$HOST/"
+}
+
+test "sharing with anyone picks a port that may be public, and a path when they are all in use" {
+    let s = serving([shared(443, "/", false)])
+    filled(mut s, "/srv/Holiday Photos", "")
+    told(mut s, .Serve(.Reach(true)))
+    assert address(s) == "https://$HOST:8443/"
+    s.serve.shares = .Ready([shared(443, "/", false), shared(8443, "/", true)])
+    assert address(s) == "https://$HOST:8443/holiday-photos/"
+    assert problem(s) == ""
+    s.serve.shares = .Ready([shared(443, "/", false), shared(8443, "/", true), shared(8443, "/holiday-photos/", true)])
+    assert address(s) == "https://$HOST:8443/holiday-photos-2/"
+}
+
+test "the address can be changed, and goes back to the chosen one" {
+    let s = serving([])
+    filled(mut s, "3000", "")
+    told(mut s, .Serve(.ChangePlace))
+    assert s.serve.draft.place == .Some(":443")
+    for (typed, wanted) in [(":8443/photos", ":8443/photos"), ("8443", ":8443/"), ("/photos", "/photos"), ("https://$HOST:9000/a", ":9000/a"), ("$HOST/b", "/b")] {
+        told(mut s, .Serve(.Place(typed.clone())))
+        assert address(s) == "https://$HOST$wanted"
+    }
+    told(mut s, .Serve(.Type("/srv/photos")))
+    told(mut s, .Serve(.Place(":8443/photos")))
+    assert address(s) == "https://$HOST:8443/photos/"
+    told(mut s, .Serve(.ChoosePlace))
+    assert address(s) == "https://$HOST/"
+    assert !s.serve.draft.placing
 }
 
 test "mistakes are explained before anything is sent" {
     let s = serving([shared(443, "/docs/", false)])
-    filled(mut s, "3000", "/docs", "443")
+    filled(mut s, "3000", ":443/docs")
     assert problem(s) == "Something is already shared at this address. Choose another path or port."
-    filled(mut s, "3000", "/a b", "443")
+    filled(mut s, "3000", ":443/a b")
     assert problem(s) == "Use a path such as /photos, without spaces, ? or #."
-    filled(mut s, "3000", "/", "99999")
-    assert problem(s) == "Enter a port from 1 to 65535."
+    filled(mut s, "3000", ":99999")
+    assert problem(s) == "Use a port from 1 to 65535, such as :8443."
     told(mut s, .Serve(.Submit))
     assert changes(s).is_empty()
-    assert form(s).tried
+    assert s.serve.draft.tried
+    s.serve.shares = .Ready([tailscale.Served { owner: .Command("abc"), ..shared(8443, "/", false) }])
+    filled(mut s, "3000", ":8443")
+    assert problem(s) == "Port 8443 is in use by something else this device shares. Choose another port."
 }
 
-test "sharing with the tailnet needs no confirmation" {
+test "sharing with the tailnet needs no confirmation, and clears the field" {
     let s = serving([])
-    filled(mut s, "3000", "/", "443")
+    filled(mut s, "3000", "")
     told(mut s, .Serve(.Submit))
     assert changes(s) == [grayscale.Job.Serve(.Change { seen: [], change: .Add(shared(443, "/", false)) })]
     told(mut s, .Serve(.Submit))
     assert changes(s).len() == 1
+    finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Add(shared(443, "/", false)), entries: [shared(443, "/", false)] }))
+    assert s.serve.draft.words == ""
+    assert s.toast is .Some(toast) && toast.words == "Shared at https://$HOST/"
 }
 
 test "public sharing asks first and names everything it opens" {
     let s = serving([shared(443, "/", false)])
-    filled(mut s, "3000", "/preview", "443")
-    told(mut s, .Serve(.Enter(.Public(true))))
+    filled(mut s, "3000", ":443/preview")
+    told(mut s, .Serve(.Reach(true)))
     told(mut s, .Serve(.Submit))
     assert changes(s).is_empty()
-    assert form(s).stage is .Confirming
-    assert form(s).neighbours(s.serve.entries()).len() == 1
-    told(mut s, .Serve(.Reconsider))
-    assert form(s).app == "3000"
+    let .Share(entry) = s.serve.dialog else { assert false; return }
+    assert entry == shared(443, "/preview", true)
+    assert grayscale.serve.neighbours(entry, s.serve.entries()) == [shared(443, "/", false)]
+    told(mut s, .Serve(.Close))
+    assert s.serve.draft.words == "3000"
     told(mut s, .Serve(.Submit))
     told(mut s, .Serve(.Confirm))
     assert changes(s) == [grayscale.Job.Serve(.Change { seen: [shared(443, "/", false)], change: .Add(shared(443, "/preview", true)) })]
 }
 
-test "a port that is already public stays public and still asks" {
+test "a port that is already public stays public and still asks, and choosing the tailnet picks another port" {
     let s = serving([shared(443, "/", true)])
-    filled(mut s, "3000", "/new", "443")
+    filled(mut s, "3000", ":443/new")
     told(mut s, .Serve(.Submit))
-    assert form(s).stage is .Confirming
-    told(mut s, .Serve(.Confirm))
-    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [shared(443, "/", true)], change: .Add(shared(443, "/new", true)) })]
+    assert s.serve.dialog is .Share(entry) && entry.funnel
+    told(mut s, .Serve(.Close))
+    told(mut s, .Serve(.Reach(false)))
+    assert address(s) == "https://$HOST:8443/"
+    told(mut s, .Serve(.Submit))
+    assert changes(s) == [grayscale.Job.Serve(.Change { seen: [shared(443, "/", true)], change: .Add(shared(8443, "/", false)) })]
 }
 
 test "public sharing is only offered on ports the tailnet allows" {
     let s = serving([])
-    filled(mut s, "3000", "/", "9000")
-    told(mut s, .Serve(.Enter(.Public(true))))
+    filled(mut s, "3000", ":9000")
+    told(mut s, .Serve(.Reach(true)))
     assert problem(s) == "Public sharing only works on ports 443 and 8443."
     s.world.known.funnel_ports = []
     assert problem(s) == "Public sharing isn’t allowed in this tailnet."
@@ -114,18 +165,42 @@ test "public sharing is only offered on ports the tailnet allows" {
 
 test "a conflict refreshes the list and keeps what was typed" {
     let s = serving([])
-    filled(mut s, "3000", "/mine", "443")
+    filled(mut s, "3000", ":443/mine")
     told(mut s, .Serve(.Submit))
     let change = grayscale.serve.Change.Add(shared(443, "/mine", false))
     finished(mut s, .Serve(.Change { seen: [], change: change.clone() }), .Serve(.Refused { change, refusal: .Moved([shared(443, "/theirs", false)]) }))
     assert s.serve.entries().len() == 1
-    assert form(s).path == "/mine"
-    assert form(s).app == "3000"
-    assert form(s).trouble is .Moved
-    assert form(s).stage is .Filling
+    assert s.serve.draft.place == .Some(":443/mine")
+    assert s.serve.draft.words == "3000"
+    assert s.serve.draft.trouble is .Moved
     s.jobs = []
     told(mut s, .Serve(.Submit))
     assert changes(s).len() == 1
+}
+
+fn looked(path: str, inside: Vec<str>) -> grayscale.Answer { .Serve(.Looked(grayscale.serve.Look { path: path.clone(), found: .Missing, inside: inside.clone() })) }
+
+test "a folder completes as it is typed, and a late answer is ignored" {
+    let s = serving([])
+    s.serve.home = "/home/mira"
+    told(mut s, .Serve(.Type("~/pi")))
+    assert asked(s) == [grayscale.Job.Serve(.Look { path: "/home/mira/pi", home: "/home/mira" })]
+    finished(mut s, asked(s)[0].clone(), looked("/home/mira/pi", ["Pictures", "pigeons"]))
+    assert s.serve.ending() == "ctures"
+    told(mut s, .Serve(.Pick(1)))
+    assert s.serve.ending() == "geons"
+    told(mut s, .Serve(.Pick(-1)))
+    told(mut s, .Serve(.Complete))
+    assert s.serve.draft.words == "~/Pictures/"
+    returned(mut s, ticket_of(s, .Serve(.Look { path: "/home/mira/Pictures/", home: "/home/mira" })), looked("/home/mira/pi", ["Pictures"]))
+    assert s.serve.ending() == ""
+}
+
+test "services in the tailnet open or copy, whichever they can" {
+    let web = grayscale.serve.way(tailscale.Service { id: "svc:recipes", name: "recipes", host: "recipes.example.com", page: .At("https://recipes.example.com/") })
+    assert web.fact == "recipes.example.com" && web.page == "https://recipes.example.com/"
+    let store = grayscale.serve.way(tailscale.Service { id: "svc:postgres", name: "postgres", host: "postgres.example.com", ports: [tailscale.ServicePort { first: 5432, last: 5432 }] })
+    assert store.fact == "Port 5432" && store.page.is_empty() && store.address == "postgres.example.com:5432"
 }
 
 fn undoing_removal(entry: tailscale.Served, left: Vec<tailscale.Served>) -> grayscale.State {
@@ -156,14 +231,12 @@ test "Undo asks before it shares on a port that is public" {
     assert changes(s).len() == 1
 }
 
-test "entries are grouped by port and a running command can’t be changed" {
+test "entries are in order and a running command's entry can't be changed" {
     let command = tailscale.Served { owner: .Command("abc"), ..shared(10000, "/", false) }
-    let list = grayscale.serve.groups([shared(8443, "/", false), command, shared(443, "/", true), shared(443, "/docs", true)])
-    assert [group.port for group in list] == [443, 8443, 10000]
-    assert list[0].entries.len() == 2
-    assert list[0].is_public()
-    assert list[1].can_change() && list[1].can_publish()
-    assert !list[2].can_change() && !list[2].can_publish()
+    let list = grayscale.serve.in_order([shared(8443, "/", false), command.clone(), shared(443, "/docs", true), shared(443, "/", true)])
+    assert [entry.url() for entry in list] == ["https://$HOST/", "https://$HOST/docs", "https://$HOST:8443/", "https://$HOST:10000/"]
+    assert grayscale.serve.can_change(list[0]) && grayscale.serve.can_publish(list[0])
+    assert !grayscale.serve.can_change(command) && !grayscale.serve.can_publish(command)
 }
 
 test "a list read before a change never brings the old one back" {

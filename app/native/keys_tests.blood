@@ -351,24 +351,52 @@ test "Backspace in an empty search goes up a folder, and Escape closes the picke
     assert s.files.dialog is .None
 }
 
-test "Enter shares from the form and Escape leaves it" {
+test "Enter shares from the field, and Escape leaves the question about making it public" {
     let s = serving([])
-    filled(mut s, "3000", "/", "443")
+    filled(mut s, "3000", "")
     let w = opened(mut s)
-    focused(mut w, mut s, grayscale.serve.first_field())
+    focused(mut w, mut s, grayscale.serve.field())
     press(mut w, mut s, .Enter, ui.Mods {})
     assert changes(s).len() == 1
-    press(mut w, mut s, .Escape, ui.Mods {})
-    assert s.serve.dialog is .None
+    let open = serving([shared(443, "/", true)])
+    filled(mut open, "3000", ":443/new")
+    let page = opened(mut open)
+    focused(mut page, mut open, grayscale.serve.field())
+    press(mut page, mut open, .Enter, ui.Mods {})
+    assert open.serve.dialog is .Share(_)
+    press(mut page, mut open, .Escape, ui.Mods {})
+    assert open.serve.dialog is .None
+    assert open.serve.draft.words == "3000"
+    assert changes(open).is_empty()
 }
 
-test "Enter on Cancel cancels" {
+test "Tab completes a folder and only then moves on" {
     let s = serving([])
-    filled(mut s, "3000", "/", "443")
     let w = opened(mut s)
-    let panel = ui.key("root").child("serve-dialog").child("add").child("place").child("panel")
-    focused(mut w, mut s, panel.child("actions").child("cancel"))
+    focused(mut w, mut s, grayscale.serve.field())
+    typed_text(mut w, mut s, "/sr")
+    finished(mut s, .Serve(.Look { path: "/sr", home: "" }), looked("/sr", ["srv"]))
+    w.invalidate()
+    wait(mut w, mut s)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert s.serve.draft.words == "/srv/"
+    assert w.focused() == grayscale.serve.field()
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() != grayscale.serve.field()
+}
+
+test "the address is changed from the keyboard" {
+    let s = serving([])
+    filled(mut s, "3000", "")
+    let w = opened(mut s)
+    let place = grayscale.serve.place_field()
+    told(mut s, .Serve(.ChangePlace))
+    w.invalidate()
+    wait(mut w, mut s)
+    focused(mut w, mut s, place)
+    typed_text(mut w, mut s, "/app")
+    assert address(s) == "https://$HOST/app"
     press(mut w, mut s, .Enter, ui.Mods {})
-    assert s.serve.dialog is .None
-    assert changes(s).is_empty()
+    assert !s.serve.draft.placing
+    assert address(s) == "https://$HOST/app"
 }

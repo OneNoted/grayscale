@@ -11,6 +11,8 @@ pub enum Change {
 @derive(Eq, Show)
 pub enum Job {
     Read
+    Look { path: str, home: str }
+    Services { suffix: str }
     Change { seen: Vec<tailscale.Served>, change: Change }
 }
 
@@ -23,6 +25,8 @@ pub enum Refusal {
 
 @derive(Eq, Show)
 pub enum Answer {
+    Looked { look: Look }
+    Services { all: Vec<tailscale.Service> }
     Shares { entries: Vec<tailscale.Served> }
     Unread { why: str }
     Changed { change: Change, entries: Vec<tailscale.Served>, removed: Option<tailscale.Removed> = .None }
@@ -32,6 +36,11 @@ pub enum Answer {
 pub fn Job.perform(job: Job) -> grayscale.Answer needs { tailscale.Daemon, std.sys.Fs } {
     match job {
         .Read => try { grayscale.Answer.Serve(.Shares(tailscale.serve_config()?.entries)) } catch { error => .Serve(.Unread(reason(error))) }
+        .Look { path, home } => .Serve(.Looked(look_for(path, home)))
+        .Services(suffix) => {
+            let all: Option<Vec<tailscale.Service>> = try tailscale.services(suffix)
+            .Serve(.Services(all ?? []))
+        }
         .Change { seen, change } => .Serve(apply(seen, change))
     }
 }

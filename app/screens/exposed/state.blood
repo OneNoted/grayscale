@@ -30,7 +30,7 @@ pub fn title(report: exposure.Report) -> str {
 pub fn line(thing: exposure.Thing) -> Line {
     match thing.what {
         .Offered { entry, .. } => {
-            let address = shown(entry.url)
+            let address = grayscale.serve.shown(entry.url)
             match entry.offer {
                 .App(url) => Line { icon: .Terminal, name: grayscale.serve.place_of(url), fact: address, mono: true, address: entry.url.clone() }
                 .Folder(path) => Line { icon: .Files, name: grayscale.files.file_name(tailscale.bare(path)), fact: address, mono: true, address: entry.url.clone() }
@@ -53,12 +53,6 @@ priv fn on_one(thing: exposure.Thing) -> str {
     if !(thing.reach is .Networks) || thing.places.contains(.Everywhere) { return "" }
     for place in thing.places { if place is .Address(ip) { return " on $ip" } }
     ""
-}
-
-pub fn shown(url: str) -> str {
-    let words = url.clone()
-    for scheme in ["https://", "http://", "tls://", "tcp://"] { if words.starts_with(scheme) { words = words[scheme.len()..words.len()].clone() } }
-    tailscale.bare(words)
 }
 
 pub fn heading(reach: exposure.Reach) -> str {

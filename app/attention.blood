@@ -248,7 +248,7 @@ priv const KEY_NAMES: [str; 8] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", 
 priv const KEY_ENDINGS: [str; 4] = ["-key.pem", ".p12", ".pfx", ".ppk"]
 priv const NOT_SECRET: [str; 4] = [".env.example", ".env.sample", ".env.template", ".env.dist"]
 
-priv fn check_folder(folder: str, home: str) -> FolderCheck needs { std.sys.Fs } {
+pub fn check_folder(folder: str, home: str) -> FolderCheck needs { std.sys.Fs } {
     let path = std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => { return .CouldNotLook } }
     let own = std.sys.Fs.resolve(home) catch { std.sys.IoError { .. } => home.clone() }
     if own.len() > 1 && (own == path || path == "/" || own.starts_with("$path/")) { return .Risky(.Home) }

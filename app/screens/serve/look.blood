@@ -1,0 +1,76 @@
+namespace grayscale.serve
+
+@derive(Copy, Eq, Show)
+pub enum Found { Unknown, Missing, File, Folder }
+
+@derive(Eq, Show)
+pub struct Look {
+    pub path: str = ""
+    pub found: Found = .Unknown
+    pub inside: Vec<str> = []
+    pub danger: Option<grayscale.Danger> = .None
+}
+
+priv const MOST: u64 = 40
+
+pub fn typed_path(words: str, home: str) -> Option<str> {
+    let typed = std.text.trim_start(words)
+    if typed.starts_with("/") { return .Some(typed) }
+    if typed == "~" || typed.starts_with("~/") { .Some("$home${typed[1..typed.len()]}") } else { .None }
+}
+
+priv fn cut(path: str) -> (str, str) {
+    let slash = std.text.rfind(path, "/") ?? 0
+    (if slash == 0 { "/" } else { path[0..slash].clone() }, path[slash + 1..path.len()].clone())
+}
+
+pub fn look_for(path: str, home: str) -> Look needs { std.sys.Fs } {
+    let (folder, start) = cut(path)
+    let wanted = std.text.lower(start)
+    let inside: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        if entry.name == start || entry.name.starts_with(".") && !start.starts_with(".") || !std.text.lower(entry.name).starts_with(wanted) { continue }
+        if is_folder(std.path.join(folder, entry.name)) { inside.push(entry.name.clone()) }
+    }
+    inside.sort_by { a, b => std.text.lower(a).cmp(std.text.lower(b)) }
+    inside.truncate(MOST)
+    let found: Found = try { if std.sys.Fs.stat(path)?.kind is .Dir { .Folder } else { .File } } catch { std.sys.IoError { .. } => .Missing }
+    let danger: Option<grayscale.Danger> = if found is .Folder && grayscale.check_folder(path, home) is .Risky(danger) { .Some(danger.clone()) } else { .None }
+    Look { path: path.clone(), found, inside, danger }
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
+
+pub fn State.is_looking_at(s: State, path: str) -> bool { s.draft.look.path == path && !(s.draft.look.found is .Unknown) }
+
+pub fn State.ending(s: State) -> str {
+    let .Some(path) = typed_path(s.draft.words, s.home) else { return "" }
+    if !s.is_looking_at(path) || s.draft.look.inside.is_empty() { return "" }
+    let (_, start) = cut(path)
+    let name = s.draft.look.inside[s.draft.pick % s.draft.look.inside.len()].clone()
+    if name.len() < start.len() || !name.is_char_boundary(start.len()) { return "" }
+    name[start.len()..name.len()].clone()
+}
+
+pub fn State.completed(s: State) -> str {
+    let .Some(path) = typed_path(s.draft.words, s.home) else { return s.draft.words.clone() }
+    let (_, start) = cut(path)
+    let words = std.text.trim_start(s.draft.words)
+    "${words[0..words.len() - start.len()]}${s.draft.look.inside[s.draft.pick % s.draft.look.inside.len()]}/"
+}
+
+pub fn Look.trouble(l: Look, typed: str) -> str {
+    match l.found {
+        .Missing => "There’s no folder at ${typed.trim()}"
+        .File => "${grayscale.files.file_name(l.path)} is a file. Choose the folder it’s in."
+        .Unknown | .Folder => ""
+    }
+}
+
+pub fn Look.warning(l: Look) -> str {
+    match l.danger {
+        .Some(.Home) => "This holds your whole home folder."
+        .Some(.Secrets(names)) => "This folder holds ${grayscale.overview.listed(names)}."
+        .None => ""
+    }
+}
