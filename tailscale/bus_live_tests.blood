@@ -136,3 +136,39 @@ test "a daemon that goes away ends the stream with an error" {
         }
     }
 }
+
+test "someone who listens for news without slices still stops the moment they are told" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("tailscale")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let den = Den.at(folder.path())
+        let (near, far) = std.sys.Unix.pair_nonblocking()?
+        let quit = std.sync.WaitFlag.new()
+        let hush = near.borrow().raw_fd()
+        let heard = std.sync.Atomic.new<u64>(0)
+        let took: u64 = 1_000_000_000
+        scope {
+            let server = fork { den.host(.Home) }
+            assert den.ready.wait_timeout(2_000_000_000)
+            let listener = fork {
+                provide { tailscale.Daemon.Unix(den.socket.clone()), tailscale.Daemon.Hushed(den.socket.clone(), hush) } {
+                    tailscale.watch(quit) { move _ => heard.store(1, .Release) } ?? ()
+                }
+            }
+            for _ in 0..200 { if heard.load(.Acquire) == 0 { std.sys.Clock.sleep(std.time.millis(5)) } }
+            std.sys.Clock.sleep(std.time.millis(30))
+            let asked = std.sys.Clock.now()
+            quit.notify_all()
+            std.sys.Net.send(far, std.bytes.of_str(".").view_of()) ?? ()
+            std.tasks.Task.join_ok(move listener)
+            took = std.sys.Clock.now() - asked
+            den.stop.notify_all()
+            std.tasks.Task.join_ok(move server)
+        }
+        std.sys.Net.close_quiet(move near)
+        std.sys.Net.close_quiet(move far)
+        quit.close()
+        assert heard.load(.Acquire) == 1
+        assert took < 60_000_000
+    }
+}

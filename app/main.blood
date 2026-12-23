@@ -71,10 +71,12 @@ fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, mo
     let lines = Lines.open(options.every_ms, if door is .Some(_) { 1 } else { 0 })
     let halts = Halts.new()
     let looks = Halts.new()
+    let hush = open_hush()
     let code: u8 = 0
     scope {
         let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
-        for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, settings) }) }
+        let wire = wire_of(hush)
+        for i in 0..CREW.len() { crew.push_linear(fork { lines.serve(CREW[i], options, settings, wire) }) }
         if door is .Some(_) { crew.push_linear(fork { lines.greet(door, options.here) }) }
         let hidden = options.hidden && state.world.wishes.stay
         loop {
@@ -88,12 +90,15 @@ fn run(options: Options, settings: str, font_folder: str, door: Option<Door>, mo
         }
         halts.stop_all()
         looks.stop_all()
+        lines.stop.notify_all()
+        if hush is .Some(own) { own.ring() }
         lines.dismiss(code, match door { .Some(own) => own.path.clone(), .None => "" })
         crew.drain_with { move hand => std.tasks.Task.join_ok(move hand) }
     }
     lines.close()
     halts.close()
     looks.close()
+    if move hush is .Some(own) { own.close() }
     code
 }
 

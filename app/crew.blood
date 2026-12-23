@@ -66,12 +66,12 @@ pub fn Lines.send(l: Lines, move ticket: Ticket) {
     let _ = if ticket.job.is_aside() { l.aside.try_send(move ticket) } else { l.jobs.try_send(move ticket) }
 }
 
-fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
+fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str, hush: i32 = -1)
     needs { Wake, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
 {
     let mailbox = Mailbox { events: l.inbox.sink(), window: l.window.share() }
     match duty {
-        .Poll | .Listen => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.stop) } {
+        .Poll | .Listen => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.stop), tailscale.Daemon.Hushed(options.socket.clone(), hush) } {
             if duty is .Poll { poll(mailbox, l.nudges, l.pace, l.stop) } else { listen(mailbox, l.nudges, l.stop) }
         }
         .Work | .Assist | .Carry | .Peek => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.quit) } {

@@ -7,26 +7,7 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
         exchange(socket, request, never)?
     }
 
-    fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { ApiError } {
-        let wire = dial(socket)?
-        defer wire.close()
-        if wire.send(encode_request(Request { path: path.clone() }), stop)? is .Stopped { return }
-        if wire.receive_head(stop)? is .None { return }
-        loop {
-            let start: u64 = 0
-            while line_end(wire.received.view_of(), start) is .Some(end) {
-                if stop.is_set() { return }
-                if end > start && !on_line(wire.received.view_of()[start..end]) { return }
-                start = end + 1
-            }
-            wire.received.consume(start)
-            match wire.receive(stop)? {
-                .More => ()
-                .Stopped => return
-                .End => fail .Offline
-            }
-        }
-    }
+    fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { ApiError } { follow_lines(socket, -1, path, stop) { line => on_line(line) }? }
 
     fn upload(path: str, length: u64, stop: std.sync.WaitFlag, fill: |mut std.bytes.Bytes| -> bool) -> Ending fails { ApiError } {
         let wire = dial(socket)?
@@ -73,6 +54,33 @@ pub layer Daemon.Unix(move socket: str): Daemon needs { std.sys.Unix, std.sys.Ne
 pub layer Daemon.Until(move socket: str, stop: view std.sync.WaitFlag): Daemon needs { Daemon, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     fn call(request: Request) -> Response fails { ApiError } { exchange(socket, request, stop)? }
     ..
+}
+
+pub layer Daemon.Hushed(move socket: str, hush: i32): Daemon needs { Daemon, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn follow(path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) fails { ApiError } { follow_lines(socket, hush, path, stop) { line => on_line(line) }? }
+    ..
+}
+
+priv fn follow_lines(socket: str, hush: i32, path: str, stop: std.sync.WaitFlag, on_line: |[u8]| -> bool) needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
+    let wire = dial(socket)?
+    defer wire.close()
+    wire.wakes_for(hush)?
+    if wire.send(encode_request(Request { path: path.clone() }), stop)? is .Stopped { return }
+    if wire.receive_head(stop)? is .None { return }
+    loop {
+        let start: u64 = 0
+        while line_end(wire.received.view_of(), start) is .Some(end) {
+            if stop.is_set() { return }
+            if end > start && !on_line(wire.received.view_of()[start..end]) { return }
+            start = end + 1
+        }
+        wire.received.consume(start)
+        match wire.receive(stop)? {
+            .More => ()
+            .Stopped => return
+            .End => fail .Offline
+        }
+    }
 }
 
 priv fn exchange(socket: str, request: Request, stop: std.sync.WaitFlag) -> Response
