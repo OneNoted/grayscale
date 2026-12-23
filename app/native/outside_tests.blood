@@ -21,6 +21,7 @@ test "a change made in a terminal shows up by itself" {
         defer quit.close()
         let inbox = std.sync.Channel.unbounded<Event>()
         defer inbox.release()
+        let pace = std.sync.Atomic.new<u64>(20)
         let nudges = std.sync.Channel.new<bool>(1)
         defer nudges.release()
         let window = std.sync.Shared.new_atomic<u64>(0)
@@ -32,7 +33,7 @@ test "a change made in a terminal shows up by itself" {
             let poller = fork {
                 provide { tailscale.Daemon.Unix(socket.clone()) } {
                     let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                    poll(mailbox, nudges, 20, quit)
+                    poll(mailbox, nudges, pace, quit)
                     mailbox.close()
                 }
             }
@@ -61,6 +62,7 @@ test "becoming the operator and removing an account in a terminal show up by the
         let den = tests.Den.at(folder.path())
         let inbox = std.sync.Channel.unbounded<Event>()
         defer inbox.release()
+        let pace = std.sync.Atomic.new<u64>(20)
         let nudges = std.sync.Channel.new<bool>(1)
         defer nudges.release()
         let window = std.sync.Shared.new_atomic<u64>(0)
@@ -74,7 +76,7 @@ test "becoming the operator and removing an account in a terminal show up by the
             let poller = fork {
                 provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                     let mailbox = Mailbox { events: inbox.sink(), window: window.share() }
-                    poll(mailbox, nudges, 20, quit)
+                    poll(mailbox, nudges, pace, quit)
                     mailbox.close()
                 }
             }

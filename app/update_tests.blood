@@ -117,10 +117,43 @@ test "news in the background leaves the palette and a question open, and a choic
 }
 
 test "extra news does not squeeze the traffic graph" {
-    let traffic = grayscale.Traffic { spacing_ns: 1_500_000_000 }
+    let traffic = grayscale.Traffic { every_ns: 2_000_000_000 }
     for tick in [1_000_000_000u64, 3_000_000_000, 3_100_000_000, 3_200_000_000, 5_000_000_000] {
         traffic.note(tailscale.Status { peers: [tailscale.Peer { received: tick / 1_000_000, ..device("n2", "nas", true) }] }, tick)
     }
     assert traffic.total.len() == 2
     assert traffic.latest().down == 1000.0
+}
+
+test "time on another screen fills the traffic graph with what was measured" {
+    let traffic = grayscale.Traffic { every_ns: 2_000_000_000 }
+    for (tick, received) in [(1_000_000_000u64, 0u64), (3_000_000_000, 2_000), (13_100_000_000, 52_500), (900_000_000_000, 52_500)] {
+        traffic.note(tailscale.Status { peers: [tailscale.Peer { received, ..device("n2", "nas", true) }] }, tick)
+        if tick == 13_100_000_000 {
+            assert traffic.total.len() == 6
+            assert traffic.count == 6
+            for sample in traffic.of("n2")[1..6] { assert sample.down == 5000.0 }
+        }
+    }
+    assert traffic.total.len() == grayscale.HISTORY
+    assert traffic.latest() == grayscale.Sample {}
+}
+
+test "Grayscale asks often only while something live is on screen" {
+    let s = connected()
+    assert s.pace(2_000) == 2_000
+    for screen in [grayscale.Screen.Files, .Exits, .Network, .Accounts, .Settings, .Devices] {
+        s.screen = screen
+        assert s.pace(2_000) == 10_000
+    }
+    s.devices.chosen = .Some("n2")
+    assert s.pace(2_000) == 2_000
+    s.screen = .Serve
+    assert s.pace(2_000) == 2_000
+    s.screen = .Settings
+    s.signing_in = true
+    assert s.pace(2_000) == 2_000
+    s.signing_in = false
+    told(mut s, .Arrived(.Lost { error: .Offline, now: s.world.now }))
+    assert s.pace(2_000) == 2_000
 }

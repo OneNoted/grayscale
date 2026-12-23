@@ -8,7 +8,7 @@ test "closing takes a moment while Tailscale is stalled, and a half-saved file i
         defer std.r#test.TempDir.close_quiet(move folder)
         let den = tests.Den.at(folder.path())
         let options = Options { socket: den.socket.clone() }
-        let lines = Lines.open()
+        let lines = Lines.open(options.every_ms)
         let halts = Halts.new()
         scope {
             let server = fork { den.host_as(.Stalled) }
@@ -41,7 +41,7 @@ test "what was asked just before closing still happens" {
         defer std.r#test.TempDir.close_quiet(move folder)
         let den = tests.Den.at(folder.path())
         let options = Options { socket: den.socket.clone() }
-        let lines = Lines.open()
+        let lines = Lines.open(options.every_ms)
         scope {
             let server = fork { den.host() }
             defer { den.stop.notify_all(); std.tasks.Task.join_ok(move server) }
@@ -59,4 +59,15 @@ test "what was asked just before closing still happens" {
         }
         lines.close()
     }
+}
+
+test "coming back to a live screen asks at once" {
+    let lines = Lines.open(2_000)
+    lines.keep_pace(10_000)
+    assert lines.nudges.try_recv() is .Err(_)
+    lines.keep_pace(10_000)
+    assert lines.nudges.try_recv() is .Err(_)
+    lines.keep_pace(2_000)
+    assert lines.nudges.try_recv() is .Ok(_)
+    lines.close()
 }

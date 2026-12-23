@@ -43,12 +43,12 @@ priv fn refresh(mailbox: Mailbox) needs { tailscale.Daemon, std.sys.Clock, Wake 
     } catch { error => Event.Lost { error: move error, now: std.sys.Clock.wall() } })
 }
 
-pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, every_ms: u64, stop: std.sync.WaitFlag)
+pub fn poll(mailbox: Mailbox, nudges: std.sync.Channel<bool>, pace: std.sync.Atomic<u64>, stop: std.sync.WaitFlag)
     needs { tailscale.Daemon, std.sys.Clock, Wake }
 {
     while !stop.is_set() {
         refresh(mailbox)
-        match nudges.recv_timeout(every_ms * 1_000_000) {
+        match nudges.recv_timeout(pace.load(.Acquire) * 1_000_000) {
             .Ok(_) => std.sys.Clock.sleep(std.time.millis(GROUP_MS))
             .Err(.Closed) => return
             .Err(_) => {}

@@ -13,7 +13,7 @@ pub struct Meter {
 
 pub struct Traffic {
     tick: u64 = 0
-    pub spacing_ns: u64 = 0
+    pub every_ns: u64 = 0
     pub count: u64 = 0
     pub total: Vec<Sample> = []
     meters: Map<str, Meter> = Map.new()
@@ -31,8 +31,10 @@ pub fn Traffic.latest(t: Traffic) -> Sample {
 }
 
 pub fn Traffic.note(mut t: Traffic, status: tailscale.Status, tick: u64) {
-    if t.tick != 0 && tick > t.tick && tick - t.tick < t.spacing_ns { return }
-    let seconds = if t.tick == 0 || tick <= t.tick { 0.0f32 } else { ((tick - t.tick).to_f64() / 1_000_000_000.0).to_f32() }
+    let passed = if t.tick == 0 || tick <= t.tick { 0 } else { tick - t.tick }
+    if passed > 0 && passed < t.every_ns / 4 * 3 { return }
+    let seconds = (passed.to_f64() / 1_000_000_000.0).to_f32()
+    let times = if t.every_ns == 0 { 1 } else { std.num.clamp((passed + t.every_ns / 2) / t.every_ns, 1, HISTORY) }
     t.tick = tick
     let sum = Sample {}
     let next: Map<str, Meter> = Map.new()
@@ -47,15 +49,15 @@ pub fn Traffic.note(mut t: Traffic, status: tailscale.Status, tick: u64) {
                 }
                 sum.down += sample.down
                 sum.up += sample.up
-                if !samples.is_empty() || sample.down > 0.0 || sample.up > 0.0 { keep(mut samples, sample) }
+                if !samples.is_empty() || sample.down > 0.0 || sample.up > 0.0 { keep(mut samples, sample, times) }
             }
         }
         next.insert(peer.id.clone(), Meter { received: peer.received, sent: peer.sent, samples: move samples })
     }
     t.meters = move next
     if seconds > 0.0 {
-        keep(mut t.total, sum)
-        t.count += 1
+        keep(mut t.total, sum, times)
+        t.count += times
     }
 }
 
@@ -63,7 +65,9 @@ priv fn speed(before: u64, after: u64, seconds: f32) -> f32 {
     if after <= before { 0.0 } else { (after - before).to_f32() / seconds }
 }
 
-priv fn keep(mut samples: Vec<Sample>, sample: Sample) {
-    if samples.len() >= HISTORY { let _ = samples.try_remove(0) }
-    samples.push(sample)
+priv fn keep(mut samples: Vec<Sample>, sample: Sample, times: u64) {
+    for _ in 0..times {
+        if samples.len() >= HISTORY { let _ = samples.try_remove(0) }
+        samples.push(sample)
+    }
 }

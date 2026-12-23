@@ -63,11 +63,22 @@ pub fn State.start(options: Options, remembered: Option<Choice>, motion: setting
     let s = State { still: options.calm, motion, opening: options.open.clone() }
     s.choice = options.choice ?? remembered ?? .Desktop
     s.world.window = Viewport { w: options.w, h: options.h, folded: options.folded || folded }
-    s.world.traffic.spacing_ns = options.every_ms * 750_000
+    s.world.traffic.every_ns = options.every_ms * 1_000_000
     s.network.program = options.netcheck.clone()
     s.wear()
     if options.choice is .None { s.start_job(.ReadDesktop) }
     move s
+}
+
+priv const CALM: u64 = 5
+
+pub fn State.pace(s: State, every_ms: u64) -> u64 {
+    let live = match s.screen {
+        .Overview | .Serve => true
+        .Devices => s.devices.chosen is .Some(_)
+        .Exits | .Files | .Network | .Accounts | .Settings => false
+    }
+    if live || s.signing_in || !(s.world.link is .Live) || !(s.world.known.backend is .Running | .Stopped) { every_ms } else { every_ms * CALM }
 }
 
 pub fn State.is_opened(s: State) -> bool { s.opening.is_empty() && !(s.world.link is .Looking) }
@@ -163,7 +174,7 @@ priv fn State.forget(mut s: State) {
     let old = std.mem.replace(mut s.world, World {})
     s.world = World {
         now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
-        traffic: Traffic { spacing_ns: old.traffic.spacing_ns }
+        traffic: Traffic { every_ns: old.traffic.every_ns }
         running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
     }
     s.jobs.retain { ticket => !ticket.job.is_tied() }

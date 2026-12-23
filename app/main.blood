@@ -23,7 +23,7 @@ priv fn hand_over(mut state: State, mut runner: ui.app.Runner<ui.app.Main, Msg>,
 fn run(options: Options, settings: str, font_folder: str, move state: State) -> u8
     needs { ui.WindowHost, Wake, std.tasks.Tasks, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs }
 {
-    let lines = Lines.open()
+    let lines = Lines.open(options.every_ms)
     let halts = Halts.new()
     let code: u8 = 0
     scope {
@@ -39,6 +39,7 @@ fn run(options: Options, settings: str, font_folder: str, move state: State) -> 
                 let _ = runner.send(mut state, ui.app.MAIN, .Arrived(move event), update)
             }
             hand_over(mut state, mut runner, lines)
+            lines.keep_pace(state.pace(options.every_ms))
             if options.drawing && !options.play.is_empty() { let _ = runner.with_window(ui.app.MAIN) { mut window => play.turn(mut window, state.is_opened()) } }
             for command in std.mem.replace(mut state.files.commands, []) { halts.obey(lines.orders, command) }
         }

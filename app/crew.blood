@@ -17,9 +17,10 @@ pub struct Lines {
     quit: std.sync.WaitFlag
     idle: std.sync.WaitFlag
     busy: std.sync.Atomic<u64>
+    pace: std.sync.Atomic<u64>
 }
 
-pub fn Lines.open() -> Lines {
+pub fn Lines.open(every_ms: u64) -> Lines {
     Lines {
         inbox: std.sync.Channel.unbounded<Event>()
         jobs: std.sync.Channel.unbounded<Ticket>()
@@ -31,6 +32,7 @@ pub fn Lines.open() -> Lines {
         quit: std.sync.WaitFlag.new()
         idle: std.sync.WaitFlag.new()
         busy: std.sync.Atomic.new<u64>(CREW.len())
+        pace: std.sync.Atomic.new<u64>(every_ms)
     }
 }
 
@@ -47,6 +49,10 @@ pub fn Lines.close(move l: Lines) {
     idle.close()
 }
 
+pub fn Lines.keep_pace(l: Lines, every_ms: u64) {
+    if l.pace.swap(every_ms, .AcqRel) > every_ms { let _ = l.nudges.try_send(true) }
+}
+
 pub fn Lines.send(l: Lines, move ticket: Ticket) {
     let _ = if ticket.job.is_aside() { l.aside.try_send(move ticket) } else { l.jobs.try_send(move ticket) }
 }
@@ -57,7 +63,7 @@ fn Lines.serve(l: Lines, duty: Duty, options: Options, settings: str)
     let mailbox = Mailbox { events: l.inbox.sink(), window: l.window.share() }
     match duty {
         .Poll | .Listen => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.stop) } {
-            if duty is .Poll { poll(mailbox, l.nudges, options.every_ms, l.stop) } else { listen(mailbox, l.nudges, l.stop) }
+            if duty is .Poll { poll(mailbox, l.nudges, l.pace, l.stop) } else { listen(mailbox, l.nudges, l.stop) }
         }
         .Work | .Assist | .Carry => provide { tailscale.Daemon.Unix(options.socket.clone()), tailscale.Daemon.Until(options.socket.clone(), l.quit) } {
             match duty {
