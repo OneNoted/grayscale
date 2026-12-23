@@ -1,7 +1,7 @@
 namespace grayscale.network
 
 priv const GLIDES: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.6, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.6, bounce: 0.0 } }
-priv const A_CANVAS: u64 = 200
+priv const A_CANVAS: u64 = 100
 priv const CARD: f32 = 232.0
 priv const NEAR: f32 = 16.0
 
@@ -105,16 +105,18 @@ priv fn path_ink(peer: tailscale.Peer, t: grayscale.Theme) -> ui.Color {
 
 priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, dial: Dial, dots: [Dot], mut v: ui.View<Msg>) {
     let centre = dial.centre()
-    v.canvas_static("lines", ui.Size { w: dial.w, h: dial.h }) { mut c =>
-        for dot in dots {
-            let spot = s.spots[dot.spot]
-            if !spot.talks { continue }
-            let .Some(peer) = w.device(spot.device) else { continue }
-            let (_, ink) = grayscale.connection(peer)
-            let relayed = ink is .Warning
-            let width = thickness(w.traffic.of(spot.device))
-            let line = ui.canvas.StrokeStyle { width: if relayed { std.f32.min(width, 2.5) } else { width }, ink: path_ink(peer, t).with_alpha(if spot.device == s.pointed { 1.0 } else if t.scheme is .Light { 0.8 } else { 0.6 }), caps: ui.CAP_ROUND }
-            c.line(centre, dot.at, if relayed { ui.canvas.StrokeStyle { dash_period: 9.0, dash_duty: 0.45, caps: ui.CAP_DASH, ..line } } else { line })
+    for part in 0..(dots.len() + A_CANVAS - 1) / A_CANVAS {
+        v.canvas_static("lines-$part", ui.Size { w: dial.w, h: dial.h }) { mut c =>
+            for i in part * A_CANVAS..std.num.min(dots.len(), (part + 1) * A_CANVAS) {
+                let spot = s.spots[dots[i].spot]
+                if !spot.talks { continue }
+                let .Some(peer) = w.device(spot.device) else { continue }
+                let (_, ink) = grayscale.connection(peer)
+                let relayed = ink is .Warning
+                let width = thickness(w.traffic.of(spot.device))
+                let line = ui.canvas.StrokeStyle { width: if relayed { std.f32.min(width, 2.5) } else { width }, ink: path_ink(peer, t).with_alpha(if spot.device == s.pointed { 1.0 } else if t.scheme is .Light { 0.8 } else { 0.6 }), caps: ui.CAP_ROUND }
+                c.line(centre, dots[i].at, if relayed { ui.canvas.StrokeStyle { dash_period: 9.0, dash_duty: 0.45, caps: ui.CAP_DASH, ..line } } else { line })
+            }
         }
     }
 }

@@ -2,7 +2,7 @@ namespace grayscale
 
 priv const HOLD: u64 = 64
 priv const LEAST_STEP: f32 = 4.5
-priv const MOST_SPOTS: u64 = 60
+pub const MOST_SPOTS: u64 = 60
 
 @derive(Copy, Eq, Show)
 pub struct Spot { pub back: u64, pub down: f32, pub up: f32 }
@@ -45,7 +45,7 @@ pub fn Theme.trend<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, size: ui.Size, 
         v.row("strip", ui.Box { w: .Fixed(size.w + room), h: .Fixed(size.h), justify: .End, pad: ui.Insets { right: turned } }) { mut v =>
             v.canvas_static_styled("line-${traffic.count / HOLD}", ui.Size { w: size.w + room, h: size.h }, moves) { mut c =>
                 if spots.len() < 2 { return }
-                let chords: u64 = if spots.len() <= 16 { 2 } else { 1 }
+                let chords = chords_for(spots.len())
                 let edge = size.w + turned
                 let ink = t.ink(look.ink)
                 if high <= 0.0 {

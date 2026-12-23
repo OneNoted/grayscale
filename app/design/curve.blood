@@ -30,10 +30,17 @@ pub fn Brush.stretch(b: Brush, mut c: ui.canvas.Ctx, from: Bend, to: Bend, floor
     let out = ui.canvas.Pt.new(from.at.x + quarter, from.at.y + from.lean * quarter)
     let back = ui.canvas.Pt.new(to.at.x - quarter, to.at.y - to.lean * quarter)
     let half = ui.canvas.Pt.mid(out, back)
-    b.under(mut c, from.at, out, half, floor)
-    b.under(mut c, half, back, to.at, floor)
+    if b.chords == 0 { b.shade(mut c, from.at, to.at, floor) } else {
+        b.under(mut c, from.at, out, half, floor)
+        b.under(mut c, half, back, to.at, floor)
+    }
     c.quad_bezier(from.at, out, half, stroke)
     c.quad_bezier(half, back, to.at, stroke)
+}
+
+pub fn chords_for(points: u64) -> u64 {
+    let stretches = std.num.max(points, 2) - 1
+    if stretches * 8 <= ui.canvas.CTX_TRIS { 2 } else if stretches * 4 <= ui.canvas.CTX_TRIS { 1 } else { 0 }
 }
 
 pub fn Brush.run(b: Brush, mut c: ui.canvas.Ctx, points: [ui.canvas.Pt], floor: f32) {

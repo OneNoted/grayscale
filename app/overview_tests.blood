@@ -138,6 +138,18 @@ test "the curve is flat at a peak and never leaves the space between two samples
     assert steep > 0.0 && steep <= 2.0
 }
 
+test "a small graph is filled to its end, however many points it has" {
+    for many in 2..=grayscale.MOST_SPOTS + 2 {
+        let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 300.0, 50.0), 0)
+        let points = [ui.canvas.Pt.new(i.to_f32() * 4.0, if i % 2 == 0 { 10.0 } else { 40.0 }) for i in 0..many]
+        let chords = grayscale.chords_for(many)
+        let brush = grayscale.Brush { ink: ui.Color.srgb(255, 255, 255, 1.0), top: 0.2, chords }
+        brush.run(mut c, points, 50.0)
+        assert c.tri_len() == (many - 1) * (if chords == 0 { 2 } else { chords * 4 })
+        assert c.tri_len() <= ui.canvas.CTX_TRIS && c.len() * 2 <= ui.canvas.CTX_STROKES
+    }
+}
+
 test "the graph starts with a minute and widens as more is known" {
     let traffic = grayscale.Traffic { every_ns: 2_000_000_000 }
     let spans: Vec<u64> = []
