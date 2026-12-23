@@ -83,7 +83,7 @@ priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {
         let same = group(devices[rows[start]])
         let end = start + 1
         while end < rows.len() && group(devices[rows[end]]) == same { end += 1 }
-        s.lines.push(.Heading { group: same, count: end - start })
+        if s.filter is .All | .Online { s.lines.push(.Heading { group: same, count: end - start }) }
         if same is .SignedOut && s.is_folding() { rows.truncate(start); break }
         for at in start..end { s.places.push(s.lines.len()); s.lines.push(.Device(rows[at])) }
         start = end

@@ -48,6 +48,9 @@ test "the filters count what the search and the tag leave over" {
     assert s.devices.tags == [("tag:exit", 1u64), ("tag:storage", 1)]
     told(mut s, .Ask(.Devices(.Browse(.SignedOut))))
     assert names(s) == ["old-pi"] && s.devices.whose == .Anyone
+    assert headings(s).is_empty()
+    told(mut s, .Devices(.Step(1)))
+    assert s.devices.chosen == .Some("n7") && s.devices.list.shown().first == 0
 }
 
 test "columns leave a table in a fixed order, and its width is always used up" {

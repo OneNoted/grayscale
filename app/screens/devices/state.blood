@@ -13,7 +13,7 @@ pub fn Filter.title(f: Filter) -> str {
 pub enum Whose { Anyone, Mine, Tagged, Tag { tag: str } }
 
 pub fn Whose.title(o: Whose) -> str {
-    match o { .Anyone => "Every tag", .Mine => "Only mine", .Tagged => "Any tag", .Tag(tag) => bare(tag) }
+    match o { .Anyone => "Every tag", .Mine => "Only mine", .Tagged => "Tagged", .Tag(tag) => bare(tag) }
 }
 
 pub fn bare(tag: str) -> str { tag.replace("tag:", "") }
