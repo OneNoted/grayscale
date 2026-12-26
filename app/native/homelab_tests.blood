@@ -50,7 +50,7 @@ test "the survey tells what runs behind each homelab share, and which shares lea
             assert den.ready.wait_timeout(2_000_000_000)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let s = State { proc: den.path("proc") }
-                grayscale.tests.caught_up(mut s, look()?, 10)
+                grayscale.tests.told(mut s, .Arrived(.Synced { look: look()?, now: std.sys.Clock.wall(), asked: 10, tick: 1 }))
                 grayscale.tests.carry_on(mut s, den.path("settings"))
                 let .Some(report) = s.world.watch.exposed else { assert false; return }
                 let now = std.sys.Clock.wall()
