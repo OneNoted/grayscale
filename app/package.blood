@@ -4,6 +4,7 @@ Package {
     deps: [
         Dep { name: "exposure", caps: [.Fs] }
         Dep { name: "fuzzy" }
+        Dep { name: "motion" }
         Dep { name: "preview" }
         Dep { name: "syntax" }
         Dep { name: "tailscale", caps: [.Net, .Clock] }

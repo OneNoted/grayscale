@@ -82,7 +82,7 @@ priv fn draw_inside(cell: Cell, f: grayscale.folders.State, t: grayscale.Theme, 
 
 priv fn draw_part(x: Transfer, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
     let part = if x.part() is .Part(of) { ui.clamp01(of) } else { 0.0 }
-    let done = v.spring("part", part, ui.motion.GLIDE)
+    let done = v.spring("part", part, motion.GLIDE)
     v.col("part", ui.Box { h: .Fill, justify: .End }) { mut v =>
         v.stack("track", ui.Box { w: .Fixed(size.w), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(t.c.canvas.with_alpha(0.7)) }) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(size.w * done), h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.accent) }) }) }
         v.decorative()

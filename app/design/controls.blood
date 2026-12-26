@@ -75,7 +75,7 @@ pub struct IconButton {
 
 pub fn Theme.toggle<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, on: bool, phase: Phase, move msg: Msg) {
     let id = v.scope_id().child(key)
-    let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
     t.switch_track(mut v, key, slide, phase, id)
     if phase is .Ready { v.on_click(move msg) }
     v.describe_switch(on)

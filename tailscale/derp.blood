@@ -18,7 +18,8 @@ pub fn decode_regions(bytes: [u8]) -> Vec<Region> fails { ApiError } {
         let c = std.json.Cursor.new(bytes)
         let found: Vec<Region> = []
         if c.kind()? is .Null { return move found }
-        if c.opt_field("Regions")? is .Some(regions) {
+        if c.opt_field("Regions")? is .Some(field) {
+            let regions = field
             while regions.next_field()? is .Some(entry) {
                 found.push(Region {
                     id: entry.value.u64_or("RegionID", 0)?

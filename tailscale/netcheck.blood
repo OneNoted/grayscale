@@ -66,7 +66,8 @@ priv fn read_report(c: std.json.Cursor, regions: Vec<Region>) -> NetworkReport f
             .Unknown => ()
         }
     }
-    if c.opt_field("RegionLatency")? is .Some(latencies) {
+    if c.opt_field("RegionLatency")? is .Some(field) {
+        let latencies = field
         while latencies.next_field()? is .Some(entry) {
             let id = std.num.parse_u64(entry.key_str()?) ?? 0
             report.latencies.push(RegionLatency { derp: region_named(regions, id), latency_ms: entry.value.as_f64()? / 1_000_000.0 })

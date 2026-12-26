@@ -64,7 +64,8 @@ priv const WEB_CLIENT: str = "tailscale.com/cap/web-client-url"
 priv fn read_page(c: std.json.Cursor, service: Service) -> Page fails { std.json.Bad } {
     let web: Vec<u64> = []
     let has_actions = false
-    if c.opt_field("Actions")? is .Some(actions) {
+    if c.opt_field("Actions")? is .Some(field) {
+        let actions = field
         while actions.next_elem()? is .Some(action) {
             has_actions = true
             if action.opt_field("Attributes")? is .Some(attributes) {

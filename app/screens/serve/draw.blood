@@ -163,7 +163,7 @@ priv fn draw_limits(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>)
 }
 
 fn rises(w: grayscale.World, key: str, above: f32, mut v: ui.View<Msg>) -> bool {
-    let at = v.spring("above $key", above, ui.motion.SETTLE)
+    let at = v.spring("above $key", above, motion.SETTLE)
     !w.window.resized && at > above + 0.5
 }
 

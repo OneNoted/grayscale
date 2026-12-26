@@ -1,5 +1,5 @@
 [tasks.setup]
-description = "Fetch the pinned Blood UI sources and wgpu-native"
+description = "Fetch the matching Blood packages and wgpu-native"
 run = "./scripts/setup.sh"
 
 [tasks.check]

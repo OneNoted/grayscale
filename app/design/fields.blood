@@ -47,7 +47,7 @@ priv const SEEK_FOLDED: f32 = 26.0
 
 @inline
 pub fn Theme.seek<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, label: str, value: str, open: bool, move show: Msg, move clear: Msg, move enter: Msg, send: |move str| -> Msg) {
-    let grown = v.spring("${key}-grown", if open { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let grown = v.spring("${key}-grown", if open { 1.0 } else { 0.0 }, motion.GLIDE)
     let id = v.scope_id().child(key).child("show").child("button")
     let hidden = ui.Color.clear()
     let over = v.is_hovered(id)

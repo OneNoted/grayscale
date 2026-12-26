@@ -54,8 +54,8 @@ priv fn read_notices(c: std.json.Cursor) -> Vec<Notice> fails { std.json.Bad } {
     if c.opt_str("BrowseToURL")? is .Some(url) && !url.is_empty() { notices.push(.SignInAt(url)) }
     if c.opt_field("Health")? is .Some(health) { notices.push(.HealthChanged(read_warnings(health)?)) }
     if c.opt_field("FilesWaiting")? is .Some(_) { notices.push(.FilesWaiting) }
-    if c.opt_field("IncomingFiles")? is .Some(files) { notices.push(.Receiving(read_incoming(mut files)?)) }
-    if c.opt_field("OutgoingFiles")? is .Some(files) { notices.push(.Sending(read_outgoing(mut files)?)) }
+    if c.opt_field("IncomingFiles")? is .Some(files) { notices.push(.Receiving(read_incoming(files)?)) }
+    if c.opt_field("OutgoingFiles")? is .Some(files) { notices.push(.Sending(read_outgoing(files)?)) }
     if c.opt_str("SuggestedExitNode")? is .Some(id) && !id.is_empty() { notices.push(.ExitNodeSuggested(id)) }
     move notices
 }
@@ -78,7 +78,7 @@ pub fn Backend.from_number(state: u64) -> Backend {
     }
 }
 
-priv fn read_incoming(mut c: std.json.Cursor) -> Vec<Incoming> fails { std.json.Bad } {
+priv fn read_incoming(move c: std.json.Cursor) -> Vec<Incoming> fails { std.json.Bad } {
     let files: Vec<Incoming> = []
     while c.next_elem()? is .Some(file) {
         files.push(Incoming {
@@ -91,7 +91,7 @@ priv fn read_incoming(mut c: std.json.Cursor) -> Vec<Incoming> fails { std.json.
     move files
 }
 
-priv fn read_outgoing(mut c: std.json.Cursor) -> Vec<Outgoing> fails { std.json.Bad } {
+priv fn read_outgoing(move c: std.json.Cursor) -> Vec<Outgoing> fails { std.json.Bad } {
     let files: Vec<Outgoing> = []
     while c.next_elem()? is .Some(file) {
         let sent = file.u64_or("Sent", 0)?

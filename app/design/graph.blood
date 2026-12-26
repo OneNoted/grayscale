@@ -20,11 +20,11 @@ pub struct TimeSpan { pub samples: f32, pub whole: u64, pub slides: bool = false
 
 pub fn World.span<Msg>(w: World, mut v: ui.View<Msg>) -> TimeSpan {
     let whole = w.traffic.span()
-    let samples = v.spring("traffic-span", whole.to_f32(), ui.motion.REFLOW)
+    let samples = v.spring("traffic-span", whole.to_f32(), motion.REFLOW)
     TimeSpan { samples, whole, slides: w.traffic.rested != w.traffic.count && !w.window.resized && samples == whole.to_f32(), lasts: w.traffic.slide_ms().to_f32() / 1200.0 }
 }
 
-pub fn TimeSpan.motion(s: TimeSpan) -> ui.Style { if s.slides { ui.Style { animate: true, transition: .Curve(ui.motion.Spring { duration: s.lasts, bounce: 0.0 }) } } else { ui.Style {} } }
+pub fn TimeSpan.motion(s: TimeSpan) -> ui.Style { if s.slides { ui.Style { animate: true, transition: .Curve(motion.Spring { duration: s.lasts, bounce: 0.0 }) } } else { ui.Style {} } }
 
 pub fn TimeSpan.back(s: TimeSpan, at: f32) -> u64 { (s.whole.to_f32() * (1.0 - at) + 0.5).to_u64() }
 

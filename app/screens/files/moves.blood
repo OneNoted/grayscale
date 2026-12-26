@@ -56,7 +56,7 @@ priv fn draw_move(one: Moving, t: grayscale.Theme, width: f32, mut v: ui.View<Ms
         let track = v.style(ui.Style { bg: .Some(t.c.line), corners: .Capsule, clip_children: true })
         v.stack("track", ui.Box { w: .Fixed(width), h: .Fixed(4.0), style: track }) { mut v =>
             match one.part {
-                .Part(of) => { let done = v.spring("part", ui.clamp01(of), ui.motion.GLIDE); t.bar(mut v, "bar", width * done, t.c.accent) }
+                .Part(of) => { let done = v.spring("part", ui.clamp01(of), motion.GLIDE); t.bar(mut v, "bar", width * done, t.c.accent) }
                 .Unknown => v.canvas("sweep", ui.Size { w: width, h: 4.0 }) { mut c, _time =>
                     let drift: ui.canvas.Drift = if t.calm { .Breathe { period_ns: 1_600_000_000, low: 0.45 } } else { .Slide { period_ns: 1_600_000_000 } }
                     c.line(ui.canvas.Pt.new(0.0, 2.0), ui.canvas.Pt.new(width, 2.0), ui.canvas.StrokeStyle { width: 4.0, ink: t.c.accent, s0: 0.0, s1: if t.calm { 1.0 } else { 0.25 }, drift })
