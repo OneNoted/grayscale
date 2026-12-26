@@ -140,7 +140,7 @@ dist/grayscale-dev --socket /tmp/pretend.sock --netcheck dist/faked
 - You can't drop files on the window yet. Use the file picker.
 - Tab skips controls below the visible part of a long page until [anomalyco/blood#2242](https://github.com/anomalyco/blood/issues/2242) is solved. Scroll to them first.
 - Tailscale doesn't tell whether other devices share something with the internet, so Services only speaks for this one.
-- Blood is pre-alpha. Grayscale builds with the packages that match your installed compiler.
+- Blood is pre-alpha and Grayscale follows its latest release, so a new one can break the build until Grayscale has caught up. The finished downloads aren't affected.
 
 ## How it's made
 
