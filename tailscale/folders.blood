@@ -178,8 +178,8 @@ priv fn socket_address(at: str) -> std.sys.SocketAddr fails { ApiError } {
     fail .Garbled("the address of the shared folders")
 }
 
-priv fn Wire.ask(mut w: Wire, request: str, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
-    if w.send(std.bytes.Bytes.from_vec(std.bytes.of_str(request)), stop)? is .Stopped { return .None }
+priv fn Wire.ask(mut w: Wire, move request: str, stop: std.sync.WaitFlag) -> Option<Head> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ApiError } {
+    if w.send(std.text.into_bytes(move request), stop)? is .Stopped { return .None }
     w.receive_head(stop)?
 }
 
