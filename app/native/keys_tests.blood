@@ -479,10 +479,53 @@ test "sending works from the keyboard alone" {
 test "Backspace in an empty search goes up a folder, and Escape closes the picker" {
     let s = choosing()
     let w = opened(mut s)
+    focused(mut w, mut s, grayscale.files.search_field())
+    typed_text(mut w, mut s, "n")
+    press(mut w, mut s, .Backspace, ui.Mods {})
+    assert rows(s).len() == 3 && !asked(s).contains(.Files(.List("/home")))
     press(mut w, mut s, .Backspace, ui.Mods {})
     assert asked(s).contains(.Files(.List("/home")))
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.files.dialog is .None
+}
+
+test "a shared folder is walked and left with the keyboard in its search" {
+    let s = inside(pictures(8))
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.folders.field())
+    press(mut w, mut s, .Right, ui.Mods {})
+    let first = at(s)
+    press(mut w, mut s, .Right, ui.Mods {})
+    assert !first.is_empty() && at(s) != first
+    press(mut w, mut s, .Left, ui.Mods {})
+    assert at(s) == first
+    press(mut w, mut s, .Backspace, ui.Mods {})
+    assert s.folders.room() is .None
+
+    let again = inside(pictures(8))
+    let page = opened(mut again)
+    focused(mut page, mut again, grayscale.folders.field())
+    typed_text(mut page, mut again, "p1")
+    press(mut page, mut again, .Backspace, ui.Mods {})
+    assert again.folders.room() is .Some(room) && room.query == "p"
+    press(mut page, mut again, .Left, ui.Mods { opt: true })
+    assert again.folders.room() is .None
+}
+
+test "Right opens a country and Left closes it with the keyboard in the search, and both move in typed words" {
+    let s = vpn()
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.exits.field())
+    s.exits.at = s.exits.rows.find_index({ row => row is .Place(place) && !place.more.is_empty() && !place.open })
+    let before = s.exits.open.len()
+    press(mut w, mut s, .Right, ui.Mods {})
+    assert s.exits.open.len() == before + 1
+    press(mut w, mut s, .Left, ui.Mods {})
+    assert s.exits.open.len() == before
+    typed_text(mut w, mut s, "t")
+    press(mut w, mut s, .Left, ui.Mods {})
+    typed_text(mut w, mut s, "go")
+    assert s.exits.query == "got"
 }
 
 test "Enter shares from the field, and Escape leaves the question about making it public" {

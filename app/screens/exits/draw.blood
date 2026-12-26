@@ -9,10 +9,7 @@ pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View
     v.key(.PageDown, ui.Mods {}, .Step(8))
     v.key(.PageUp, ui.Mods {}, .Step(-8))
     v.key(.Escape, ui.Mods {}, .Close)
-    if s.query.is_empty() {
-        v.key(.Right, ui.Mods {}, .Spread(true))
-        v.key(.Left, ui.Mods {}, .Spread(false))
-    }
+    grayscale.page_keys(mut v, s.turns())
     let t = theme.rolling()
     let room = w.room(mut v)
     let wide = room.width + grayscale.EDGE * 2.0
@@ -66,6 +63,11 @@ priv fn draw_all(s: State, laid: Plan, offset: f32, height: f32, map: f32, grown
     }
 }
 
+priv fn State.turns(s: State) -> Vec<(ui.KeyIn, ui.Mods, Msg)> {
+    if !s.query.is_empty() { return [] }
+    [(ui.KeyIn.Right, ui.Mods {}, Msg.Spread(true)), (ui.KeyIn.Left, ui.Mods {}, Msg.Spread(false))].to_vec()
+}
+
 priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
     let head = headline(w)
     let busy = w.exit_phase() is .Busy
@@ -91,7 +93,7 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
                 v.row("name", ui.Box { w: .Fixed(std.f32.min(title, room.width - taken - find - 46.0)) }) { mut v => t.short_name(mut v, "text", head.title, .Heading, .Text, room.width - taken - find - 46.0) }
                 if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
             }
-            t.finder(mut v, "find", find, if find < 210.0 { "Find a place" } else { "Country, city or device" }, s.query, .Close, .PressCurrent) { move query => .Search(move query) }
+            t.finder(mut v, "find", find, if find < 210.0 { "Find a place" } else { "Country, city or device" }, s.query, s.turns(), .Close, .PressCurrent) { move query => .Search(move query) }
             if taken < 1.0 { return }
             let style = v.style(ui.Style { clip_children: taken < wanted, opacity: if wanted > 0.0 { ui.clamp01(taken / wanted) } else { 0.0 } })
             v.row("acts", ui.Box { w: .Fixed(taken + grayscale.REACH), h: .Fixed(28.0), justify: .End, style }) { mut v =>

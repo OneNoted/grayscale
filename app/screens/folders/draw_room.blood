@@ -1,6 +1,8 @@
 namespace grayscale.folders
 
 priv fn draw_room(room: Room, s: State, f: grayscale.files.State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View<Msg>) {
+    let keys: Vec<(ui.KeyIn, ui.Mods, Msg)> = if s.is_viewing() { [] } else { room.turns() }
+    grayscale.page_keys(mut v, keys)
     if !s.is_viewing() {
         v.key(.Down, ui.Mods {}, .Step { across: 0, down: 1 })
         v.key(.Up, ui.Mods {}, .Step { across: 0, down: -1 })
@@ -8,12 +10,6 @@ priv fn draw_room(room: Room, s: State, f: grayscale.files.State, w: grayscale.W
         v.key(.PageUp, ui.Mods {}, .Step { across: 0, down: -3 })
         v.key(.Escape, ui.Mods {}, .EndSearch)
         v.key(.Up, ui.Mods { opt: true }, .Back)
-        v.key(.Left, ui.Mods { opt: true }, .Back)
-        if room.query.is_empty() {
-            v.key(.Left, ui.Mods {}, .Step { across: -1, down: 0 })
-            v.key(.Right, ui.Mods {}, .Step { across: 1, down: 0 })
-            v.key(.Backspace, ui.Mods {}, .Back)
-        }
     }
     let t = theme.rolling()
     let height = list_height(w)
@@ -29,7 +25,7 @@ priv fn draw_room(room: Room, s: State, f: grayscale.files.State, w: grayscale.W
                 v.row("title", ui.Box { h: .Fixed(36.0), gap: 16.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
                     t.short_name(mut v, "name", room.title(), .Heading, .Text, std.f32.max(width - (if room.is_seeking() { 330.0 } else { 90.0 }), 120.0))
                     v.row("tools", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        t.seek(mut v, "find", "Find in ${room.title()}", room.query, room.is_seeking(), .Seek, .EndSearch, .PressCurrent) { move query => .Search(move query) }
+                        t.seek(mut v, "find", "Find in ${room.title()}", room.query, room.is_seeking(), keys, .Seek, .EndSearch, .PressCurrent) { move query => .Search(move query) }
                         t.more(mut v, "more", "More", 232.0, room_menu(room, s))
                     }
                 }
@@ -48,6 +44,16 @@ priv fn draw_room(room: Room, s: State, f: grayscale.files.State, w: grayscale.W
         }
     }
     v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
+}
+
+priv fn Room.turns(r: Room) -> Vec<(ui.KeyIn, ui.Mods, Msg)> {
+    let keys = [(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.Back)].to_vec()
+    if r.query.is_empty() {
+        keys.push((ui.KeyIn.Left, ui.Mods {}, Msg.Step { across: -1, down: 0 }))
+        keys.push((ui.KeyIn.Right, ui.Mods {}, Msg.Step { across: 1, down: 0 }))
+        keys.push((ui.KeyIn.Backspace, ui.Mods {}, Msg.Back))
+    }
+    move keys
 }
 
 priv fn room_menu(room: Room, s: State) -> Vec<grayscale.Item> {

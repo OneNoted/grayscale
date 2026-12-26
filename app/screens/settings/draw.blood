@@ -15,7 +15,7 @@ pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Moti
     if !s.query.is_empty() { v.key(.Escape, ui.Mods {}, .EndSearch) }
     t.wide_page(mut v, room, "Settings", "", 22.0, { mut v =>
         v.row("place", ui.Box { w: .Hug, h: .Fixed(36.0), align: .Center, pad: ui.Insets { right: grayscale.REACH } }) { mut v =>
-            t.finder(mut v, "find", std.f32.min(FIND, room.width - 180.0), "Find a setting", s.query, .EndSearch, .Seek) { move query => .Search(move query) }
+            t.finder(mut v, "find", std.f32.min(FIND, room.width - 180.0), "Find a setting", s.query, [], .EndSearch, .Seek) { move query => .Search(move query) }
         }
     }) { mut v =>
         if all.is_empty() {
