@@ -17,7 +17,7 @@ sudo pacman -S --needed clang lld mise unzip wayland libxcb libxkbcommon freetyp
 | `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
 | `mise run faked` | Build the pretend daemon |
-| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about half a minute |
+| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about two minutes |
 | `mise run package` | Pack `dist` into the archive a release offers |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
 | `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
@@ -123,6 +123,8 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 Settings is a list of `Item`s in `app/screens/settings/parts.blood`, each with its title, its explanation and the other words people use for it. The search field matches all three, so a new setting is found as soon as it is in the list.
 
+A focused field takes Left, Right, Home, End, Backspace and Delete before `v.key` sees them, also while it is empty. A page that wants one of them back lists it once, for `page_keys` and for its `find`, `finder` or `seek`. Test such keys with the keyboard in the field, because that is where it is when someone uses the page.
+
 A screen draws a virtual list with `Theme.rolling()`, so the wheel also scrolls when the pointer is on a row. Drawing can’t see which control has the keyboard. A control tells the app with `takes_ring` or `holds`, and a row reads `Theme.held` to show its actions. `Theme.open` is the one menu that is open. After each frame `main` asks the scene where the open menu hangs and tells `State` with `Msg.Moor`. `berth` in `app/design/menu.blood` then decides for every menu in the app: down where it fits, up near the bottom of the window, and moved in at the edges. A menu needs nothing for that except a container whose id is the menu’s. A container must never answer a press itself, because that takes the press from the controls inside it.
 
 `Palette.tinted` turns any palette grey, keeps its contrast and leaves warnings and errors in colour. Don’t write a colour into a screen or a piece.
@@ -135,7 +137,7 @@ The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, 
 
 ## Dependencies
 
-`scripts/setup.sh` reads `blood --version` and copies Blood’s packages from the matching release tag into `pkg/`, leaving out tests and fixtures. The next build after a compiler update fetches the new sources automatically. We build them as part of the workspace because a [fetched package can’t include our wgpu-native headers](https://github.com/anomalyco/blood/issues/2922).
+`scripts/setup.sh` reads `blood --version` and copies Blood’s packages from the matching release tag into `pkg/`, leaving out tests and fixtures. After a compiler update, the next `mise run` fetches the new sources by itself. Run `mise run setup` first if you call `blood` by hand. We build them as part of the workspace because a [fetched package can’t include our wgpu-native headers](https://github.com/anomalyco/blood/issues/2922).
 
 Blood’s `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop.
 
