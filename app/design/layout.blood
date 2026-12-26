@@ -185,7 +185,10 @@ pub fn Theme.cell<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, width: f32, word
 pub fn Theme.grid<Msg>(_t: Theme, mut v: ui.View<Msg>, key: str, count: u64, across: u64, gap: f32, cell: |mut ui.View<Msg>, u64| -> ()) {
     v.col(key, ui.Box {}) { mut v =>
         for r in 0..(count + across - 1) / across {
-            v.row_ix(r, ui.Box { gap: gap - EDGE * 2.0 }) { mut v => for i in r * across..std.num.min(count, (r + 1) * across) { cell(mut v, i) } }
+            let row = v.open_row_ix(r, ui.Box { gap: gap - EDGE * 2.0 })
+            defer v.end(move row)
+            if !ui.engine.probe_enter(v) { continue }
+            for i in r * across..std.num.min(count, (r + 1) * across) { cell(mut v, i) }
         }
     }
 }

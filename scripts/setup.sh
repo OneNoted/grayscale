@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 
-blood_rev=d41fc1980a2e01a83e39ac9279c12173cf622c86
-blood_packages="abi fuzzy image syntax toml ui verify xml"
+blood_version=$(blood --version)
+blood_tag=v$(printf '%s\n' "$blood_version" | awk 'NR == 1 {print $2}')
+blood_packages="abi color fuzzy gpu image motion syntax toml ui verify xml"
 wgpu_tag=v29.0.1.1
 wgpu_release=graphics-v29.0.1.1
 case "$(uname -m)" in
@@ -12,25 +13,29 @@ case "$(uname -m)" in
 esac
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-stamp="$blood_rev $blood_packages $wgpu_release $wgpu_arch without tests"
+stamp="$blood_tag $blood_packages $wgpu_release $wgpu_arch without tests"
 if [ "$(cat "$root/pkg/.stamp" 2>/dev/null || true)" = "$stamp" ]; then
   exit 0
 fi
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/grayscale"
-source="$cache/blood-$blood_rev"
+source="$cache/blood-$blood_tag"
 wgpu="$cache/$wgpu_release-$wgpu_arch"
 mkdir -p "$cache"
 
 if [ ! -f "$source/.complete" ]; then
   rm -rf "$source"
   git init -q "$source"
-  git -C "$source" fetch -q --depth 1 --filter=blob:none https://github.com/anomalyco/blood "$blood_rev"
+  git -C "$source" remote add origin https://github.com/anomalyco/blood
+  if ! git -C "$source" fetch -q --depth 1 --filter=blob:none origin tag "$blood_tag"; then
+    echo "setup: could not fetch anomalyco/blood tag $blood_tag for the installed compiler" >&2
+    exit 1
+  fi
 fi
 
 if [ "$(cat "$source/.complete" 2>/dev/null || true)" != "$blood_packages" ]; then
-  git -C "$source" sparse-checkout set --cone $(printf 'pkg/%s ' $blood_packages)
-  git -C "$source" checkout -q --detach "$blood_rev"
+  printf 'pkg/%s\n' $blood_packages | git -C "$source" sparse-checkout set --cone --stdin
+  git -C "$source" checkout -q --detach "$blood_tag"
   echo "$blood_packages" > "$source/.complete"
 fi
 
@@ -45,7 +50,7 @@ fi
 
 rm -rf "$root/pkg" "$root/app/vendor"
 mkdir -p "$root/pkg" "$root/app/vendor/lib"
-tar -C "$source/pkg" --exclude='*_tests.blood' --exclude=image/fixtures --exclude=image/cabi -cf - $blood_packages | tar -C "$root/pkg" -xf -
+tar -C "$source/pkg" --exclude='*_tests.blood' --exclude='*_tests' --exclude=tests --exclude=fixtures --exclude=image/cabi -cf - $blood_packages | tar -C "$root/pkg" -xf -
 find "$root/pkg" -name package.blood -exec sed -i '/Batch { name: "tests"/d' {} +
 cp "$source/LICENSE" "$root/pkg/LICENSE"
 cp -R "$wgpu/include/webgpu" "$root/pkg/ui/linux/third_party/"

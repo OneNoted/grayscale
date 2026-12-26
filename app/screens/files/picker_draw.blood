@@ -10,8 +10,9 @@ priv fn draw_picker(p: Picker, s: State, w: grayscale.World, t: grayscale.Theme,
     v.key(.PageUp, ui.Mods {}, .Pick(.Step(-8)))
     v.key(.Up, ui.Mods { opt: true }, .Pick(.Up))
     v.key(.Char { ch: 'h' }, ui.Mods { cmd: true }, .Pick(.ToggleHidden))
-    if p.query.is_empty() { v.key(.Backspace, ui.Mods {}, .Pick(.Up)) }
-    draw_head(t, mut v, "Find in ${s.places.title(p.folder)}", p.query, .Pick(.Search("")), .Pick(.PressCurrent), { mut v => title(mut v) }) { move query => .Pick(.Search(move query)) }
+    let keys = if p.query.is_empty() { [(ui.KeyIn.Backspace, ui.Mods {}, Msg.Pick(.Up))].to_vec() } else { [] }
+    grayscale.page_keys(mut v, keys)
+    draw_head(t, mut v, "Find in ${s.places.title(p.folder)}", p.query, keys, .Pick(.Search("")), .Pick(.PressCurrent), { mut v => title(mut v) }) { move query => .Pick(.Search(move query)) }
     let height = pick_height(w)
     v.row("body", ui.Box { h: .Fixed(TRAIL + height), gap: 12.0, pad: ui.Insets { left: 12.0, right: 8.0 } }) { mut v =>
         v.scroll("places", ui.Box { w: .Fixed(PLACES), h: .Fill }) { mut v =>

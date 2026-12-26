@@ -113,7 +113,7 @@ priv fn draw_place(place: Place, row: Row, slot: Slot, here: bool, w: grayscale.
 }
 
 priv fn draw_switch(about: grayscale.Setting, on: bool, phase: grayscale.Phase, row: Row, t: grayscale.Theme, mut v: ui.View<Msg>, more: |mut ui.View<Msg>| -> ()) {
-    let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
     let spoken = "${about.name}, ${if on { "on" } else { "off" }}"
     t.setting(mut v, "row", about, if phase is .Off { .None } else { .Some(.Press(row.clone())) }) { mut v =>
         more(mut v)

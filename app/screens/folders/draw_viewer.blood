@@ -120,9 +120,9 @@ priv fn draw_picture(s: State, viewer: Viewer, subject: Subject, w: grayscale.Wo
     let key = key_of(subject.source)
     let sheet = viewer.sheet(key)
     let shot = s.album.find(key)
-    let zoom = v.spring("zoom", viewer.zoom, ui.motion.SWIFT)
-    let glide_x = v.spring("pan-x", viewer.x, ui.motion.SWIFT)
-    let glide_y = v.spring("pan-y", viewer.y, ui.motion.SWIFT)
+    let zoom = v.spring("zoom", viewer.zoom, motion.SWIFT)
+    let glide_x = v.spring("pan-x", viewer.x, motion.SWIFT)
+    let glide_y = v.spring("pan-y", viewer.y, motion.SWIFT)
     let (pan_x, pan_y) = if viewer.grip is .Some(_) { (viewer.x, viewer.y) } else { (glide_x, glide_y) }
     let (room_w, room_h) = frame(w)
     let middle = BAR + room_h * 0.5

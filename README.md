@@ -97,7 +97,7 @@ sudo tailscale set --operator=$USER
 
 ### Build it yourself
 
-You need [mise](https://mise.jdx.dev), Blood 0.0.19 and the libraries listed in [development](docs/development.md). This also works on ARM, where nobody has tried it yet.
+You need [mise](https://mise.jdx.dev), the latest Blood release and the libraries listed in [development](docs/development.md). This also works on ARM, where nobody has tried it yet.
 
 ```sh
 git clone https://github.com/OneNoted/grayscale && cd grayscale
@@ -140,7 +140,7 @@ dist/grayscale-dev --socket /tmp/pretend.sock --netcheck dist/faked
 - You can't drop files on the window yet. Use the file picker.
 - Tab skips controls below the visible part of a long page until [anomalyco/blood#2242](https://github.com/anomalyco/blood/issues/2242) is solved. Scroll to them first.
 - Tailscale doesn't tell whether other devices share something with the internet, so Services only speaks for this one.
-- Blood is pre-alpha. Grayscale pins the exact version of everything it builds with.
+- Blood is pre-alpha and Grayscale follows its latest release, so a new one can break the build until Grayscale has caught up. The finished downloads aren't affected.
 
 ## How it's made
 

@@ -90,11 +90,11 @@ priv fn draw_foot(t: grayscale.Theme, mut v: ui.View<Msg>, words: str, more: |mu
 }
 
 @inline
-priv fn draw_head(t: grayscale.Theme, mut v: ui.View<Msg>, sample: str, query: str, move clear: Msg, move enter: Msg, title: |mut ui.View<Msg>| -> (), search: |move str| -> Msg) {
+priv fn draw_head(t: grayscale.Theme, mut v: ui.View<Msg>, sample: str, query: str, keys: [(ui.KeyIn, ui.Mods, Msg)], move clear: Msg, move enter: Msg, title: |mut ui.View<Msg>| -> (), search: |move str| -> Msg) {
     v.row("head", ui.Box { h: .Fixed(HEAD), gap: 2.0, align: .Center, pad: ui.Insets { left: 24.0, right: 16.0 } }) { mut v =>
         title(mut v)
         v.space()
-        v.col("find", ui.Box { w: .Fixed(210.0) }) { mut v => t.find(mut v, "search", sample, query, move clear, move enter) { move words => search(move words) } }
+        v.col("find", ui.Box { w: .Fixed(210.0) }) { mut v => t.find(mut v, "search", sample, query, keys, move clear, move enter) { move words => search(move words) } }
         v.spacer("air", .Fixed(8.0), .Fixed(1.0))
         t.sign(mut v, "close", .Close, "Close", .Close, .Below)
     }
@@ -103,7 +103,7 @@ priv fn draw_head(t: grayscale.Theme, mut v: ui.View<Msg>, sample: str, query: s
 priv fn draw_device_step(choice: Choice, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Aim(.Step(1)))
     v.key(.Up, ui.Mods {}, .Aim(.Step(-1)))
-    draw_head(t, mut v, "Find a device", choice.query, .Aim(.Search("")), .ChooseCurrent, { mut v => t.word(mut v, "title", "Send to", .Title, .Text) }) { move query => .Aim(.Search(move query)) }
+    draw_head(t, mut v, "Find a device", choice.query, [], .Aim(.Search("")), .ChooseCurrent, { mut v => t.word(mut v, "title", "Send to", .Title, .Text) }) { move query => .Aim(.Search(move query)) }
     let height = aim_height(w)
     v.col("body", ui.Box { h: .Fixed(height + 12.0), pad: ui.Insets { left: 8.0, right: 8.0, bottom: 12.0 } }) { mut v =>
         if choice.rows.is_empty() {

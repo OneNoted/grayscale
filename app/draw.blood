@@ -12,7 +12,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_window(s: State, mut v: ui.View<Msg>) {
-    let colour = v.spring("colour", if s.world.journey().has_colour() { 1.0 } else { 0.0 }, ui.motion.DRIFT)
+    let colour = v.spring("colour", if s.world.journey().has_colour() { 1.0 } else { 0.0 }, motion.DRIFT)
     let t = s.theme.changing(mut v).shown(colour, s.world.column())
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: canvas }) { mut v =>
@@ -60,7 +60,7 @@ priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_files(s: State, t: Theme, mut v: ui.View<Msg>) {
-    let grown = v.spring("viewer-grown", if s.folders.is_viewing() { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let grown = v.spring("viewer-grown", if s.folders.is_viewing() { 1.0 } else { 0.0 }, motion.GLIDE)
     v.stack("files-space", ui.Box.fill()) { mut v =>
         if grown < 0.995 {
             if s.folders.room() is .Some(_) { v.scope("folders", { move msg => Msg.Folders(move msg) }) { mut v => folders.draw(s.folders, s.files, s.world, t, mut v) } }

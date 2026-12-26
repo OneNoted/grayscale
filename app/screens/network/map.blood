@@ -1,6 +1,6 @@
 namespace grayscale.network
 
-priv const GLIDES: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.6, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.6, bounce: 0.0 } }
+priv const GLIDES: motion.Token = motion.Token { enter: motion.Spring { duration: 0.6, bounce: 0.0 }, exit: motion.Spring { duration: 0.6, bounce: 0.0 } }
 priv const A_CANVAS: u64 = 100
 priv const CARD: f32 = 232.0
 priv const NEAR: f32 = 16.0

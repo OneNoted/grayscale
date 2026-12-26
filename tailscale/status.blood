@@ -98,7 +98,8 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
     if c.opt_field("Self")? is .Some(this) {
         status.this = .Some(read_peer(this)?)
         for url in strings(this, "PeerAPIURL")? { status.own_ports.push(port_of(url)) }
-        if this.opt_field("CapMap")? is .Some(grants) {
+        if this.opt_field("CapMap")? is .Some(field) {
+            let grants = field
             status.https = grants.get_field("https")? is .Some(_)
             status.admin = grants.get_field("https://tailscale.com/cap/is-admin")? is .Some(_) || grants.get_field("https://tailscale.com/cap/is-owner")? is .Some(_)
             status.may_share_folders = grants.get_field("drive:share")? is .Some(_)
@@ -107,13 +108,15 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
             if grants.get_field("funnel")? is .Some(_) { status.funnel_ports = read_funnel_ports(mut grants)? }
         }
     }
-    if c.opt_field("Peer")? is .Some(peers) {
+    if c.opt_field("Peer")? is .Some(field) {
+        let peers = field
         while peers.next_field()? is .Some(entry) {
             let peer = read_peer(entry.value)?
             if peer.is_vpn_server() { status.servers.push(move peer) } else { status.peers.push(move peer) }
         }
     }
-    if c.opt_field("User")? is .Some(users) {
+    if c.opt_field("User")? is .Some(field) {
+        let users = field
         while users.next_field()? is .Some(entry) {
             status.users.push(read_user(entry.value)?)
         }
@@ -180,7 +183,8 @@ priv fn short_name(dns_name: str, host_name: str) -> str {
 
 priv fn strings(c: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
     let out: Vec<str> = []
-    if c.opt_field(key)? is .Some(items) {
+    if c.opt_field(key)? is .Some(field) {
+        let items = field
         while items.next_elem()? is .Some(item) { out.push(item.as_str()?) }
     }
     move out

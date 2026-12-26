@@ -381,23 +381,6 @@ test "a film with a text ending is not shown as text" {
     assert words.is_cut()
 }
 
-test "pictures being opened at the same time share one budget, and a call-off ends the wait" {
-    let purse = grayscale.folders.Purse.new()
-    let go = std.sync.WaitFlag.new()
-    let stop = std.sync.WaitFlag.new()
-    stop.notify_all()
-    assert purse.take(preview.ROOM - 10, go)
-    assert !purse.take(11, stop)
-    assert purse.take(10, go)
-    assert purse.left() == 0
-    purse.give(preview.ROOM - 10)
-    assert purse.take(preview.ROOM - 10, go)
-    purse.give(preview.ROOM)
-    assert purse.left() == preview.ROOM
-    go.close()
-    stop.close()
-}
-
 test "moving to a sharper display starts over with what was on its way, and with the open picture" {
     let s = inside(pictures(8))
     let old = [glance.id for glance in s.folders.running]

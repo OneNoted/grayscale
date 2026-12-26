@@ -129,7 +129,7 @@ priv fn Theme.bubble<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
     let style = v.style(ui.Style {
         overlay: true, blocks_input: false
         bg: .Some(t.c.solid), radius: 7.0, corners: .Squircle
-        fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 0.4, bounce: 0.0 })
+        fade_enter: true, transition: .Curve(motion.Spring { duration: 0.4, bounce: 0.0 })
         opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 }
     })
     v.row("words", ui.Box { w: .Fixed(width), h: .Fixed(26.0), align: .Center, justify: .Center, style }) { mut v =>

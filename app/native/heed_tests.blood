@@ -24,7 +24,8 @@ test "a broken theme is tried once and waited for, not read again and again" {
                 mailbox.close()
             }
             defer { stop.notify_all(); std.tasks.Task.join_ok(move heeding) }
-            std.sys.Clock.sleep(std.time.millis(100))
+            metronome.set(Beat { number: 1, ms: 0 })
+            assert inbox.recv_timeout(1_500_000_000) is .Ok(.Beat(1))
             std.sys.write_text(colours, "accent = ")?
             std.sys.write_text(generation, "2")?
             assert inbox.recv_timeout(3_000_000_000) is .Ok(.Dressed(tones)) && tones is .None

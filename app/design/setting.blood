@@ -21,7 +21,7 @@ pub fn Theme.setting<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, s: Sett
 }
 
 pub fn Theme.switch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, on: bool, move msg: Msg) {
-    let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
     t.setting(mut v, key, Setting { name: name.clone(), words: words.clone() }, .Some(move msg)) { mut v => t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none()) }
     v.describe(if on { ui.CHECKED } else { 0 }, "${name}, ${if on { "on" } else { "off" }}")
 }
@@ -48,7 +48,7 @@ pub fn Theme.choice<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: st
 pub struct Typing { pub value: str, pub sample: str = "", pub problem: str = "", pub changed: bool, pub busy: bool = false }
 
 @inline
-pub fn Theme.typed_setting<Msg: std.Clone + Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, typing: Typing, move save: Msg, move cancel: Msg, send: |move str| -> Msg) {
+pub fn Theme.typed_setting<Msg: std.Clone + Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, typing: Typing, save: Msg, cancel: Msg, send: |move str| -> Msg) {
     let wrong = !typing.problem.is_empty()
     let about = if wrong { typing.problem.clone() } else { words.clone() }
     let split = std.f32.min(std.f32.max(v.measure_text(name, Type.Name.font()), v.measure_text(about, Type.Fact.font())) + 2.0, t.column * 0.6)
@@ -57,8 +57,8 @@ pub fn Theme.typed_setting<Msg: std.Clone + Asks>(t: Theme, mut v: ui.View<Msg>,
             let input = v.style(ui.Style { font: Type.Fact.font(), text_align: .Some(.Right), ..v.lookup_style(t.field_ink(mut v, typing.value.is_empty())) })
             v.field("field", if typing.sample.is_empty() { name } else { typing.sample }, typing.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
             v.on_key(.Enter, ui.Mods {}, save.clone())
-            v.on_key(.Escape, ui.Mods {}, move cancel)
-            if typing.busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else if typing.changed { t.act(mut v, "save", "Save", .Label, move save) }
+            v.on_key(.Escape, ui.Mods {}, cancel.clone())
+            if typing.busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else if typing.changed { t.act(mut v, "save", "Save", .Label, save.clone()) }
         }
     }
 }

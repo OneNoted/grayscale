@@ -136,7 +136,7 @@ pub fn Theme.wear(mut t: Theme, scheme: Scheme, move palette: Palette) {
 }
 
 priv const WORN: u64 = 4
-priv const CHANGING: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.85, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.85, bounce: 0.0 } }
+priv const CHANGING: motion.Token = motion.Token { enter: motion.Spring { duration: 0.85, bounce: 0.0 }, exit: motion.Spring { duration: 0.85, bounce: 0.0 } }
 
 priv fn Theme.worn_at(t: Theme, turn: u64) -> Palette {
     if turn >= t.turns || t.worn.is_empty() { return t.c.clone() }
@@ -198,7 +198,7 @@ pub const RADIUS_ROW: f32 = 10.0
 pub const RADIUS_FLOAT: f32 = 14.0
 pub const RADIUS_PANEL: f32 = 16.0
 
-pub const FEEDBACK: ui.motion.Spring = ui.motion.Spring { duration: 0.15, bounce: 0.0 }
-pub const ENTER: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.0 }
-pub const POINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.18, bounce: 0.0 } }
-pub const GROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.08 }, exit: ui.motion.Spring { duration: 0.14, bounce: 0.0 } }
+pub const FEEDBACK: motion.Spring = motion.Spring { duration: 0.15, bounce: 0.0 }
+pub const ENTER: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
+pub const POINT: motion.Token = motion.Token { enter: motion.Spring { duration: 0.05, bounce: 0.0 }, exit: motion.Spring { duration: 0.18, bounce: 0.0 } }
+pub const GROW: motion.Token = motion.Token { enter: motion.Spring { duration: 0.24, bounce: 0.08 }, exit: motion.Spring { duration: 0.14, bounce: 0.0 } }

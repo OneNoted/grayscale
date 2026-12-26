@@ -1,6 +1,6 @@
 # Development
 
-You need [mise](https://mise.jdx.dev), [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and D-Bus. Run `mise run setup` once. It fetches the dependencies below and takes a few seconds.
+You need [mise](https://mise.jdx.dev), the latest [Blood release](https://github.com/anomalyco/blood/releases/latest), Clang 19 or newer, a Vulkan driver and the development files for Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and D-Bus. Run `mise run setup` once. It fetches the dependencies below and takes a few seconds.
 
 On Ubuntu 24.04, `sudo .github/dependencies.sh` installs the system packages, `.github/blood.sh` installs Blood, and `export BLOOD_CC=clang-19` points Blood at the right compiler. CI uses the same two scripts.
 
@@ -17,7 +17,7 @@ sudo pacman -S --needed clang lld mise unzip wayland libxcb libxkbcommon freetyp
 | `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
 | `mise run faked` | Build the pretend daemon |
-| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about half a minute |
+| `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about two minutes |
 | `mise run package` | Pack `dist` into the archive a release offers |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
 | `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
@@ -36,7 +36,7 @@ Unset `DISPLAY` too. NVIDIA's Vulkan driver opens an X connection when it loads,
 - `exposure` finds what this computer shares: open ports and running tunnels from `/proc`, joined with what Tailscale serves. It knows nothing about Tailscale except what is passed in, and `Report.unseen` lists what it can’t know.
 - `preview` turns the bytes of a picture into pixels at the size it is shown. It has no needs, so it can’t read a file or the network, and `plan` works out from the header how much memory a picture will need. It picks a smaller scale when that helps and refuses the picture when nothing does.
 - `faked` is a pretend tailnet that behaves like the daemon. Use it for tests, pictures and anything that changes settings. Never point a test at the real socket.
-- `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. The ones in `app/native` need real sockets and the real text engine, so `test:window` runs them natively.
+- `app` holds the state, the background worker and the interface. Most of its tests run on Blood's virtual machine. Tests that need sockets, host waits or the real text engine live in `app/native` and run under `test:window`. Keep the temporary directory path short so the pretend daemon’s socket name fits the Linux limit.
 
 The interface never waits for the daemon. One worker runs the jobs that change the connection, in order. Three assistants run everything else, such as reading a folder, opening a page or checking the network, so the switch never waits for them. Two measurers only ask devices how far away they are. Three carriers move files, and each transfer has its own stop flag. Three peekers list folders on other devices and fetch and decode what is looked at. Each worker posts an `Event` to the `Mailbox` and wakes the window. The window turns events into messages, and `update` is the only place that changes `State`.
 
@@ -123,6 +123,8 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 Settings is a list of `Item`s in `app/screens/settings/parts.blood`, each with its title, its explanation and the other words people use for it. The search field matches all three, so a new setting is found as soon as it is in the list.
 
+A focused field takes Left, Right, Home, End, Backspace and Delete before `v.key` sees them, also while it is empty. A page that wants one of them back lists it once, for `page_keys` and for its `find`, `finder` or `seek`. Test such keys with the keyboard in the field, because that is where it is when someone uses the page.
+
 A screen draws a virtual list with `Theme.rolling()`, so the wheel also scrolls when the pointer is on a row. Drawing can’t see which control has the keyboard. A control tells the app with `takes_ring` or `holds`, and a row reads `Theme.held` to show its actions. `Theme.open` is the one menu that is open. After each frame `main` asks the scene where the open menu hangs and tells `State` with `Msg.Moor`. `berth` in `app/design/menu.blood` then decides for every menu in the app: down where it fits, up near the bottom of the window, and moved in at the edges. A menu needs nothing for that except a container whose id is the menu’s. A container must never answer a press itself, because that takes the press from the controls inside it.
 
 `Palette.tinted` turns any palette grey, keeps its contrast and leaves warnings and errors in colour. Don’t write a colour into a screen or a piece.
@@ -133,9 +135,11 @@ Blood’s UI library ignores files dropped on the window on Linux, so files are 
 
 The daemon's preferences live in `World.saved`. Read them with `World.prefs()`, which adds the changes that are still on their way, and change them with `Ask.Change`. The switch then turns at once and goes back by itself if the daemon refuses. `Ask.Confirm` opens a dialog with Cancel focused.
 
-## Pinned dependencies
+## Dependencies
 
-Blood's UI library can't be fetched as an ordinary package on Linux yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)). `scripts/setup.sh` copies it into `pkg/` at a fixed commit, without its own tests, so it builds as part of this workspace. Blood’s `fuzzy`, `image`, `syntax`, `toml` and `xml` packages come the same way. Its `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop. Neither is committed.
+`scripts/setup.sh` reads `blood --version` and copies Blood’s packages from the matching release tag into `pkg/`, leaving out tests and fixtures. After a compiler update, the next `mise run` fetches the new sources by itself. Run `mise run setup` first if you call `blood` by hand. We build them as part of the workspace because a [fetched package can’t include our wgpu-native headers](https://github.com/anomalyco/blood/issues/2922).
+
+Blood’s `http` package has no `PROPFIND`, which Taildrive needs to list a folder, so `tailscale/folders.blood` uses the client’s own socket loop.
 
 Blood draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native) on Linux. The usual build brings along OpenGL, two more shader languages and a 200 MB reservation of graphics memory ([anomalyco/blood#812](https://github.com/anomalyco/blood/issues/812)), so `graphics/build.sh` builds it with only Vulkan and one patched line. The Graphics library workflow runs that script and publishes the result as a release of its own. `scripts/setup.sh` downloads it and checks its SHA-256 digest, and it becomes part of the program. To move to a new version, change the tag and commit in `graphics/build.sh`, run the workflow with a new release name, then change the name and digests in `scripts/setup.sh`.
 

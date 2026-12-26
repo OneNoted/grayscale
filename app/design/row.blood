@@ -120,7 +120,7 @@ priv fn Theme.thread<Msg>(t: Theme, mut v: ui.View<Msg>, lead: f32, width: f32, 
         v.stack("track", ui.Box { w: .Fixed(width), h: .Fixed(2.0), style: track }) { mut v =>
             match progress {
                 .Part(of) => {
-                    let done = v.spring("part", ui.clamp01(of), ui.motion.GLIDE)
+                    let done = v.spring("part", ui.clamp01(of), motion.GLIDE)
                     t.bar(mut v, "part", width * done, t.c.accent)
                 }
                 .Unknown => v.canvas("sweep", ui.Size { w: width, h: 2.0 }) { mut c, _time =>

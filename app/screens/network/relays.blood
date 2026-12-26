@@ -40,7 +40,7 @@ priv fn draw_relay(relay: tailscale.RegionLatency, nearest: Option<tailscale.Reg
     let track = std.f32.max(width - NAMED - DELAY, 20.0)
     v.row("relay-${relay.derp.id}", ui.Box { h: .Fixed(RELAY_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
         t.cell(mut v, "name", NAMED, relay.derp.name, if mine { .Label } else { .Small }, if mine { .Text } else { .Secondary })
-        let grown = v.spring("grown", (relay.latency_ms / longest).to_f32(), ui.motion.REFLOW)
+        let grown = v.spring("grown", (relay.latency_ms / longest).to_f32(), motion.REFLOW)
         v.row("track", ui.Box { w: .Fixed(track), h: .Fixed(6.0) }) { mut v => t.bar(mut v, "bar", std.f32.max(track * ui.clamp01(grown), 6.0), if mine { t.c.accent } else { t.c.track }) }
         t.cell(mut v, "latency", DELAY, grayscale.delay_words(relay.latency_ms), .Fact, .Muted, true)
         v.describe(0, "${relay.derp.name}, ${grayscale.delay_words(relay.latency_ms)}${if mine { ", nearest" } else { "" }}")

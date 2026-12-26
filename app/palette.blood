@@ -126,7 +126,7 @@ pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {
     let width = std.f32.min(560.0, w.window.w - 48.0)
     let top = std.f32.max(24.0, (w.window.h - 400.0) * 0.3)
-    let height = v.spring("palette-height", if s.hits.is_empty() { HIT * 2.0 } else { s.height() }, ui.motion.SWIFT)
+    let height = v.spring("palette-height", if s.hits.is_empty() { HIT * 2.0 } else { s.height() }, motion.SWIFT)
     t.dialog(mut v, "palette", width, .Some(top), .Ask(.Dismiss)) { mut v =>
         v.key(.Down, ui.Mods {}, .Palette(.Step(1)))
         v.key(.Up, ui.Mods {}, .Palette(.Step(-1)))
