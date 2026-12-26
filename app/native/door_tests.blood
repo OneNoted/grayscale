@@ -128,8 +128,10 @@ test "a desktop that was left and entered again is another one, although its soc
         std.sys.write_text(place, "")?
         let first = Here.at(place, "")
         assert first.is_present() && Here.at(place, "") == first
-        std.sys.Fs.rename(place, folder.join("keeps the inode")?)?
+        std.sys.write_text(folder.join("keeps the inode")?, "")?
+        std.sys.Fs.remove(place)?
         assert !first.is_present()
+        std.sys.Clock.sleep(std.time.millis(20))
         std.sys.write_text(place, "")?
         assert !first.is_present() && Here.at(place, "").seat != first.seat
         assert Here.at("other-machine:10.0", "").is_present()
