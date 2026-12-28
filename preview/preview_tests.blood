@@ -117,6 +117,10 @@ test "PNG, WebP, GIF, BMP, QOI, TGA and TIFF open too, and see-through stays see
         let p = preview.open(bytes, .Whole)?
         assert p.w == 64 && p.h == 48 && p.pixels[3] == 0 && p.pixels[7] == 255
     }
+    let small = stripes(16, 12)
+    small.pixels[3] = 0
+    let gif = preview.open(image.gif_encode(small)?, .Whole)?
+    assert gif.w == 16 && gif.h == 12 && gif.pixels[3] == 0 && gif.pixels[7] == 255
 }
 
 fn trouble(bytes: [u8], size: preview.Size) -> Option<preview.Trouble> {
