@@ -45,3 +45,11 @@ test "header names are read in any case, with any space after the colon" {
     let pieces = try tailscale.parse_response(std.bytes.of_str("HTTP/1.1 200 OK\r\nTRANSFER-ENCODING:chunked\r\n\r\n0\r\n\r\n"))
     assert pieces is .Err(.Garbled(_))
 }
+
+test "a setting Tailscale leaves out is off" {
+    let plain = tailscale.decode_prefs(std.bytes.of_str("{\"WantRunning\":true,\"NoStatefulFiltering\":true,\"AppConnector\":{\"Advertise\":false}}"))?
+    assert plain == tailscale.Prefs { running: true }
+    assert tailscale.decode_prefs(std.bytes.of_str("{\"WantRunning\":true,\"NoStatefulFiltering\":null,\"RelayServerPort\":null,\"AppConnector\":null}"))? == plain
+    let full = tailscale.decode_prefs(std.bytes.of_str("{\"NoSNAT\":true,\"NoStatefulFiltering\":false,\"RelayServerPort\":0,\"AppConnector\":{\"Advertise\":true},\"PostureChecking\":true}"))?
+    assert full == tailscale.Prefs { keeps_source: true, stateful: true, relay_port: .Some(0), connector: true, posture: true }
+}

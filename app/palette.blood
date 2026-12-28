@@ -96,6 +96,12 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         out.push(Entry { icon: .Serve, title: "Share an app, a folder or a note", hint: "Services", ask: .Serve(.Add) })
         out.push(Entry { icon: .Network, title: "Check the network", hint: "Network", ask: .Network(.Check) })
     }
+    if w.prefs() is .Some(prefs) {
+        for item in grayscale.settings.switchable(w) {
+            let .Some(switch) = item.switch(prefs) else { continue }
+            out.push(Entry { icon: .Settings, title: item.title(w), hint: if switch.on { "Turn off" } else { "Turn on" }, also: item.also(), ask: .Change(switch.edit.clone()) })
+        }
+    }
     let next = choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })
     if !w.is_narrow() { out.push(Entry { icon: .Panel, title: if w.is_folded() { "Open the sidebar" } else { "Fold the sidebar" }, hint: "Ctrl B", ask: .Fold }) }

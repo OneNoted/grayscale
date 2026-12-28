@@ -3,8 +3,9 @@ namespace grayscale
 priv const ITEM: f32 = 36.0
 priv const ROUND: f32 = 6.0
 priv const ITEM_PAD: f32 = 10.0
+priv const SPLIT: f32 = 9.0
 
-pub struct Item { pub words: str, pub note: str = "", pub chosen: bool = false, pub ask: Ask }
+pub struct Item { pub words: str, pub note: str = "", pub chosen: bool = false, pub on: Option<bool> = .None, pub ask: Ask }
 
 pub struct Value { pub words: str, pub name: str = "", pub kind: Type = .Fact, pub ink: Ink = .Secondary, pub icon: Option<Icon> = .None }
 
@@ -54,7 +55,7 @@ pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str,
     }
 }
 
-pub fn menu_height(items: u64) -> f32 { ITEM * items.to_f32() + ROUND * 2.0 }
+pub fn menu_height(items: u64, split: bool = false) -> f32 { ITEM * items.to_f32() + ROUND * 2.0 + (if split { SPLIT } else { 0.0 }) }
 
 pub fn menu_item_id(menu: ui.Id, at: u64) -> ui.Id { menu.child("menu").child("hang").child("edge").child("panel").index(at) }
 
@@ -77,7 +78,8 @@ pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, co
     let open = t.open == menu
     let grown = v.spring("grown", if open { 1.0 } else { 0.0 }, GROW)
     if grown < 0.02 { return }
-    let height = menu_height(items.len())
+    let split = items.find_index { item => item.on is .Some(_) }
+    let height = menu_height(items.len(), split is .Some(_))
     let left = corner is .Left
     let window = ui.Size { w: v.width(), h: v.height() }
     let berth = if t.moored == menu { berth(t.mooring, window, corner, ui.Size { w: width, h: height }, below) } else { Berth { across: if left { REACH - ROUND - ITEM_PAD } else { EDGE - REACH }, down: below } }
@@ -90,7 +92,10 @@ pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, co
                 let shape = ui.Box { w: .Fixed(width), h: .Fixed(ITEM + (height - ITEM) * grown), pad: ui.Insets.all(ROUND), style }
                 v.col("panel", shape) { mut v =>
                     v.key(.Escape, ui.Mods {}, Msg.asking(.Shut))
-                    for at in 0..items.len() { t.item(mut v, menu, at, items) }
+                    for at in 0..items.len() {
+                        if split == .Some(at) { v.col("split", ui.Box { h: .Fixed(SPLIT), justify: .Center, pad: ui.Insets.xy(ITEM_PAD, 0.0) }) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.c.line) }) }) } }
+                        t.item(mut v, menu, at, items)
+                    }
                 }
             }
         }
@@ -123,12 +128,17 @@ priv fn Theme.item<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, at: u6
         bg: .Some(ui.Color.clear()), hover_bg: .Some(over), pressed_bg: .Some(over)
     })
     v.row_ix(at, ui.Box { h: .Fixed(ITEM), gap: 10.0, align: .Center, style }) { mut v =>
-        v.on_click(Msg.asking(.Choose(Box.new(item.ask.clone()))))
+        v.on_click(Msg.asking(if item.on is .Some(_) { item.ask.clone() } else { .Choose(Box.new(item.ask.clone())) }))
         v.on_key(.Down, ui.Mods {}, Msg.asking(.Focus(menu_item_id(menu, (at + 1) % count))))
         v.on_key(.Up, ui.Mods {}, Msg.asking(.Focus(menu_item_id(menu, (at + count - 1) % count))))
-        v.describe(ui.SELECTABLE | (if item.chosen { ui.SELECTED } else { 0 }), item.words)
+        if item.on is .Some(on) { v.describe(if on { ui.CHECKED } else { 0 }, "${item.words}, ${if on { "on" } else { "off" }}") }
+        else { v.describe(ui.SELECTABLE | (if item.chosen { ui.SELECTED } else { 0 }), item.words) }
         t.line(mut v, "words", item.words, .Label, if item.chosen { .Accent } else { .Text })
         if !item.note.is_empty() { t.word(mut v, "note", item.note, .Fact, .Muted) }
         if item.chosen { t.icon(mut v, "check", .Check, 16.0, t.c.accent) }
+        if item.on is .Some(on) {
+            let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
+            t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none())
+        }
     }
 }

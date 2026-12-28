@@ -37,6 +37,13 @@ test "every switch is written and read back" {
                 for on in [!before.shields_up, before.shields_up] { assert tailscale.edit(.ShieldsUp(on))?.shields_up == on }
                 for on in [!before.ssh, before.ssh] { assert tailscale.edit(.Ssh(on))?.ssh == on }
                 for on in [!before.web_client, before.web_client] { assert tailscale.edit(.WebClient(on))?.web_client == on }
+                for on in [true, false] {
+                    assert tailscale.edit(.Posture(on))?.posture == on
+                    assert tailscale.edit(.Connector(on))?.connector == on
+                    assert tailscale.edit(.KeepSource(on))?.keeps_source == on
+                    assert tailscale.edit(.Stateful(on))?.stateful == on
+                }
+                for port in [Option<u64>.Some(40_000), .Some(0), .None] { assert tailscale.edit(.RelayPort(port))?.relay_port == port }
                 assert tailscale.prefs()? == before
                 assert tailscale.edit(.HostName("north \"star\""))?.host_name == "north \"star\""
                 assert tailscale.edit(.Operator("maya"))?.operator == "maya"

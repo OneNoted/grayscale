@@ -19,6 +19,7 @@ test "every setting saves, and a refusal goes back with the daemon’s reason" {
                 let edits: Vec<tailscale.Edit> = [
                     .AcceptRoutes(false), .MagicDns(false), .ShieldsUp(true), .ShieldsUp(false), .Ssh(true), .WebClient(true), .AllowLan(true)
                     .HostName("north-star"), .ShareSubnet("10.9.0.0/16"), .AutoUpdate(.Install), .Operator("maya"), .RunExitNode(true)
+                    .Posture(true), .Connector(true), .RelayPort(.Some(40_000)), .RelayPort(.None), .KeepSource(true), .Stateful(true), .Stateful(false)
                 ]
                 for edit in edits {
                     let expected = grayscale.applied(tailscale.prefs()?, edit)

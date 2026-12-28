@@ -66,7 +66,7 @@ priv fn default_prefs(host_name: str) -> std.json.Value {
         "ExitNodeAllowLANAccess":false,"CorpDNS":true,"RunSSH":false,"RunWebClient":false,"WantRunning":true,"LoggedOut":false,
         "ShieldsUp":false,"AdvertiseTags":null,"Hostname":"","NotepadURLs":false,"AdvertiseRoutes":null,"AdvertiseServices":null,
         "Sync":null,"NoSNAT":false,"NetfilterMode":2,"AutoUpdate":{"Check":true,"Apply":null},"AppConnector":{"Advertise":false},
-        "PostureChecking":false,"NetfilterKind":"","DriveShares":null}
+        "PostureChecking":false,"NoStatefulFiltering":null,"RelayServerPort":null,"NetfilterKind":"","DriveShares":null}
         """
     let prefs = std.json.Value.parse(text) ?? std.json.Value.Null
     set(mut prefs, "Hostname", .Str(host_name.clone()))

@@ -3,7 +3,7 @@ namespace grayscale.settings
 pub const BUILT: bool = true
 
 @derive(Copy, Eq, Show)
-pub enum Typed { Nothing, Name, Operator, Route }
+pub enum Typed { Nothing, Name, Operator, Route, Relay }
 
 pub struct State {
     pub typing: Typed = .Nothing
@@ -12,6 +12,8 @@ pub struct State {
     pub operator: Option<str> = .None
     pub route: str = ""
     pub route_error: str = ""
+    pub relay: Option<str> = .None
+    pub relay_error: str = ""
     pub update: Check = .Unasked
     pub query: str = ""
     pub desktop: grayscale.Palette = grayscale.Palette.of(.Dark)
@@ -27,6 +29,8 @@ pub enum Msg {
     Route { text: str }
     AddRoute
     DropRoute { route: str }
+    Relay { text: str }
+    SaveRelay
     Search { query: str }
     Seek
     EndSearch
@@ -47,6 +51,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
             s.operator = .None
             s.route = ""
             s.route_error = ""
+            s.relay = .None
+            s.relay_error = ""
             if what is .Route { s.query = "" }
             if !(what is .Nothing) { return .Some(.FocusSoon(field_of(what))) }
         }
@@ -71,6 +77,14 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
             .Wrong(why) => { s.route_error = why.clone(); return .Some(.Focus(field_of(.Route))) }
         }
         .DropRoute(route) => return .Some(.Change(.DropSubnet(move route)))
+        .Relay(text) => { s.relay = .Some(move text); s.relay_error = "" }
+        .SaveRelay => {
+            let typed = (s.relay ?? port_text(prefs.relay_port)).trim().clone()
+            let port: Option<u64> = if typed.is_empty() { .None } else { .Some(std.num.parse_u64(typed) ?? std.u64.MAX) }
+            if port is .Some(number) && number > 65535 { s.relay_error = "Use a number up to 65535, or leave it empty to turn it off."; return .Some(.Focus(field_of(.Relay))) }
+            if port == prefs.relay_port { s.relay = .None; s.typing = .Nothing; return .None }
+            return .Some(.Change(.RelayPort(port)))
+        }
     }
     .None
 }
@@ -79,12 +93,15 @@ pub fn State.saved(mut s: State, edit: tailscale.Edit) {
     match edit {
         .HostName(_) => { s.name = .None; s.rest(.Name) }
         .Operator(_) => { s.operator = .None; s.rest(.Operator) }
+        .RelayPort(_) => { s.relay = .None; s.rest(.Relay) }
         .ShareSubnet(shared) => if Route.read(s.route, []) is .Fine(route) && shared == route { s.route = ""; s.route_error = ""; s.rest(.Route) }
         _ => {}
     }
 }
 
 priv fn State.rest(mut s: State, what: Typed) { if s.typing == what { s.typing = .Nothing } }
+
+pub fn port_text(port: Option<u64>) -> str { match port { .Some(number) => "$number", .None => "" } }
 
 pub fn name_problem(name: str) -> str {
     if name.len() > 63 { return "Use 63 characters or fewer." }
@@ -107,6 +124,7 @@ pub fn field_of(what: Typed) -> ui.Id {
         .Name | .Nothing => section_of(.This).child("name")
         .Operator => section_of(.Remote).child("operator")
         .Route => section_of(.Share).child("new")
+        .Relay => section_of(.Connect).child("relay")
     }
     row.child("edit").child("field")
 }

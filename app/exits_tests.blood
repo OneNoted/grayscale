@@ -354,8 +354,23 @@ test "the quick switch offers what is in use, what was used and what is closest"
         settled(mut s, choice)
     }
     let items = s.ways_out()
-    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Tailscale’s pick"]
+    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Tailscale’s pick", "Local network access"]
     assert [item.words.clone() for item in items if item.chosen] == ["Sweden"]
+}
+
+test "the quick switch lets this computer reach its local network, only while an exit node is in use" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs {})
+    assert !s.ways_out().any({ item => item.on is .Some(_) })
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    let ways = s.ways_out()
+    let near = ways[ways.len() - 1]
+    assert near.on == .Some(false)
+    let ask = near.ask.clone()
+    told(mut s, .Ask(move ask))
+    assert asked(s) == [grayscale.Job.Change { edit: .AllowLan(true), undo: .Some(.AllowLan(false)) }]
+    let after = s.ways_out()
+    assert after[after.len() - 1].on == .Some(true)
 }
 
 test "Mullvad’s servers are in no list of devices" {

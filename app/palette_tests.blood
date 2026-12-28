@@ -30,6 +30,23 @@ test "opening a palette result closes it and shows the device" {
     assert s.devices.chosen == .Some("n3")
 }
 
+test "the palette turns the switches of Settings, and offers none that can’t be turned" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("local network")))
+    assert titles(s)[0] == "Local network access"
+    told(mut s, .Palette(.PickCurrent))
+    assert s.overlay is .None && s.world.prefs() is .Some(prefs) && prefs.allow_lan
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("offer this computer")))
+    assert !titles(s).contains("Offer this computer as an exit node")
+    prefer(mut s, tailscale.Prefs {})
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("offer this computer")))
+    assert titles(s)[0] == "Offer this computer as an exit node"
+}
+
 test "the palette wraps around with the arrow keys" {
     let s = searched("")
     told(mut s, .Palette(.Step(-1)))
