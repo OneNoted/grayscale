@@ -48,7 +48,7 @@ priv fn Row.lead(r: Row) -> f32 { r.inset + (if r.icon is .Some(_) || !r.avatar.
 priv fn Row.ground(r: Row, t: Theme, lit: f32) -> ui.Color { if r.picked { t.c.selected } else { t.c.hover.with_alpha(lit) } }
 
 @inline
-pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, move press: Option<Msg>, actions: |mut ui.View<Msg>| -> ()) {
+pub fn Theme.row<Msg: Asks + std.Storable>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, move press: Option<Msg>, actions: |mut ui.View<Msg>| -> ()) {
     let id = v.scope_id().child(key)
     let side = id.child("main").child("side")
     let live = !r.still && !(r.phase is .Off)
@@ -61,7 +61,7 @@ pub fn Theme.row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, r: Row, mov
         animate: r.moves, fade_enter: r.moves, fade_exit: r.moves, snap_children: true
     })
     v.stack(key, ui.Box { h: .Fixed(if r.tall { TALL } else { r.height }), style }) { mut v =>
-        if live { v.on_click(move press ?? Msg.asking(.Hold(side))) }
+        if live { v.on_click(move press ?? Asks.asking<Msg>(.Hold(side))) }
         v.describe((if r.chosen || r.picked { ui.SELECTED } else { 0 }) | (if r.phase is .Off { ui.DISABLED } else { 0 }), r.spoken())
         v.row("main", ui.Box { h: .Fill, gap: GAP, align: .Center, pad: ui.Insets { left: EDGE + r.inset } }) { mut v =>
             t.row_sign(mut v, r)

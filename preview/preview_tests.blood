@@ -110,10 +110,10 @@ test "a sideways JPEG comes out upright and small" {
     assert dot(p, 2, 2) == (0, 0) && dot(p, 77, 2) == (4, 0) && dot(p, 2, 57) == (0, 4)
 }
 
-test "PNG, WebP, GIF, BMP and QOI open too, and see-through stays see-through" {
+test "PNG, WebP, GIF, BMP, QOI, TGA and TIFF open too, and see-through stays see-through" {
     let drawn = stripes(64, 48)
     drawn.pixels[3] = 0
-    for bytes in [image.png_encode(drawn)?, image.webp_encode(drawn)?, image.bmp_encode(drawn)?, image.qoi_encode(drawn)?] {
+    for bytes in [image.png_encode(drawn)?, image.webp_encode(drawn)?, image.bmp_encode(drawn)?, image.qoi_encode(drawn)?, image.tga_encode(drawn)?, image.tiff_encode(drawn)?] {
         let p = preview.open(bytes, .Whole)?
         assert p.w == 64 && p.h == 48 && p.pixels[3] == 0 && p.pixels[7] == 255
     }
