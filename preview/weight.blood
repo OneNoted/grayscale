@@ -71,7 +71,8 @@ fn plain_weight(bytes: [u8], about: image.Header) -> u64 {
         }
         .Webp => if is_plain_webp(bytes) { pixels * 6 } else { pixels * 10 + TABLES }
         .Gif => pixels * 9 + bytes.len()
-        .Jpeg | .Bmp | .Qoi | .Ppm => pixels * 4
+        .Tiff => pixels * 16
+        .Jpeg | .Bmp | .Qoi | .Ppm | .Tga => pixels * 4
     }
 }
 

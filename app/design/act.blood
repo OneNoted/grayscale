@@ -71,10 +71,10 @@ pub fn Theme.back<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str
     takes_ring(mut v)
 }
 
-pub fn Theme.copy_row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, copied: str, width: f32) {
+pub fn Theme.copy_row<Msg: Asks + std.Storable>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, copied: str, width: f32) {
     let done = copied == text
-    t.row(mut v, key, Row { name: text.clone(), name_type: .Code, acts: .Pointed, value: if done { "Copied" } else { "" }, width, room: 64.0 }, .Some(Msg.asking(.Copy(text.clone())))) { mut v =>
-        if done { v.row("done", ui.Box { w: .Hug, pad: ui.Insets.xy(REACH, 0.0) }) { mut v => t.word(mut v, "words", "Copied", .Label, .Success) } } else { t.act(mut v, "copy", "Copy", .Label, Msg.asking(.Copy(text.clone()))) }
+    t.row(mut v, key, Row { name: text.clone(), name_type: .Code, acts: .Pointed, value: if done { "Copied" } else { "" }, width, room: 64.0 }, .Some(Asks.asking<Msg>(.Copy(text.clone())))) { mut v =>
+        if done { v.row("done", ui.Box { w: .Hug, pad: ui.Insets.xy(REACH, 0.0) }) { mut v => t.word(mut v, "words", "Copied", .Label, .Success) } } else { t.act(mut v, "copy", "Copy", .Label, Asks.asking<Msg>(.Copy(text.clone()))) }
     }
 }
 

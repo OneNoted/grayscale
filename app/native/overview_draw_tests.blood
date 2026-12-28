@@ -54,12 +54,13 @@ test "the slide ends once nobody can see it move" {
     sampled(mut s, 260)
     w.invalidate()
     let _ = ticked(mut w, mut s)
+    let start = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
     for _ in 0..s.world.traffic.slide_ms() / 16 { let _ = ticked(mut w, mut s) }
     let late = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
     told(mut s, .Rest(s.world.traffic.count))
     w.invalidate()
     let _ = ticked(mut w, mut s)
     let rest = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
-    assert late > rest && late - rest < 0.07
+    assert start > late && late >= rest && late - rest < 0.07
     assert ticked(mut w, mut s) is .Idle
 }

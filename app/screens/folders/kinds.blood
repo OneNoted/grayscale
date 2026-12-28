@@ -3,7 +3,7 @@ namespace grayscale.folders
 @derive(Copy, Eq, Show)
 pub enum Kind { Folder, Picture, Words, Playable, Other }
 
-priv const PICTURES: str = " jpg jpeg jpe jfif png webp gif bmp qoi ppm "
+priv const PICTURES: str = " jpg jpeg jpe jfif png webp gif bmp qoi ppm tga "
 priv const PLAYABLE: str = " mp4 m4v mov mkv avi webm mp3 flac ogg oga ogv opus m4a wav aac pdf heic heif avif tif tiff "
 priv const CLOSED: str = " zip gz tgz xz zst bz2 7z rar tar iso img dmg exe msi apk deb rpm jar doc docx xls xlsx ppt pptx odt ods odp epub raw cr2 cr3 nef arw dng psd ttf otf woff woff2 db sqlite so o a bin dat pyc class wasm "
 
