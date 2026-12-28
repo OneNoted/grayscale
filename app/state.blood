@@ -340,7 +340,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.still_desktop = calm
             s.wear()
         }
-        .Forbidden => s.overlay = .Operator
+        .Forbidden => { s.shut(mut cmds); s.overlay = .Operator }
         .Elsewhere => {
             s.forget()
             s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
@@ -439,6 +439,11 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             else if s.screen is .Exits && !s.world.journey().has_page() { cmds.send(.Exits(.Seek)) }
             else if s.screen is .Settings && (!s.world.journey().has_page() || s.screen.works_during(s.world.journey())) { cmds.send(.Settings(.Seek)) }
             else { s.grant(.Devices(.Seek), mut cmds) }
+        .FindSetting(name) => {
+            s.visit(.Settings, mut cmds)
+            s.settings.query = move name
+            focus_when_shown(settings.find_field(), mut cmds)
+        }
         .OpenPalette => {
             s.overlay = .Palette(palette.State.open(s.world, s.choice))
             focus_when_shown(palette.field(), mut cmds)
@@ -609,6 +614,10 @@ priv fn State.finish(mut s: State, job: Job, mut cmds: ui.Cmds<Msg>) {
     if job is .Change { edit, undo } {
         s.settings.saved(edit)
         let back: Option<Ask> = match undo { .Some(edit) => .Some(.Change(edit.clone())), .None => .None }
-        if change_words(edit) is .Some(words) { s.say(words, .Success, move back, mut cmds) }
+        let took = s.world.saved is .Some(prefs) && applied(prefs.clone(), edit) == prefs
+        let in_sight = s.screen is .Settings || (s.screen is .Exits && edit is .AllowLan(_) | .RunExitNode(_))
+        let words = change_words(edit)
+        if words is .None && !in_sight && undo is .Some(before) { words = settings.turned_words(s.world, before) }
+        if took && words is .Some(said) { s.say(said, .Success, move back, mut cmds) }
     }
 }

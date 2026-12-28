@@ -414,6 +414,32 @@ test "Ctrl E switches exit node from any screen, open or folded" {
     }
 }
 
+test "a switch in the exit node menu turns without closing it, from the keyboard and with a click" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    let w = opened(mut s)
+    let menu = grayscale.via_menu()
+    press(mut w, mut s, .Char { ch: 'e' }, ui.Mods { cmd: true })
+    for _ in 0..3 { wait(mut w, mut s) }
+    let last = grayscale.menu_item_id(menu, s.ways_out().len() - 1)
+    for _ in 0..s.ways_out().len() { if w.focused() != last { press(mut w, mut s, .Down, ui.Mods {}) } }
+    assert w.focused() == last
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == menu
+    assert asked(s).contains(.Change { edit: .AllowLan(true), undo: .Some(.AllowLan(false)) })
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002"), allow_lan: true })
+    s.jobs.clear()
+    s.world.running.clear()
+    w.invalidate()
+    wait(mut w, mut s)
+    let (x, y) = middle(w, last)
+    click(mut w, mut s, x, y)
+    assert s.theme.open == menu
+    assert asked(s).contains(.Change { edit: .AllowLan(false), undo: .Some(.AllowLan(true)) })
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.theme.open.is_none()
+}
+
 test "the control with the keyboard has a ring around it" {
     let s = connected()
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })
@@ -802,6 +828,22 @@ test "the exit node page draws nothing while nothing happens" {
     focused(mut w, mut s, ui.Id.none())
     for _ in 0..6 { wait(mut w, mut s) }
     for _ in 0..4 { assert ticked(mut w, mut s) is .Idle }
+}
+
+test "this computer can’t be offered as an exit node while it uses one" {
+    let s = configuring()
+    s.world.window.h = 2000.0
+    prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
+    let w = opened(mut s)
+    let row = grayscale.settings.section_of(.Exits).child("offer")
+    let (x, y) = middle(w, row)
+    click(mut w, mut s, x, y)
+    assert !asked(s).any({ job => job is .Change { .. } })
+    prefer(mut s, tailscale.Prefs {})
+    w.invalidate()
+    wait(mut w, mut s)
+    click(mut w, mut s, x, y)
+    assert asked(s).any { job => job is .Change { edit, .. } && edit == tailscale.Edit.RunExitNode(true) }
 }
 
 test "typing finds a setting, and Escape brings them all back" {

@@ -28,6 +28,11 @@ pub struct Prefs {
     pub tags: Vec<str> = []
     pub auto_update: AutoUpdate = .Off
     pub operator: str = ""
+    pub posture: bool = false
+    pub connector: bool = false
+    pub relay_port: Option<u64> = .None
+    pub keeps_source: bool = false
+    pub stateful: bool = false
     pub control_url: str = ""
 }
 
@@ -47,6 +52,11 @@ pub enum Edit {
     RunExitNode { on: bool }
     AutoUpdate { mode: AutoUpdate }
     Operator { user: str }
+    Posture { on: bool }
+    Connector { on: bool }
+    RelayPort { port: Option<u64> }
+    KeepSource { on: bool }
+    Stateful { on: bool }
 }
 
 pub fn prefs() -> Prefs needs { Daemon } fails { ApiError } {
@@ -68,6 +78,19 @@ pub fn edit(change: Edit) -> Prefs needs { Daemon } fails { ApiError } {
         .HostName(name) => word(mut body, "Hostname", name)
         .Operator(user) => word(mut body, "OperatorUser", user)
         .AutoUpdate(mode) => auto_update(mut body, mode)
+        .Posture(on) => flag(mut body, "PostureChecking", on)
+        .Connector(on) => {
+            body.key("AppConnector")
+            body.object { mut b => b.key("Advertise"); b.bool(on) }
+            chosen(mut body, "AppConnector")
+        }
+        .RelayPort(port) => {
+            body.key("RelayServerPort")
+            match port { .Some(port) => body.u64(port), .None => body.null() }
+            chosen(mut body, "RelayServerPort")
+        }
+        .KeepSource(on) => flag(mut body, "NoSNAT", on)
+        .Stateful(on) => flag(mut body, "NoStatefulFiltering", !on)
         .ShareSubnet(route) => {
             let routes = [other.clone() for other in advertised()? if other != route]
             routes.push(route.clone())
@@ -84,18 +107,21 @@ pub fn edit(change: Edit) -> Prefs needs { Daemon } fails { ApiError } {
     decode_prefs(Daemon.call(Request { method: .Patch, path: "prefs", body: body.finish_bytes().into_vec() })?.body)?
 }
 
+priv fn chosen(mut body: std.json.Writer, name: str) {
+    body.key("${name}Set")
+    body.bool(true)
+}
+
 priv fn flag(mut body: std.json.Writer, name: str, on: bool) {
     body.key(name)
     body.bool(on)
-    body.key("${name}Set")
-    body.bool(true)
+    chosen(mut body, name)
 }
 
 priv fn word(mut body: std.json.Writer, name: str, value: str) {
     body.key(name)
     body.str(value)
-    body.key("${name}Set")
-    body.bool(true)
+    chosen(mut body, name)
 }
 
 priv fn exit(mut body: std.json.Writer, choice: ExitChoice) {
@@ -132,8 +158,7 @@ priv fn advertised() -> Vec<str> needs { Daemon } fails { ApiError } {
 priv fn advertise(mut body: std.json.Writer, routes: Vec<str>) {
     body.key("AdvertiseRoutes")
     body.array { mut b => for route in routes { b.str(route) } }
-    body.key("AdvertiseRoutesSet")
-    body.bool(true)
+    chosen(mut body, "AdvertiseRoutes")
 }
 
 priv fn is_exit_route(route: str) -> bool { route.ends_with("/0") }
@@ -167,6 +192,11 @@ priv fn read_prefs(c: std.json.Cursor) -> Prefs fails { std.json.Bad } {
         tags: strings(c, "AdvertiseTags")?
         auto_update: update
         operator: c.str_or("OperatorUser", "")?
+        posture: c.bool_or("PostureChecking", false)?
+        connector: if c.opt_field("AppConnector")? is .Some(app) { app.bool_or("Advertise", false)? } else { false }
+        relay_port: c.opt_u64("RelayServerPort")?
+        keeps_source: c.bool_or("NoSNAT", false)?
+        stateful: c.opt_bool("NoStatefulFiltering")? is .Some(false)
         control_url: c.str_or("ControlURL", "")?
     }
 }

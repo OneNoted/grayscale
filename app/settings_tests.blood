@@ -176,11 +176,54 @@ fn settings_for(s: grayscale.State, query: str) -> Vec<str> {
 test "search finds a setting by its name, its section, what it says and what others call it" {
     let s = configured()
     assert settings_for(s, "").len() > 18
-    for (query, name) in [("dns", "Dns"), ("DNS names", "Dns"), ("rename", "Name"), ("sudo", "Operator"), ("firewall", "Shields"), ("theme", "Look"), ("reduced", "Motion"), ("autostart", "Login"), ("subnet 10.1", "Network"), ("new version", "Updates"), ("ssh", "Ssh")] {
+    for (query, name) in [("dns", "Dns"), ("DNS names", "Dns"), ("rename", "Name"), ("sudo", "Operator"), ("firewall", "Shields"), ("theme", "Look"), ("reduced", "Motion"), ("autostart", "Login"), ("subnet 10.1", "Network"), ("new version", "Updates"), ("ssh", "Ssh"), ("lan", "Near"), ("printer", "Near"), ("advertise exit", "Offer"), ("peer relay", "Relay"), ("posture", "Posture"), ("snat", "Source")] {
         assert settings_for(s, query).any { one => one.starts_with(name) }
     }
     assert settings_for(s, "remote access").len() >= 3
     assert settings_for(s, "zeppelin").is_empty()
+}
+
+test "what only matters to a shared network shows once there is one" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs {})
+    for name in ["Source", "Stateful"] { assert !settings_for(s, "").contains(name) }
+    prefer(mut s, tailscale.Prefs { subnets: ["10.1.0.0/16"] })
+    assert settings_for(s, "").contains("Source") && !settings_for(s, "").contains("Stateful")
+    prefer(mut s, tailscale.Prefs { subnets: ["10.1.0.0/16"], keeps_source: true })
+    assert settings_for(s, "").contains("Stateful")
+    prefer(mut s, tailscale.Prefs { stateful: true })
+    assert settings_for(s, "").contains("Stateful")
+}
+
+test "a relay port is checked before it is sent, and an empty one turns relaying off" {
+    let s = configured()
+    for wrong in ["65536", "-1", "4 0", "port", "99999999999999999999999"] {
+        told(mut s, .Settings(.Type(.Relay)))
+        told(mut s, .Settings(.Relay(wrong.clone())))
+        told(mut s, .Settings(.SaveRelay))
+        assert asked(s).is_empty() && !s.settings.relay_error.is_empty()
+    }
+    told(mut s, .Settings(.Relay(" 40000 ")))
+    assert s.settings.relay_error.is_empty()
+    told(mut s, .Settings(.SaveRelay))
+    let job = asked(s)[0].clone()
+    assert job == .Change { edit: .RelayPort(.Some(40_000)), undo: .Some(.RelayPort(.None)) }
+    told(mut s, .Settings(.Relay("41000")))
+    finished(mut s, job, .Changed(tailscale.Prefs { relay_port: .Some(40_000) }))
+    assert s.settings.typing is .Relay && s.settings.relay == .Some("41000")
+    told(mut s, .Settings(.Relay("40000")))
+    finished(mut s, job, .Changed(tailscale.Prefs { relay_port: .Some(40_000) }))
+    assert s.settings.typing is .Nothing && s.settings.relay is .None
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "This computer now offers to relay. An admin has to allow it."
+    s.jobs.clear()
+    told(mut s, .Settings(.Type(.Relay)))
+    told(mut s, .Settings(.SaveRelay))
+    assert asked(s).is_empty() && s.settings.typing is .Nothing
+    told(mut s, .Settings(.Type(.Relay)))
+    told(mut s, .Settings(.Relay("")))
+    told(mut s, .Settings(.SaveRelay))
+    assert asked(s)[0] == .Change { edit: .RelayPort(.None), undo: .Some(.RelayPort(.Some(40_000))) }
 }
 
 test "a search ends when the page is left, and adding a network starts with every setting in view" {

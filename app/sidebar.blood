@@ -102,6 +102,7 @@ pub fn State.ways_out(s: State) -> Vec<Item> {
         items.push(Item { words: w.way_title(.Automatic), note: w.spot_of(best), ask: .Leave(.Automatic) })
     }
     if items.len() < 3 { items.push(Item { words: "Choose an exit node…", ask: .Go(.Exits) }) }
+    if exits.near_switch(w) is .Some(near) { items.push(move near) }
     move items
 }
 

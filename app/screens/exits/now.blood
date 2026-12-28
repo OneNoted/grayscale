@@ -2,6 +2,7 @@ namespace grayscale.exits
 
 pub const MULLVAD: str = "https://login.tailscale.com/admin/settings/general/mullvad"
 pub const HOW: str = "https://tailscale.com/kb/1103/exit-nodes"
+pub const NEAR: str = "Local network access"
 
 pub struct Now { pub title: str, pub words: str, pub ink: grayscale.Ink, pub choice: bool }
 
@@ -19,6 +20,12 @@ pub fn now(w: grayscale.World) -> Now {
 }
 
 pub fn can_offer(prefs: tailscale.Prefs) -> bool { prefs.runs_exit_node || prefs.exit is .Direct }
+
+pub fn near_switch(w: grayscale.World) -> Option<grayscale.Item> {
+    let .Some(prefs) = w.prefs() else { return .None }
+    if w.picked() is .Direct { return .None }
+    .Some(grayscale.Item { words: NEAR, on: .Some(prefs.allow_lan), ask: .Change(.AllowLan(!prefs.allow_lan)) })
+}
 
 pub fn is_approved(w: grayscale.World) -> bool { w.known.this is .Some(this) && this.offers_exit }
 

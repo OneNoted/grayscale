@@ -27,6 +27,11 @@ pub fn applied(move prefs: tailscale.Prefs, edit: tailscale.Edit) -> tailscale.P
         .RunExitNode(on) => prefs.runs_exit_node = on
         .AutoUpdate(mode) => prefs.auto_update = mode
         .Operator(user) => prefs.operator = user.clone()
+        .Posture(on) => prefs.posture = on
+        .Connector(on) => prefs.connector = on
+        .RelayPort(port) => prefs.relay_port = port
+        .KeepSource(on) => prefs.keeps_source = on
+        .Stateful(on) => prefs.stateful = on
     }
     move prefs
 }
@@ -46,6 +51,11 @@ pub fn undoing(prefs: tailscale.Prefs, edit: tailscale.Edit) -> Option<tailscale
         .DropSubnet(route) => .ShareSubnet(route.clone())
         .RunExitNode(_) => .RunExitNode(prefs.runs_exit_node)
         .AutoUpdate(_) => .AutoUpdate(prefs.auto_update)
+        .Posture(_) => .Posture(prefs.posture)
+        .Connector(_) => .Connector(prefs.connector)
+        .RelayPort(_) => .RelayPort(prefs.relay_port)
+        .KeepSource(_) => .KeepSource(prefs.keeps_source)
+        .Stateful(_) => .Stateful(prefs.stateful)
         .Operator(_) => return .None
     }
     .Some(move undo)
@@ -66,6 +76,11 @@ priv fn subject(edit: tailscale.Edit) -> str {
         .RunExitNode(_) => "run exit node"
         .AutoUpdate(_) => "auto update"
         .Operator(_) => "operator"
+        .Posture(_) => "posture"
+        .Connector(_) => "connector"
+        .RelayPort(_) => "relay port"
+        .KeepSource(_) => "keep source"
+        .Stateful(_) => "stateful"
     }
 }
 
@@ -74,6 +89,7 @@ pub fn change_words(edit: tailscale.Edit) -> Option<str> {
         .HostName(name) => .Some(if name.is_empty() { "This device uses its computer’s name again." } else { "Renamed this device to ${name}." })
         .Operator(user) => .Some(if user.is_empty() { "Only root can change Tailscale now." } else { "${user} can now change Tailscale without sudo." })
         .DropSubnet(route) => .Some("Stopped sharing ${route}.")
+        .RelayPort(port) => .Some(if port is .Some(_) { "This computer now offers to relay. An admin has to allow it." } else { "This computer no longer offers to relay." })
         _ => .None
     }
 }

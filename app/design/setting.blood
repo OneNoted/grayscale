@@ -21,9 +21,17 @@ pub fn Theme.setting<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, s: Sett
 }
 
 pub fn Theme.switch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, on: bool, move msg: Msg) {
+    t.switch_with(mut v, key, Setting { name: name.clone(), words: words.clone() }, on, .Ready, move msg) { _v => () }
+}
+
+@inline
+pub fn Theme.switch_with<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, about: Setting, on: bool, phase: Phase, move msg: Msg, more: |mut ui.View<Msg>| -> ()) {
     let slide = v.spring("${key}-slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
-    t.setting(mut v, key, Setting { name: name.clone(), words: words.clone() }, .Some(move msg)) { mut v => t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none()) }
-    v.describe(if on { ui.CHECKED } else { 0 }, "${name}, ${if on { "on" } else { "off" }}")
+    t.setting(mut v, key, about, if phase is .Off { .None } else { .Some(move msg) }) { mut v =>
+        more(mut v)
+        t.switch_track(mut v, "switch", slide, phase, ui.Id.none())
+    }
+    v.describe((if on { ui.CHECKED } else { 0 }) | (if phase is .Off { ui.DISABLED } else { 0 }), "${about.name}, ${if on { "on" } else { "off" }}")
 }
 
 pub fn Theme.choice<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, width: f32, items: Vec<Item>) {

@@ -69,6 +69,8 @@ priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Ch
         _ => {}
     }
     let .Some(prefs) = w.prefs() else { return }
+    if item is .Offer { draw_offer(title, words, prefs, w, t, mut v); return }
+    if item.switch(prefs) is .Some(switch) { t.switch(mut v, switch.key, title, words, switch.on, .Ask(.Change(switch.edit.clone()))); return }
     match item {
         .Name => if s.typing is .Name {
             let name = s.name.clone() ?? prefs.host_name.clone()
@@ -80,15 +82,15 @@ priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Ch
             let typing = grayscale.Typing { value: user, sample: "User name on this computer", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
             t.typed_setting(mut v, "operator", title, words, typing, .SaveOperator, .Type(.Nothing)) { move text => .Operator(move text) }
         } else { draw_value("operator", grayscale.Setting { name: title, words }, if prefs.operator.is_empty() { "Only root" } else { prefs.operator }, .Operator, t, mut v) }
-        .Shields => draw_switch("shields", title, words, prefs.shields_up, .ShieldsUp(!prefs.shields_up), t, mut v)
         .SignsOut => draw_signs_out(title, words, w, t, mut v)
-        .Dns => draw_switch("dns", title, words, prefs.magic_dns, .MagicDns(!prefs.magic_dns), t, mut v)
-        .Routes => draw_switch("routes", title, words, prefs.accept_routes, .AcceptRoutes(!prefs.accept_routes), t, mut v)
         .Network(route) => draw_route(route, w, t, mut v)
         .NewNetwork => draw_new_route(s, w, t, mut v)
         .NoNetworks => t.remark(mut v, "none", words)
-        .Ssh => draw_switch("ssh", title, words, prefs.ssh, .Ssh(!prefs.ssh), t, mut v)
-        .Web => draw_switch("web", title, words, prefs.web_client, .WebClient(!prefs.web_client), t, mut v)
+        .Relay => if s.typing is .Relay {
+            let port = s.relay.clone() ?? port_text(prefs.relay_port)
+            let typing = grayscale.Typing { value: port, sample: "UDP port, such as 40000", problem: s.relay_error.clone(), changed: port.trim() != port_text(prefs.relay_port), busy: w.is_changing(.RelayPort(.None)) }
+            t.typed_setting(mut v, "relay", title, "Leave it empty to turn it off.", typing, .SaveRelay, .Type(.Nothing)) { move text => .Relay(move text) }
+        } else { draw_value("relay", grayscale.Setting { name: title, words }, match prefs.relay_port { .Some(port) => if port == 0 { "Any port" } else { "Port $port" }, .None => "Off" }, .Relay, t, mut v) }
         .WebAddress => t.copy_row(mut v, "address", title, w.copied, t.column)
         .Updates => t.choice(mut v, "updates", title, words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
         _ => {}
@@ -101,8 +103,12 @@ priv fn draw_waiting(t: grayscale.Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_switch(key: str, name: str, words: str, on: bool, edit: tailscale.Edit, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    t.switch(mut v, key, name, words, on, .Ask(.Change(edit.clone())))
+priv fn draw_offer(name: str, words: str, prefs: tailscale.Prefs, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let waits = prefs.runs_exit_node && !grayscale.exits.is_approved(w)
+    let about = grayscale.Setting { name: name.clone(), words: words.clone(), ink: if waits { .Warning } else { .Muted } }
+    t.switch_with(mut v, "offer", about, prefs.runs_exit_node, if grayscale.exits.can_offer(prefs) { .Ready } else { .Off }, .Ask(.Change(.RunExitNode(!prefs.runs_exit_node)))) { mut v =>
+        if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(grayscale.exits.admin_page(w)))) }
+    }
 }
 
 priv fn draw_value(key: str, about: grayscale.Setting, value: str, what: Typed, t: grayscale.Theme, mut v: ui.View<Msg>) {

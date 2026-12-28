@@ -40,7 +40,7 @@ priv fn draw_row(s: State, row: Row, slot: Slot, here: bool, w: grayscale.World,
         .Nothing => t.blank(mut v, "nothing", "No results for “${s.query}”", "Try a country, a city or the name of a device.") { _v => () }
         .More(count) => t.remark(mut v, "more", "And $count more. Search to find them.")
         .NearYou => draw_near(row, here, w, t, mut v)
-        .TellMe => draw_switch(grayscale.Setting { name: "Tell me if it stops working", here }, w.wishes.exit, .Ready, row, t, mut v) { _v => () }
+        .TellMe => t.switch_with(mut v, "row", grayscale.Setting { name: "Tell me if it stops working", here }, w.wishes.exit, .Ready, .Press(row.clone())) { _v => () }
         .Offer(on) => draw_offer(row, on, base, w, t, mut v)
     }
 }
@@ -112,21 +112,11 @@ priv fn draw_place(place: Place, row: Row, slot: Slot, here: bool, w: grayscale.
     if checked { v.describe(ui.SELECTED, spoken) }
 }
 
-priv fn draw_switch(about: grayscale.Setting, on: bool, phase: grayscale.Phase, row: Row, t: grayscale.Theme, mut v: ui.View<Msg>, more: |mut ui.View<Msg>| -> ()) {
-    let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
-    let spoken = "${about.name}, ${if on { "on" } else { "off" }}"
-    t.setting(mut v, "row", about, if phase is .Off { .None } else { .Some(.Press(row.clone())) }) { mut v =>
-        more(mut v)
-        t.switch_track(mut v, "switch", slide, phase, ui.Id.none())
-    }
-    v.describe((if on { ui.CHECKED } else { 0 }) | (if phase is .Off { ui.DISABLED } else { 0 }), spoken)
-}
-
 priv fn draw_near(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
     let leaks = w.uses_vpn()
-    let about = grayscale.Setting { name: "Reach your local network", words: if leaks { "DNS requests may leak past Mullvad." } else { "Printers and such at home keep working." }, ink: if leaks && prefs.allow_lan { .Warning } else { .Muted }, here }
-    draw_switch(about, prefs.allow_lan, .Ready, row, t, mut v) { _v => () }
+    let about = grayscale.Setting { name: NEAR, words: if leaks { "DNS requests may leak past Mullvad." } else { "Printers and such at home keep working." }, ink: if leaks && prefs.allow_lan { .Warning } else { .Muted }, here }
+    t.switch_with(mut v, "row", about, prefs.allow_lan, .Ready, .Press(row.clone())) { _v => () }
 }
 
 priv fn draw_offer(row: Row, on: bool, base: grayscale.Row, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
@@ -138,5 +128,5 @@ priv fn draw_offer(row: Row, on: bool, base: grayscale.Row, w: grayscale.World, 
     }
     let waits = !is_approved(w)
     let about = grayscale.Setting { name: "This computer", words: if waits { "Waiting for an admin" } else { "Others can use it as their exit node" }, ink: if waits { .Warning } else { .Muted }, here: base.here }
-    draw_switch(about, true, .Ready, row, t, mut v) { mut v => if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(admin_page(w)))) } }
+    t.switch_with(mut v, "row", about, true, .Ready, .Press(row.clone())) { mut v => if waits { t.act(mut v, "approve", "Approve", .Label, .Ask(.OpenPage(admin_page(w)))) } }
 }

@@ -1,19 +1,26 @@
 namespace grayscale.settings
 
 @derive(Copy, Eq, Show)
-pub enum Part { This, Network, Share, Remote, Look, Notices, Running, Tailscale }
+pub enum Part { This, Network, Exits, Share, Connect, Remote, Look, Notices, Running, Tailscale }
 
 @derive(Eq, Show)
 pub enum Item {
     Waiting
     Name
     Shields
+    Posture
     SignsOut
     Dns
     Routes
+    Near
+    Offer
     Network { route: str }
     NewNetwork
     NoNetworks
+    Source
+    Stateful
+    Relay
+    Connector
     Ssh
     Web
     WebAddress
@@ -33,7 +40,9 @@ pub fn Part.title(part: Part, w: grayscale.World) -> str {
     match part {
         .This => "This computer"
         .Network => "Network"
+        .Exits => "Exit nodes"
         .Share => "Networks you share"
+        .Connect => "Help others connect"
         .Remote => "Remote access"
         .Look => "Look"
         .Notices => "Tell me when"
@@ -42,18 +51,22 @@ pub fn Part.title(part: Part, w: grayscale.World) -> str {
     }
 }
 
-pub fn Part.is_left(part: Part) -> bool { part is .This | .Network | .Share | .Remote }
+pub fn Part.is_left(part: Part) -> bool { part is .This | .Network | .Exits | .Share | .Connect | .Remote }
 
 priv fn everything(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {
     let groups: Vec<Group> = []
     if w.prefs() is .Some(prefs) {
-        let this: Vec<Item> = [.Name, .Shields]
+        let this: Vec<Item> = [.Name, .Shields, .Posture]
         if w.known.this is .Some(peer) && !(grayscale.expiry(w.now, peer) is .Never) { this.push(.SignsOut) }
         groups.push(Group { part: .This, items: move this })
         groups.push(Group { part: .Network, items: [.Dns, .Routes] })
+        groups.push(Group { part: .Exits, items: [.Near, .Offer] })
         let shared: Vec<Item> = [Item.Network(route.clone()) for route in prefs.subnets]
         if s.typing is .Route { shared.push(.NewNetwork) } else if shared.is_empty() { shared.push(.NoNetworks) }
+        if !prefs.subnets.is_empty() || prefs.keeps_source { shared.push(.Source) }
+        if prefs.keeps_source || prefs.stateful { shared.push(.Stateful) }
         groups.push(Group { part: .Share, items: move shared })
+        groups.push(Group { part: .Connect, items: [.Relay, .Connector] })
         let remote: Vec<Item> = [.Ssh, .Web]
         if prefs.web_client && w.known.this is .Some(peer) && !peer.ips.is_empty() { remote.push(.WebAddress) }
         remote.push(.Operator)
@@ -66,6 +79,48 @@ priv fn everything(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {
     groups.push(Group { part: .Running, items: [.Stay, .Login] })
     if w.prefs() is .Some(_) { groups.push(Group { part: .Tailscale, items: [.Updates] }) }
     move groups
+}
+
+pub struct Switch { pub key: str, pub on: bool, pub edit: tailscale.Edit }
+
+pub fn Item.switch(item: Item, prefs: tailscale.Prefs) -> Option<Switch> {
+    let (key, on, edit): (str, bool, tailscale.Edit) = match item {
+        .Shields => ("shields", prefs.shields_up, .ShieldsUp(!prefs.shields_up))
+        .Posture => ("posture", prefs.posture, .Posture(!prefs.posture))
+        .Dns => ("dns", prefs.magic_dns, .MagicDns(!prefs.magic_dns))
+        .Routes => ("routes", prefs.accept_routes, .AcceptRoutes(!prefs.accept_routes))
+        .Near => ("near", prefs.allow_lan, .AllowLan(!prefs.allow_lan))
+        .Offer => ("offer", prefs.runs_exit_node, .RunExitNode(!prefs.runs_exit_node))
+        .Source => ("source", prefs.keeps_source, .KeepSource(!prefs.keeps_source))
+        .Stateful => ("stateful", prefs.stateful, .Stateful(!prefs.stateful))
+        .Connector => ("connector", prefs.connector, .Connector(!prefs.connector))
+        .Ssh => ("ssh", prefs.ssh, .Ssh(!prefs.ssh))
+        .Web => ("web", prefs.web_client, .WebClient(!prefs.web_client))
+        _ => return .None
+    }
+    .Some(Switch { key, on, edit: move edit })
+}
+
+pub fn Item.needs_reading(item: Item) -> bool { item is .Posture | .Offer | .Source | .Stateful | .Relay | .Connector }
+
+pub fn findable(w: grayscale.World) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let .Some(prefs) = w.prefs() else { return move items }
+    for group in everything(State {}, w, false) {
+        for item in group.items { if item.needs_reading() || item.switch(prefs) is .Some(_) { items.push(item.clone()) } }
+    }
+    move items
+}
+
+pub fn turned_words(w: grayscale.World, undo: tailscale.Edit) -> Option<str> {
+    let .Some(prefs) = w.prefs() else { return .None }
+    for item in findable(w) {
+        if item.switch(prefs) is .Some(now) && now.edit == undo {
+            let leaks = item is .Near && now.on && w.uses_vpn()
+            return .Some("Turned ${if now.on { "on" } else { "off" }} “${item.title(w)}”.${if leaks { " DNS requests may leak past Mullvad." } else { "" }}")
+        }
+    }
+    .None
 }
 
 pub fn groups(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {
@@ -90,10 +145,17 @@ pub fn Item.title(item: Item, w: grayscale.World) -> str {
     match item {
         .Name => "Name"
         .Shields => "Block incoming connections"
+        .Posture => "Let admins identify this computer"
         .SignsOut => "Signs out"
         .Dns => "Use Tailscale DNS"
         .Routes => "Use shared networks"
+        .Near => grayscale.exits.NEAR.clone()
+        .Offer => "Offer this computer as an exit node"
         .Network(route) => route.clone()
+        .Source => "Show who is connecting"
+        .Stateful => "Block connections from these networks"
+        .Relay => "Relay for your devices"
+        .Connector => "App connector"
         .Ssh => "Tailscale SSH"
         .Web => "Web interface"
         .WebAddress => match w.known.this { .Some(this) => if this.ips.is_empty() { "" } else { "http://${this.ips[0]}:5252" }, .None => "" }
@@ -111,10 +173,17 @@ pub fn Item.title(item: Item, w: grayscale.World) -> str {
 pub fn Item.words(item: Item, s: State, w: grayscale.World) -> str {
     match item {
         .Shields => "Others can’t reach this computer. It can still reach them."
+        .Posture => "Tells them its serial number and network card addresses."
         .SignsOut => signs_out(w)
         .Dns => "Reach devices by name${example(w)}."
         .Routes => shared_words(w)
+        .Near => if w.uses_vpn() { "Printers and such at home keep working, but DNS requests may leak past Mullvad." } else { "Printers and such at home keep working while you use an exit node." }
+        .Offer => offer_words(w)
         .NoNetworks => "Let your tailnet reach a network behind this computer, such as your home."
+        .Source => if w.prefs() is .Some(prefs) && prefs.runs_exit_node { "Devices that use this computer as their exit node may lose the internet." } else { "Devices there see who connects instead of this computer. Your router needs a route back." }
+        .Stateful => "Devices there can answer yours, but not connect first."
+        .Relay => "Carries traffic that can’t go direct. An admin has to allow it."
+        .Connector => "Others go through it to reach the apps an admin picks."
         .Ssh => "Sign in from your tailnet without managing keys."
         .Web => "Manage this computer from a browser in your tailnet."
         .Operator => "Tailscale calls them the operator. Everyone else needs root."
@@ -127,14 +196,21 @@ pub fn Item.words(item: Item, s: State, w: grayscale.World) -> str {
     }
 }
 
-priv fn Item.also(item: Item) -> str {
+pub fn Item.also(item: Item) -> str {
     match item {
         .Name => "hostname rename device"
         .Shields => "shields up firewall private"
+        .Posture => "device posture serial hardware report identity"
         .SignsOut => "key expiry expires sign in again login"
         .Dns => "magicdns names"
         .Routes => "subnet routes accept"
+        .Near => "allow lan printer nas exit node vpn"
+        .Offer => "advertise run share internet vpn"
         .Network(_) | .NewNetwork | .NoNetworks => "subnet routes advertise add"
+        .Source => "subnet routes snat nat masquerade source address"
+        .Stateful => "subnet routes stateful filtering firewall"
+        .Relay => "peer relay server port udp derp"
+        .Connector => "advertise connector domains saas"
         .Web | .WebAddress => "address browser client"
         .Operator => "operator root sudo password permission user"
         .Look => "theme colours colors appearance same as the desktop accent mode"
@@ -154,6 +230,12 @@ priv fn signs_out(w: grayscale.World) -> str {
     let .Some(at) = grayscale.moment_of(this.key_expiry) else { return "" }
     let left = (at.ns - w.now.ns) / 1_000_000_000
     if left < 86_400 { "Today at ${w.clock(at)}." } else { "On ${w.day(at)}, in ${grayscale.span(left + 43_200)}." }
+}
+
+priv fn offer_words(w: grayscale.World) -> str {
+    let .Some(prefs) = w.prefs() else { return "" }
+    if !grayscale.exits.can_offer(prefs) { return "Not while you use one." }
+    if prefs.runs_exit_node && !grayscale.exits.is_approved(w) { "Waiting for an admin." } else { "Others can send their internet traffic through it." }
 }
 
 priv fn mode_words(w: grayscale.World) -> str {
