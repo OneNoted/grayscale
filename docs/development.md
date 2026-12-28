@@ -121,7 +121,7 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 [Interface rules](design.md) says how a screen should look and behave. The pieces that follow it are in `app/design`: `layout.blood` for a page, its columns, panels, headings and tables, `row.blood`, `setting.blood` for a switch, a choice or a value typed in place, `tile.blood`, `swatch.blood` for a small picture of a look, `act.blood` for action words and icons, and `menu.blood` for a value that opens a menu.
 
-Settings is a list of `Item`s in `app/screens/settings/parts.blood`, each with its title, its explanation and the other words people use for it. The search field matches all three, so a new setting is found as soon as it is in the list. `Item.switch` says which of them are plain switches, and those are in the Ctrl K palette too.
+Settings is a list of `Item`s in `app/screens/settings/parts.blood`, each with its title, its explanation and the other words people use for it. The search field matches all three, so a new setting is found as soon as it is in the list. `Item.switch` says which of them are plain switches, and those can be turned from the Ctrl K palette too. One whose explanation matters goes into `Item.needs_reading`, and the palette then opens it in Settings instead. A switch turned where it isn’t in sight answers with a message that has Undo.
 
 A focused field takes Left, Right, Home, End, Backspace and Delete before `v.key` sees them, also while it is empty. A page that wants one of them back lists it once, for `page_keys` and for its `find`, `finder` or `seek`. Test such keys with the keyboard in the field, because that is where it is when someone uses the page.
 

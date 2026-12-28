@@ -89,7 +89,7 @@ pub fn change_words(edit: tailscale.Edit) -> Option<str> {
         .HostName(name) => .Some(if name.is_empty() { "This device uses its computer’s name again." } else { "Renamed this device to ${name}." })
         .Operator(user) => .Some(if user.is_empty() { "Only root can change Tailscale now." } else { "${user} can now change Tailscale without sudo." })
         .DropSubnet(route) => .Some("Stopped sharing ${route}.")
-        .RelayPort(port) => .Some(if port is .Some(_) { "This computer can now relay for your devices." } else { "This computer no longer relays for your devices." })
+        .RelayPort(port) => .Some(if port is .Some(_) { "This computer now offers to relay. An admin has to allow it." } else { "This computer no longer offers to relay." })
         _ => .None
     }
 }

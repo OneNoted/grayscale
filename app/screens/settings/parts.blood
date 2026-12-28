@@ -101,13 +101,26 @@ pub fn Item.switch(item: Item, prefs: tailscale.Prefs) -> Option<Switch> {
     .Some(Switch { key, on, edit: move edit })
 }
 
-pub fn switchable(w: grayscale.World) -> Vec<Item> {
+pub fn Item.needs_reading(item: Item) -> bool { item is .Posture | .Offer | .Source | .Stateful | .Relay | .Connector }
+
+pub fn findable(w: grayscale.World) -> Vec<Item> {
     let items: Vec<Item> = []
     let .Some(prefs) = w.prefs() else { return move items }
     for group in everything(State {}, w, false) {
-        for item in group.items { if item.switch(prefs) is .Some(_) && (!(item is .Offer) || grayscale.exits.can_offer(prefs)) { items.push(item.clone()) } }
+        for item in group.items { if item.needs_reading() || item.switch(prefs) is .Some(_) { items.push(item.clone()) } }
     }
     move items
+}
+
+pub fn turned_words(w: grayscale.World, undo: tailscale.Edit) -> Option<str> {
+    let .Some(prefs) = w.prefs() else { return .None }
+    for item in findable(w) {
+        if item.switch(prefs) is .Some(now) && now.edit == undo {
+            let leaks = item is .Near && now.on && w.uses_vpn()
+            return .Some("Turned ${if now.on { "on" } else { "off" }} “${item.title(w)}”.${if leaks { " DNS requests may leak past Mullvad." } else { "" }}")
+        }
+    }
+    .None
 }
 
 pub fn groups(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {

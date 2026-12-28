@@ -97,9 +97,9 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         out.push(Entry { icon: .Network, title: "Check the network", hint: "Network", ask: .Network(.Check) })
     }
     if w.prefs() is .Some(prefs) {
-        for item in grayscale.settings.switchable(w) {
-            let .Some(switch) = item.switch(prefs) else { continue }
-            out.push(Entry { icon: .Settings, title: item.title(w), hint: if switch.on { "Turn off" } else { "Turn on" }, also: item.also(), ask: .Change(switch.edit.clone()) })
+        for item in grayscale.settings.findable(w) {
+            if item.needs_reading() { out.push(Entry { icon: .Settings, title: item.title(w), hint: "Settings", also: item.also(), ask: .FindSetting(item.title(w)) }) }
+            else if item.switch(prefs) is .Some(switch) { out.push(Entry { icon: .Settings, title: item.title(w), hint: if switch.on { "Turn off" } else { "Turn on" }, also: item.also(), ask: .Change(switch.edit.clone()) }) }
         }
     }
     let next = choice.next()

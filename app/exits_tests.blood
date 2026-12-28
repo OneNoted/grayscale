@@ -363,6 +363,7 @@ test "the quick switch lets this computer reach its local network, only while an
     prefer(mut s, tailscale.Prefs {})
     assert !s.ways_out().any({ item => item.on is .Some(_) })
     prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    s.jobs.clear()
     let ways = s.ways_out()
     let near = ways[ways.len() - 1]
     assert near.on == .Some(false)
@@ -373,9 +374,23 @@ test "the quick switch lets this computer reach its local network, only while an
     assert after[after.len() - 1].on == .Some(true)
 }
 
+test "letting the local network in while Mullvad is on says what may leak, wherever it was done" {
+    let s = vpn()
+    s.screen = .Overview
+    let used = tailscale.Prefs { exit: .Device("se-got-wg-002") }
+    prefer(mut s, used.clone())
+    s.jobs.clear()
+    told(mut s, .Ask(.Change(.AllowLan(true))))
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Changed(tailscale.Prefs { allow_lan: true, ..used.clone() }))
+    let .Some(toast) = s.toast.clone() else { assert false; return }
+    assert toast.words == "Turned on “Local network access”. DNS requests may leak past Mullvad."
+}
+
 test "a menu closes when Tailscale refuses its switch, so it never covers the explanation" {
     let s = vpn()
     prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    s.jobs.clear()
     told(mut s, .Ask(.Unfold { menu: grayscale.via_menu(), first: 0, back: ui.Id.none() }))
     told(mut s, .Ask(.Change(.AllowLan(true))))
     assert s.theme.open == grayscale.via_menu()

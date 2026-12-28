@@ -208,8 +208,14 @@ test "a relay port is checked before it is sent, and an empty one turns relaying
     told(mut s, .Settings(.SaveRelay))
     let job = asked(s)[0].clone()
     assert job == .Change { edit: .RelayPort(.Some(40_000)), undo: .Some(.RelayPort(.None)) }
+    told(mut s, .Settings(.Relay("41000")))
+    finished(mut s, job, .Changed(tailscale.Prefs { relay_port: .Some(40_000) }))
+    assert s.settings.typing is .Relay && s.settings.relay == .Some("41000")
+    told(mut s, .Settings(.Relay("40000")))
     finished(mut s, job, .Changed(tailscale.Prefs { relay_port: .Some(40_000) }))
     assert s.settings.typing is .Nothing && s.settings.relay is .None
+    let .Some(toast) = s.toast else { assert false; return }
+    assert toast.words == "This computer now offers to relay. An admin has to allow it."
     s.jobs.clear()
     told(mut s, .Settings(.Type(.Relay)))
     told(mut s, .Settings(.SaveRelay))

@@ -30,21 +30,40 @@ test "opening a palette result closes it and shows the device" {
     assert s.devices.chosen == .Some("n3")
 }
 
-test "the palette turns the switches of Settings, and offers none that can’t be turned" {
+fn picked(mut s: grayscale.State, query: str) {
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search(query.clone())))
+    told(mut s, .Palette(.PickCurrent))
+}
+
+test "the palette turns a switch, says so and can undo it" {
     let s = connected()
     prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
-    told(mut s, .Ask(.OpenPalette))
-    told(mut s, .Palette(.Search("local network")))
-    assert titles(s)[0] == "Local network access"
-    told(mut s, .Palette(.PickCurrent))
+    s.jobs.clear()
+    picked(mut s, "local network")
     assert s.overlay is .None && s.world.prefs() is .Some(prefs) && prefs.allow_lan
-    told(mut s, .Ask(.OpenPalette))
-    told(mut s, .Palette(.Search("offer this computer")))
-    assert !titles(s).contains("Offer this computer as an exit node")
-    prefer(mut s, tailscale.Prefs {})
-    told(mut s, .Ask(.OpenPalette))
-    told(mut s, .Palette(.Search("offer this computer")))
-    assert titles(s)[0] == "Offer this computer as an exit node"
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Changed(tailscale.Prefs { exit: .Device("n4"), allow_lan: true }))
+    let .Some(toast) = s.toast.clone() else { assert false; return }
+    assert toast.words == "Turned on “Local network access”." && toast.undo == .Some(grayscale.Ask.Change(.AllowLan(false)))
+    s.toast = .None
+    finished(mut s, job, .Changed(tailscale.Prefs { exit: .Device("n4") }))
+    assert s.toast is .None
+    s.screen = .Exits
+    finished(mut s, job, .Changed(tailscale.Prefs { exit: .Device("n4"), allow_lan: true }))
+    assert s.toast is .None
+}
+
+test "a setting with something to explain is opened from the palette, never turned there" {
+    for query in ["offer this computer", "posture", "app connector", "peer relay"] {
+        let s = connected()
+        prefer(mut s, tailscale.Prefs {})
+        s.jobs.clear()
+        picked(mut s, query)
+        assert s.screen is .Settings && !s.settings.query.is_empty()
+        assert !asked(s).any({ job => job is .Change { .. } })
+        assert grayscale.settings.groups(s.settings, s.world, false).len() == 1
+    }
 }
 
 test "the palette wraps around with the arrow keys" {

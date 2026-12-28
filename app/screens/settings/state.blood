@@ -79,8 +79,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Option<graysca
         .DropRoute(route) => return .Some(.Change(.DropSubnet(move route)))
         .Relay(text) => { s.relay = .Some(move text); s.relay_error = "" }
         .SaveRelay => {
-            let typed = (s.relay ?? port_text(prefs.relay_port)).trim().clone()
-            let port: Option<u64> = if typed.is_empty() { .None } else { .Some(std.num.parse_u64(typed) ?? std.u64.MAX) }
+            let port = read_port(s.relay ?? port_text(prefs.relay_port))
             if port is .Some(number) && number > 65535 { s.relay_error = "Use a number up to 65535, or leave it empty to turn it off."; return .Some(.Focus(field_of(.Relay))) }
             if port == prefs.relay_port { s.relay = .None; s.typing = .Nothing; return .None }
             return .Some(.Change(.RelayPort(port)))
@@ -93,7 +92,7 @@ pub fn State.saved(mut s: State, edit: tailscale.Edit) {
     match edit {
         .HostName(_) => { s.name = .None; s.rest(.Name) }
         .Operator(_) => { s.operator = .None; s.rest(.Operator) }
-        .RelayPort(_) => { s.relay = .None; s.rest(.Relay) }
+        .RelayPort(port) => if s.relay is .Some(typed) && read_port(typed) == port { s.relay = .None; s.rest(.Relay) }
         .ShareSubnet(shared) => if Route.read(s.route, []) is .Fine(route) && shared == route { s.route = ""; s.route_error = ""; s.rest(.Route) }
         _ => {}
     }
@@ -102,6 +101,11 @@ pub fn State.saved(mut s: State, edit: tailscale.Edit) {
 priv fn State.rest(mut s: State, what: Typed) { if s.typing == what { s.typing = .Nothing } }
 
 pub fn port_text(port: Option<u64>) -> str { match port { .Some(number) => "$number", .None => "" } }
+
+priv fn read_port(text: str) -> Option<u64> {
+    let typed = text.trim().clone()
+    if typed.is_empty() { .None } else { .Some(std.num.parse_u64(typed) ?? std.u64.MAX) }
+}
 
 pub fn name_problem(name: str) -> str {
     if name.len() > 63 { return "Use 63 characters or fewer." }
