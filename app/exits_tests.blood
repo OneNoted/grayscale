@@ -373,6 +373,18 @@ test "the quick switch lets this computer reach its local network, only while an
     assert after[after.len() - 1].on == .Some(true)
 }
 
+test "a menu closes when Tailscale refuses its switch, so it never covers the explanation" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    told(mut s, .Ask(.Unfold { menu: grayscale.via_menu(), first: 0, back: ui.Id.none() }))
+    told(mut s, .Ask(.Change(.AllowLan(true))))
+    assert s.theme.open == grayscale.via_menu()
+    let job = asked(s)[0].clone()
+    finished(mut s, job, .Forbidden)
+    assert s.overlay is .Operator && s.theme.open.is_none()
+    assert s.world.prefs() is .Some(prefs) && !prefs.allow_lan
+}
+
 test "Mullvad’s servers are in no list of devices" {
     let s = vpn()
     assert s.world.devices().len() == 5

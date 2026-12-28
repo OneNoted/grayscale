@@ -3,7 +3,6 @@ namespace grayscale.exits
 pub const MULLVAD: str = "https://login.tailscale.com/admin/settings/general/mullvad"
 pub const HOW: str = "https://tailscale.com/kb/1103/exit-nodes"
 pub const NEAR: str = "Local network access"
-pub const LEAKS: str = "DNS requests may leak past Mullvad."
 
 pub struct Now { pub title: str, pub words: str, pub ink: grayscale.Ink, pub choice: bool }
 

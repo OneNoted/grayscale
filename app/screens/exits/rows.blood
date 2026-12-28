@@ -115,7 +115,7 @@ priv fn draw_place(place: Place, row: Row, slot: Slot, here: bool, w: grayscale.
 priv fn draw_near(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(prefs) = w.prefs() else { return }
     let leaks = w.uses_vpn()
-    let about = grayscale.Setting { name: NEAR, words: if leaks { LEAKS } else { "Printers and such at home keep working." }, ink: if leaks && prefs.allow_lan { .Warning } else { .Muted }, here }
+    let about = grayscale.Setting { name: NEAR, words: if leaks { "DNS requests may leak past Mullvad." } else { "Printers and such at home keep working." }, ink: if leaks && prefs.allow_lan { .Warning } else { .Muted }, here }
     t.switch_with(mut v, "row", about, prefs.allow_lan, .Ready, .Press(row.clone())) { _v => () }
 }
 

@@ -340,7 +340,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.still_desktop = calm
             s.wear()
         }
-        .Forbidden => s.overlay = .Operator
+        .Forbidden => { s.shut(mut cmds); s.overlay = .Operator }
         .Elsewhere => {
             s.forget()
             s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
