@@ -42,7 +42,7 @@ pub fn World.picked(w: World) -> tailscale.ExitChoice {
 pub fn World.picked_node(w: World) -> Option<view tailscale.Peer> {
     match w.picked() {
         .Direct | .Address(_) => .None
-        .Automatic => w.exit_node()
+        .Automatic => if w.exit_choice() is .Automatic { w.exit_node() } else { .None }
         .Device(id) => w.node(id)
     }
 }
@@ -149,10 +149,10 @@ priv fn stuck(cause: str, verb: str = "Stop using it", move way: Way = .Straight
 }
 
 pub fn World.trouble(w: World) -> Option<Trouble> {
-    let picked = w.picked()
-    if picked is .Direct || picked != w.exit_choice() { return .None }
+    let choice = w.exit_choice()
+    if choice is .Direct { return .None }
     let .Some(node) = w.exit_node() else {
-        if !(picked is .Automatic) { return stuck("Your exit node is gone.") }
+        if !(choice is .Automatic) { return stuck("Your exit node is gone.") }
         return .Some(Trouble { cause: "Tailscale is still looking for an exit node.", words: "Tailscale is still looking for an exit node. This device can’t reach the internet yet.", verb: "Stop using it", way: .Straight })
     }
     if node.online && node.offers_exit { return .None }

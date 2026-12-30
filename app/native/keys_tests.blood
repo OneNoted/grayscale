@@ -1191,3 +1191,12 @@ test "local network access stays visible during an empty search and Enter leaves
     click(mut w, mut s, x, y)
     assert asked(s).contains(.Change { edit: .AllowLan(true), undo: .Some(.AllowLan(false)) })
 }
+
+test "the filter menu is gone for good when the list gets room for tabs" {
+    let s = connected()
+    s.screen = .Devices
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    s.theme.open = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("filter")
+    assert s.moor(w.rect_of(s.theme.open)) is .Some(.Ask(.Shut))
+}
