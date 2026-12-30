@@ -208,3 +208,21 @@ test "moving through a small window leaves the list open until Enter" {
     told(mut s, .Devices(.Enter))
     assert s.devices.chosen == .Some("n2")
 }
+
+test "a row that lost the keyboard is not what Enter opens" {
+    let s = connected()
+    told(mut s, .Ask(.Reveal("n2")))
+    s.devices.cursor = .Some("n4")
+    told(mut s, .Lapse(s.holds))
+    assert s.devices.cursor is .None
+    told(mut s, .Devices(.Enter))
+    assert s.devices.chosen == .Some("n2")
+    told(mut s, .Devices(.Choose("n2")))
+    assert s.devices.chosen is .None && s.devices.cursor is .None
+    told(mut s, .Devices(.Enter))
+    assert s.devices.chosen == .Some(s.world.devices()[s.devices.rows[0]].id.clone())
+    told(mut s, .Devices(.Search("a")))
+    told(mut s, .Devices(.Step(1)))
+    told(mut s, .Lapse(s.holds))
+    assert s.devices.cursor is .Some(_)
+}

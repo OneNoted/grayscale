@@ -189,3 +189,13 @@ test "a whole device name comes before the same word in a longer name" {
     picked(mut s, "nas")
     assert s.devices.chosen == .Some("another")
 }
+
+test "a word that only describes a switch never puts the switch before what was meant" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs {})
+    for (query, first) in [("vpn", "Choose exit node"), ("address", "Copy my IP"), ("browser", "Open the admin console"), ("lan", "Local network access"), ("dns", "Use Tailscale DNS"), ("ssh", "Tailscale SSH")] {
+        told(mut s, .Ask(.OpenPalette))
+        told(mut s, .Palette(.Search(query.clone())))
+        assert titles(s)[0] == first
+    }
+}

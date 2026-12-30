@@ -9,6 +9,7 @@ pub struct Entry {
     pub title: str
     pub hint: str
     pub also: str = ""
+    pub alias: str = ""
     pub ask: grayscale.Ask
 }
 
@@ -73,10 +74,11 @@ priv fn State.rank(mut s: State) {
             let device = entry.ask is .Reveal(_)
             let rank: u64 = if text.starts_with(exact) { 0 }
                 else if device && (text.contains(field) || text.contains(ending)) { 1 }
-                else if entry.ask is .FindSetting(_) | .Change(_) | .Leave(.Straight) && entry.also.split(" ").contains(typed) { 2 }
+                else if entry.alias.split(" ").contains(typed) { 2 }
                 else if text.starts_with(typed) || text.starts_with(using) { 3 }
                 else if device { 4 }
                 else if entry.ask is .Go(_) { 6 }
+                else if entry.ask is .Change(_) { 7 }
                 else { 5 }
             found.push((rank, i))
         }
@@ -126,7 +128,7 @@ priv fn entries(s: grayscale.State) -> Vec<Entry> {
     }
     if w.journey() is .SignedOut { out.push(Entry { icon: .Key, title: "Sign in", hint: "Tailscale", ask: .SignIn }) }
     for account in w.others() { out.push(Entry { icon: .Person, title: "Switch to ${grayscale.accounts.title(account)}", hint: account.user.login.clone(), ask: .Accounts(grayscale.accounts.switching(account)) }) }
-    if !(w.picked() is .Direct) { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${w.via()}", also: "turn off exit node vpn disable stop", ask: .Leave(.Straight) }) }
+    if !(w.picked() is .Direct) { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${w.via()}", also: "turn off exit node vpn disable stop", alias: "off vpn disable stop", ask: .Leave(.Straight) }) }
     if w.suggestion() is .Some(best) && !(w.picked() is .Automatic) && grayscale.exits.chooses_by_itself(w.known.version) {
         out.push(Entry { icon: .Exit, title: "Use Tailscale’s pick", hint: w.long_name_of(best), also: "automatic closest nearest exit node VPN on", ask: .Leave(.Automatic) })
     }
@@ -144,7 +146,8 @@ priv fn entries(s: grayscale.State) -> Vec<Entry> {
             } else { .None }
         }
         let hint = match on { .Some(true) => "On", .Some(false) => "Off", .None => "Settings" }
-        let entry = Entry { icon: .Settings, title, hint, also: item.also(), ask }
+        let alias = match item { .Near => "lan", .Dns => "dns", .Ssh => "ssh", _ => "" }
+        let entry = Entry { icon: .Settings, title, hint, also: item.also(), alias, ask }
         if item is .Near { out.insert(lan, move entry) ?? () } else { out.push(move entry) }
     }
     let next = s.choice.next()

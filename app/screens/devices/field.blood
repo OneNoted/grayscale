@@ -19,7 +19,7 @@ priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v
             let labels = [filter.title() for filter in FILTERS]
             let counts = [s.counts.get(i) ?? 0 for i in 0..FILTERS.len()]
             let at = FILTERS.find_index({ filter => filter == s.filter }) ?? 0
-            if width >= TABS_FROM { t.counted_tabs(mut v, "filter", labels, counts, at) { i => .Show(FILTERS[i]) } }
+            if width >= TABS_FROM { t.counted_tabs(mut v, "tabs", labels, counts, at) { i => .Show(FILTERS[i]) } }
             else { t.value(mut v, "filter", grayscale.Value { words: "${labels[at]} ${counts[at]}", name: "Show" }, .Left, 190.0, [grayscale.Item { words: labels[i].clone(), note: "${counts[i]}", chosen: i == at, ask: .Devices(.Show(FILTERS[i])) } for i in 0..FILTERS.len()]) }
             v.space()
             if !s.tags.is_empty() || !(s.whose is .Anyone) {

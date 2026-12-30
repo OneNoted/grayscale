@@ -21,7 +21,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .EndSearch => s.query = ""
         .Enter => {
             if s.rows.is_empty() { return [] }
-            let device = (s.cursor ?? w.devices()[s.rows[0]].id).clone()
+            let device = (s.cursor ?? s.chosen ?? w.devices()[s.rows[0]].id).clone()
             s.choose(device, w)
             return []
         }
@@ -31,7 +31,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Sort(order) => s.order = order
         .Unfold => { s.unfolded = !s.unfolded; s.arrange(w); return [.Focus(field())] }
         .Choose(device) => {
-            if s.chosen is .Some(open) && open == device { s.chosen = .None } else { s.choose(device, w) }
+            if s.chosen is .Some(open) && open == device { s.chosen = .None; s.cursor = .None } else { s.choose(device, w) }
             return [.Focus(field())]
         }
         .Close => {
@@ -125,6 +125,8 @@ priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {
 pub fn row_id(device: str) -> ui.Id {
     grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list").child(device)
 }
+
+pub fn State.lose_focus(mut s: State) { if s.query.is_empty() { s.cursor = .None } }
 
 priv fn State.follow_focus(mut s: State, id: ui.Id, w: grayscale.World) {
     let at = s.list.shown()

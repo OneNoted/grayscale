@@ -149,7 +149,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(copy) => if s.copies == copy { s.world.copied = "" }
-        .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none() }
+        .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none(); s.devices.lose_focus() }
         .Settle(batch) => match s.bell.settle_files(batch, s.world, s.files.arriving.any({ file => !file.done })) {
             .Ring(notice) => s.issue(.Ring(move notice))
             .Wait => cmds.after(std.time.millis(FILES_MS), .Settle(batch))
@@ -606,7 +606,7 @@ pub fn State.dress(mut s: State, move tones: Option<Tones>) {
 priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     if s.overlay is .Navigation { s.overlay = .None }
     s.screen = screen
-    if screen is .Devices { s.devices.fit(s.world, s.devices.list.offset()) }
+    if screen is .Devices { s.devices.lose_focus(); s.devices.fit(s.world, s.devices.list.offset()) }
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
     if screen is .Exits { s.exits.visit(s.world, s.habits) }

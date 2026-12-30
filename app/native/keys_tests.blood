@@ -1354,3 +1354,12 @@ test "copying twice keeps the address in place and the check lasts from the seco
     feed(mut w, mut s, .Tick { now_ns: w.now_ns + 750_000_000 })
     assert s.world.copied.is_empty() && w.rect_of(value) == .Some(initial)
 }
+
+test "the filter menu is gone for good when the list gets room for tabs" {
+    let s = connected()
+    s.screen = .Devices
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    s.theme.open = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("filter")
+    assert s.moor(w.rect_of(s.theme.open)) is .Some(.Ask(.Shut))
+}

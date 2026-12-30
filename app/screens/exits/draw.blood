@@ -70,7 +70,10 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
     let head = headline(w)
     if w.top_height() > 0.0 && w.exit_choice() is .Direct { head.title = "Exit nodes"; head.short = "" }
     let busy = w.exit_phase() is .Busy
-    if busy { head.words = if w.picked() is .Direct { "Turning off the exit node…" } else { "Connecting to ${w.via()}…" } }
+    if busy {
+        head.words = if w.picked() is .Direct { "Turning off the exit node…" } else { "Connecting to ${w.via()}…" }
+        head.ink = .Muted
+    }
     let acts: Vec<(Row, str)> = []
     for row in s.rows {
         if row is .Trouble && w.trouble() is .Some(trouble) { acts.push((row.clone(), trouble.verb.clone())) }
