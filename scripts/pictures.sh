@@ -61,18 +61,18 @@ while read -r name screen theme size play; do
   shoot "$screen" "$size" "$theme" homelab "$play" "$name" &
   pids+=("$!")
 done <<LIST
+palette palette dark 1400x960 move:4,4 wait:900
+small network light 720x480 move:4,4 wait:900
 exit-nodes exit-nodes dark 1400x960 move:4,4 wait:3000
 services services dark 1400x960 move:4,4 wait:3000
-files files dark 1400x960 move:4,4 wait:3000
-folders files dark 1400x960 wait:1500 press:1100,265 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
 overview overview dark 1400x1230 move:4,4 wait:112000
 overview-light overview light 1400x1230 move:4,4 wait:112000
 devices devices/attic-nas dark 1400x960 move:4,4 wait:112000
 network network dark 1400x1230 move:4,4 wait:112000
+files files dark 1400x960 move:4,4 wait:3000
+folders files dark 1400x960 wait:1500 press:1100,265 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
 settings settings light 1400x960 move:4,4 wait:900
 accounts accounts light 1400x960 move:4,4 wait:900
-palette palette dark 1400x960 move:4,4 wait:900
-small network light 720x480 move:4,4 wait:900
 LIST
 for pid in "${pids[@]}"; do
   wait "$pid" || failed=1
