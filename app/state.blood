@@ -274,6 +274,7 @@ priv fn State.shows(s: State, screen: Screen) -> bool { !s.unseen && s.screen ==
 
 fn State.resize(mut s: State, width: f32, height: f32) {
     s.world.window = Viewport { w: width, h: height, resized: true, ..s.world.window }
+    s.overview.scrub = .None
     s.theme.open = ui.Id.none()
     if !s.world.is_narrow() && s.overlay is .Navigation { s.overlay = .None }
     s.fit()
@@ -326,6 +327,11 @@ priv fn State.forget(mut s: State) {
     s.network.lock = .Unread
     s.network.spots = []
     s.network.pointed = ""
+    s.network.mark = ""
+    s.network.all = false
+    s.network.every = false
+    s.network.filter = .Active
+    s.network.map = false
     s.titles = Map.new()
     s.settings = settings.State { update: std.mem.replace(mut s.settings.update, .Unasked), desktop: s.settings.desktop.clone() }
     s.toast = .None
@@ -432,6 +438,12 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
     match move ask {
         .Go(screen) => s.visit(screen, mut cmds)
         .Reveal(device) => { s.visit(.Devices, mut cmds); s.devices.reveal(device, s.world) }
+        .Inspect { device, back } => {
+            let from = s.screen
+            s.visit(.Devices, mut cmds)
+            s.devices.reveal(device, s.world)
+            s.devices.back = .Some((from, back))
+        }
         .Connect(on) => if s.world.can_turn() {
             s.world.turn = .Turning { on, landed: .None }
             s.start_job(.Connect(on))
@@ -635,6 +647,8 @@ pub fn State.dress(mut s: State, move tones: Option<Tones>) {
 priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     if s.overlay is .Navigation { s.overlay = .None }
     s.screen = screen
+    s.overview.scrub = .None
+    s.devices.back = .None
     s.devices.pointed = ui.Id.none()
     if screen is .Devices { s.devices.lose_focus(); s.devices.fit(s.world, s.devices.list.offset()) }
     s.theme.open = ui.Id.none()

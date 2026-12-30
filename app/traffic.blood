@@ -1,7 +1,7 @@
 namespace grayscale
 
 pub const HISTORY: u64 = 152
-priv const SPANS: [u64; 3] = [60, 120, 300]
+priv const SPANS: [u64; 4] = [20, 60, 120, 300]
 
 @derive(Copy, Eq, Show)
 pub struct Sample { pub down: f32 = 0.0, pub up: f32 = 0.0 }

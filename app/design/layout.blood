@@ -25,15 +25,22 @@ pub fn column_width(width: f32, count: u64, gap: f32) -> f32 { (width + gap) / c
 
 @inline
 pub fn Theme.wide_page<Msg>(t: Theme, mut v: ui.View<Msg>, room: Room, title: str, lead: str, gap: f32, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+    wide_content(mut v, room, gap) { mut v =>
+        v.col("header", ui.Box { gap: 4.0 }) { mut v =>
+            t.page_head(mut v, title) { mut v => aside(mut v) }
+            if !lead.is_empty() {
+                v.row("lead", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) }
+            }
+        }
+        body(mut v)
+    }
+}
+
+@inline
+pub fn wide_content<Msg>(mut v: ui.View<Msg>, room: Room, gap: f32, body: |mut ui.View<Msg>| -> ()) {
     v.scroll("scroll", ui.Box.fill()) { mut v =>
         v.col("page", ui.Box { align: .Center, pad: ui.Insets.xy(0.0, room.pad) }) { mut v =>
             v.col("content", ui.Box { w: .Fixed(room.width + EDGE * 2.0), gap }) { mut v =>
-                v.col("header", ui.Box { gap: 4.0 }) { mut v =>
-                    t.page_head(mut v, title) { mut v => aside(mut v) }
-                    if !lead.is_empty() {
-                        v.row("lead", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) }
-                    }
-                }
                 body(mut v)
             }
         }

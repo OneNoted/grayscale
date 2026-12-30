@@ -3,7 +3,7 @@ namespace grayscale.devices
 pub fn field() -> ui.Id { grayscale.page_id().child("devices").child("page").child("list").child("head").child("title").child("find").child("search").child("field") }
 
 priv const TOOLS_FROM: f32 = 720.0
-priv const WHO: [Whose; 6] = [.Anyone, .Mine, .Tagged, .Ssh, .Subnets, .Exit]
+priv const WHO: [Whose; 7] = [.Anyone, .Mine, .Tagged, .Ssh, .Subnets, .Exit, .Quiet]
 priv const VIEWS: [View; 3] = [.Directory, .Rates, .Totals]
 
 priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, cells: Columns, mut v: ui.View<Msg>) {

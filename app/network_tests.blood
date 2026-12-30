@@ -164,22 +164,27 @@ test "a line says how much goes through it, in steps that do not flicker" {
     assert grayscale.network.thickness(most) > grayscale.network.thickness(some)
 }
 
-test "what goes through a relay is told in a sentence" {
-    let status = network(.Running)
-    let s = connected()
-    assert grayscale.network.relayed_words(s.world).is_empty()
-    status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
-    synced(mut s, status.clone())
-    assert grayscale.network.relayed_words(s.world) == "lantern goes through Helsinki right now."
-    status.peers.push(tailscale.Peer { route: .Derp("fra"), ..device("n8", "lamp", true) })
-    synced(mut s, move status)
-    assert grayscale.network.relayed_words(s.world) == "lantern and lamp go through relays right now."
-}
-
 test "the title does not say all is well above a warning" {
     let s = connected()
     s.network.report = .Some(report())
-    assert grayscale.network.headline(s.network, s.world, true).title == "Your network works well"
+    assert grayscale.network.headline(s.network, s.world).title == "Your network works well"
     told(mut s, .Arrived(.Warned([tailscale.Warning { code: "relay", title: "Relay server unavailable", text: "…", blocks_traffic: true }])))
-    assert grayscale.network.headline(s.network, s.world, true).title == "Something is in the way"
+    assert grayscale.network.headline(s.network, s.world).title == "Network warning"
+}
+
+test "the connection name keeps room before rates and a trend are added" {
+    for width in [336.0f32, 416.0, 448.0, 480.0, 520.0, 528.0, 600.0, 639.0, 640.0, 720.0, 860.0, 999.0, 1000.0, 1500.0] {
+        let cells = grayscale.network.columns(width)
+        assert cells.name >= 128.0
+        assert (cells.rate > 0.0) == (width >= 640.0)
+        assert cells.delay >= 52.0 && cells.path >= 90.0
+    }
+}
+
+test "active peers awaiting a path and this computer do not count as quiet" {
+    let status = network(.Running)
+    status.peers[0].active = true
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    assert grayscale.network.tally(s.world).quiet == 1
 }

@@ -2,6 +2,9 @@ namespace grayscale.network
 
 pub const BUILT: bool = true
 
+@derive(Copy, Eq)
+pub enum Filter { Active, Direct, Relayed }
+
 pub enum Check { Never, Running, Done, Failed { why: str } }
 
 pub enum LockState { Unread, Known { lock: tailscale.Lock }, Failed { why: str } }
@@ -14,16 +17,22 @@ pub struct State {
     pub lock: LockState = .Unread
     pub all: bool = false
     pub every: bool = false
+    pub filter: Filter = .Active
+    pub map: bool = false
     pub spots: Vec<Spot> = []
     pub pointed: str = ""
+    pub mark: str = ""
 }
 
 @derive(Eq)
-pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll, ToggleEvery, Point { device: str } }
+pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll, ToggleEvery, ShowAll, Show { filter: Filter }, Map { shown: bool }, Point { device: str }, Mark { device: str } }
 
 pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
     match move msg {
-        .Ask(ask) => [move ask]
+        .Ask(ask) => {
+            if ask is .Inspect { device, .. } { s.mark = device.clone() }
+            [move ask]
+        }
         .Check => {
             if s.check is .Running { return [.Go(.Network)] }
             s.check = .Running
@@ -31,7 +40,17 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
         }
         .ToggleAll => { s.all = !s.all; [] }
         .ToggleEvery => { s.every = !s.every; [] }
+        .ShowAll => {
+            s.filter = .Active
+            s.every = true
+            s.map = false
+            s.pointed = ""
+            [.Go(.Network)]
+        }
+        .Show(filter) => { s.filter = filter; s.every = false; s.pointed = ""; [] }
+        .Map(shown) => { s.map = shown; s.pointed = ""; [] }
         .Point(device) => { s.pointed = move device; [] }
+        .Mark(device) => { s.mark = device.clone(); s.pointed = move device; [] }
     }
 }
 
@@ -39,7 +58,7 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
 pub enum Sight { Away, Glance, Open }
 
 pub fn State.look(mut s: State, w: grayscale.World, sight: Sight) -> Vec<grayscale.Ask> {
-    if sight is .Away || !(w.journey() is .Connected) { return [] }
+    if sight is .Away || !(w.journey() is .Connected) { s.pointed = ""; return [] }
     if sight is .Open { s.place(w) } else { s.pointed = "" }
     let asks: Vec<grayscale.Ask> = []
     if s.check is .Never {

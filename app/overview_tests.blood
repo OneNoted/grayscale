@@ -17,20 +17,20 @@ fn told_as(fact: grayscale.Fact, remedy: grayscale.Remedy) -> str {
 }
 
 test "every finding is told in plain words with one thing to do" {
-    assert told_as(.NewDevices([newcomer("thinkpad", "Jonas Lindqvist", 30)]), .ShowDevices(["thinkpad"])) == "A new device joined. thinkpad, added by Jonas yesterday. Look"
-    assert told_as(.NewDevices([grayscale.Newcomer { mine: true, ..newcomer("tablet", "Mira Okafor", 3) }]), .ShowDevices(["tablet"])) == "A new device joined. tablet, added 3 hours ago. Look"
-    assert told_as(.NewDevices([newcomer("a", "J", 1), newcomer("b", "J", 1), newcomer("c", "J", 1)]), .ShowDevices(["a", "b", "c"])) == "3 new devices joined. a, b and c. Look"
+    assert told_as(.NewDevices([newcomer("thinkpad", "Jonas Lindqvist", 30)]), .ShowDevices(["thinkpad"])) == "A new device joined. thinkpad, added by Jonas yesterday. Details"
+    assert told_as(.NewDevices([grayscale.Newcomer { mine: true, ..newcomer("tablet", "Mira Okafor", 3) }]), .ShowDevices(["tablet"])) == "A new device joined. tablet, added 3 hours ago. Details"
+    assert told_as(.NewDevices([newcomer("a", "J", 1), newcomer("b", "J", 1), newcomer("c", "J", 1)]), .ShowDevices(["a", "b", "c"])) == "3 new devices joined. a, b and c. Devices"
     assert told_as(.Public { entries: [page("http://127.0.0.1:3000", true)], since: ago(9 * 24 + 1) }, .MakePrivate(page("http://127.0.0.1:3000", true))) == "Anyone can open localhost:3000. Public for 9 days. Make private"
-    assert told_as(.KeyExpires(ago(-5 * 24 + 1)), .SignInAgain) == "This device signs out in 5 days. Its key expires on 28 December. Sign in again"
-    assert told_as(.KeyExpires(ago(-7)), .SignInAgain) == "This device signs out in 7 hours. Its key expires at 11:26. Sign in again"
-    assert told_as(.UrgentUpdate("1.108.2"), .ShowUpdate) == "Tailscale has a security update. Version 1.108.2. Look"
-    assert told_as(.Tunnel(exposure.Tunnel { kind: .Ssh, through: "relay.example.com" }), .ShowExposure) == "SSH tunnel to relay.example.com is running. What it shares may be public. Look"
+    assert told_as(.KeyExpires(ago(-5 * 24 + 1)), .SignInAgain) == "Key expires in 5 days. 28 December at 03:26. Sign in again"
+    assert told_as(.KeyExpires(ago(-7)), .SignInAgain) == "Key expires in 7 hours. 23 December at 11:26. Sign in again"
+    assert told_as(.UrgentUpdate("1.108.2"), .ShowUpdate) == "Tailscale has a security update. Version 1.108.2. Settings"
+    assert told_as(.Tunnel(exposure.Tunnel { kind: .Ssh, through: "relay.example.com" }), .ShowExposure) == "SSH tunnel to relay.example.com is running. What it shares may be public. Services"
     let risky = grayscale.RiskyFolder { path: "/srv/app", by: .Share("app"), danger: .Secrets([".env"]) }
     assert told_as(.RiskyFolder { folder: risky, public: false }, .StopSharing(.Share("app"))) == "Private files are shared. /srv/app holds .env. Stop sharing"
-    assert told_as(.OthersLockedOut(["nas", "pi"]), .ShowLock) == "2 devices are locked out. nas and pi. Look"
-    assert told_as(.DeadShares(["a", "b"]), .ShowShares) == "2 shares lead nowhere. Nothing is running behind them. See them"
-    assert told_as(.DeadShares(["a"]), .ShowShares) == "1 share leads nowhere. Nothing is running behind it. See it"
-    assert told_as(.SignedOut(["a"]), .ShowSignedOut) == "1 device has signed out. Its key has expired. See it"
+    assert told_as(.OthersLockedOut(["nas", "pi"]), .ShowLock) == "2 devices are locked out. nas and pi. Network"
+    assert told_as(.DeadShares(["a", "b"]), .ShowShares) == "2 inactive shares. a and b. Review"
+    assert told_as(.DeadShares(["a"]), .ShowShares) == "1 inactive share. a. Review"
+    assert told_as(.SignedOut(["a"]), .ShowSignedOut) == "1 device has signed out. Its key has expired. Devices"
 }
 
 fn surveys(s: grayscale.State) -> Vec<grayscale.Job> { [job.clone() for job in asked(s) if job is .Survey(_)] }
@@ -153,7 +153,7 @@ test "a small graph is filled to its end, however many points it has" {
     }
 }
 
-test "the graph starts with a minute and widens as more is known" {
+test "the graph starts with the first twenty seconds and widens as more is known" {
     let traffic = grayscale.Traffic { every_ns: 2_000_000_000 }
     let spans: Vec<u64> = []
     for at in 1..200u64 {
@@ -161,7 +161,7 @@ test "the graph starts with a minute and widens as more is known" {
         if !spans.contains(traffic.span()) { spans.push(traffic.span()) }
         assert traffic.span() + 1 >= std.num.min(traffic.total.len(), 151)
     }
-    assert spans == [30u64, 60, 150]
+    assert spans == [10u64, 30, 60, 150]
 }
 
 test "the time below the graph reads like speech" {

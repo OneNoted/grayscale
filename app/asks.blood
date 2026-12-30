@@ -4,6 +4,7 @@ namespace grayscale
 pub enum Ask {
     Go { screen: Screen }
     Reveal { device: str }
+    Inspect { device: str, back: ui.Id }
     Connect { on: bool }
     SignIn
     StartService

@@ -29,8 +29,8 @@ while read -r name screen theme size play; do
   port=$((port + 1))
   shoot "$name" "$screen" "$theme" "$size" "$play" "$port" &
 done <<LIST
-overview overview dark 1400x1230 move:4,4 wait:112000
-overview-light overview light 1400x1230 move:4,4 wait:112000
+overview overview dark 1400x880 move:4,4 wait:112000
+overview-light overview light 1400x880 move:4,4 wait:112000
 devices devices/attic-nas dark 1400x960 move:4,4 wait:112000
 network network dark 1400x1230 move:4,4 wait:112000
 exit-nodes exit-nodes dark 1400x960 move:4,4 wait:3000
