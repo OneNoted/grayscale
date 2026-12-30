@@ -52,7 +52,7 @@ An opened folder is `app/screens/folders/room.blood`: rows of folders, rows of p
 
 Only `main` can put a picture on the graphics card, so `peeks.blood` does that between two frames. `main` also asks the C library to give freed memory back sooner and to share its heaps between threads. Without that, every peeker keeps the room its largest picture needed.
 
-The Overview badge and the notices at the top both use `Finding.is_quiet`. Inactive shares lead to a review in Services and signed-out devices open a filtered list. In windows under 600 px tall, Overview shows both traffic rates without the graph.
+Overview takes the exit node warning and its action from `World.trouble`. It stays until Tailscale confirms the new route. The Overview badge and the notices at the top both use `Finding.is_quiet`. Inactive shares lead to a review in Services and signed-out devices open a filtered list. In windows under 600 px tall, Overview shows both traffic rates without the graph. From 1,000 px tall, “Other online” uses the “Quiet devices” filter from Devices. When you return from device details, `State.resume` uses the current layout to put focus back on the name if it still fits.
 
 Network sorts active devices by the last measured delay, with unmeasured devices last. The rings use recent samples to keep the dots steady. The table and map refer to devices by ID. Escape from device details restores the map selection even if the window narrowed. A connection stays in its old row until focus moves away. If it no longer matches the filter, focus returns to the filter.
 

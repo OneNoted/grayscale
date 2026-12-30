@@ -16,7 +16,7 @@ A native Tailscale app for Linux, written in [Blood](https://github.com/anomalyc
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/pictures/overview-light.png">
-  <img src="docs/pictures/overview.png" alt="Overview with a key expiry warning, live traffic, active devices and shared services">
+  <img src="docs/pictures/overview.png" alt="Overview with a key expiry warning, live traffic, active connections, other online devices and shared services">
 </picture>
 
 Tailscale on Linux comes with a command line. Grayscale puts it in one calm window, tells you when something needs a look, and stays out of the way. It draws on the GPU, uses no browser engine and talks straight to the Tailscale service on your computer.
@@ -24,7 +24,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 ## What you can do
 
 - **See who’s online.** Click the count in Overview to open Devices, or click your address to copy it. Move along the traffic graph with the pointer or the arrow keys to read earlier speeds.
-- **Choose an exit node** with <kbd>Ctrl</kbd> <kbd>E</kbd> from any screen. Set local network access before you connect. On the map, click a dot to find a Mullvad city, then choose its row to use it.
+- **Choose an exit node** with <kbd>Ctrl</kbd> <kbd>E</kbd> from any screen. Set local network access before you connect. On the map, click a dot to find a Mullvad city, then choose its row to use it. If your exit node goes offline, Overview lets you switch servers or stop using the node.
 - **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. Shares with nothing behind them can be stopped all at once.
 - **Share an app, a folder or a note** by typing it, or a running app with one click. Making something public asks first and lists what else becomes public with it.
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.

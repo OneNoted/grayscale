@@ -1,0 +1,63 @@
+namespace grayscale.overview
+
+priv const ROW: f32 = 34.0
+
+struct Plan {
+    split: bool
+    width: f32
+    side: f32
+    gap: f32
+    few: bool
+    cells: grayscale.network.Columns
+    shown: u64
+    columns: u64 = 0
+    other: u64 = 0
+}
+
+fn State.plan(s: State, w: grayscale.World, room: grayscale.Room) -> Plan {
+    let split = room.width >= 940.0
+    let side = if split { std.f32.min(380.0, room.width * 0.34) } else { room.width }
+    let width = if split { room.width - side - 40.0 } else { room.width }
+    let gap: f32 = if w.is_short() { 10.0 } else { 18.0 }
+    let limit = std.num.clamp(((room.height - 300.0) / 100.0).to_u64(), 2, 10)
+    let rate: f32 = 76.0
+    let cells = if width >= 640.0 { grayscale.network.columns(width) }
+        else { grayscale.network.Columns { name: width - 2.0 * (rate + grayscale.GAP), rate } }
+    let plan = Plan { split, side, width, gap, cells, shown: std.num.min(limit, s.busy.len()), few: s.busy.is_empty() && w.devices().len() <= 7 }
+    if w.window.h < 1000.0 || plan.few || s.other.is_empty() || !(w.journey() is .Connected) { return plan }
+    let title: f32 = if room.width < 536.0 { 68.0 } else { 36.0 }
+    let graph = 32.0 + LIFT + plot_height(room.height, width) + 24.0
+    let rows = if plan.shown == 0 { 44.0 } else { 26.0 + plan.shown.to_f32() * cells.height() }
+    let left = room.height - room.pad * 2.0 - title - graph - rows - 2.0 * 30.0 - 3.0 * gap
+    let warnings = if w.warnings.is_empty() { w.known.health.len() } else { w.warnings.len() }
+    if warnings > 0 { left -= warnings.to_f32() * 86.0 + gap }
+    if w.trouble().is_some() { left -= 80.0 + gap }
+    let notices = w.watch.pressing()
+    if notices > 0 { left -= notices.to_f32() * 52.0 + gap }
+    if !split { left -= 52.0 + gap }
+    if w.watch.findings.any({ finding => finding.fact is .SignedOut(_) }) { left -= 52.0 + gap }
+    plan.columns = grayscale.columns(width, 170.0, 2.0 * grayscale.EDGE, 8)
+    plan.other = std.num.min(s.other.len(), plan.columns * (std.f32.max(left, 0.0) / ROW).to_u64())
+    move plan
+}
+
+priv fn other_online(s: State, w: grayscale.World, t: grayscale.Theme, plan: Plan, mut v: ui.View<Msg>) {
+    v.spacer("before-online", .Fixed(1.0), .Fixed(plan.gap))
+    t.heading(mut v, "online", "Other online", "${s.other.len()}") { mut v =>
+        if plan.other < s.other.len() { t.act(mut v, "all", "Show all", .Part, .Ask(.Devices(.Quiet))) }
+    }
+    let width = grayscale.column_width(plan.width, plan.columns, grayscale.EDGE * 2.0)
+    v.grid("other", ui.Box {}, Vec.filled(plan.columns, ui.GridTrack.fr(1.0))) { mut v =>
+        for i in 0..plan.other {
+            let peer = w.devices()[s.other[i]]
+            let id = v.scope_id().child(peer.id)
+            v.row(peer.id, ui.Box { h: .Fixed(ROW), gap: 6.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style: v.style(t.pressable(id)) }) { mut v =>
+                v.on_click(.Ask(.Inspect { device: peer.id.clone(), from: .Overview }))
+                v.describe(0, "${peer.name}, online")
+                t.status(mut v, "status", .On)
+                t.short_name(mut v, "name", peer.name, .Small, .Secondary, width - 20.0)
+            }
+            grayscale.holds(mut v, id)
+        }
+    }
+}

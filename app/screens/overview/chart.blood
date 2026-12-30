@@ -3,11 +3,15 @@ namespace grayscale.overview
 priv const SCALE: f32 = 68.0
 priv const LIFT: f32 = 8.0
 
+fn plot_height(height: f32, width: f32) -> f32 {
+    std.f32.clamp(height * 0.18 + std.f32.max(0.0, height - 1000.0) * 0.25, 88.0, std.f32.min(360.0, (width - SCALE) * 0.6))
+}
+
 priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
     let plot = w.window.h >= 600.0
     let at: Option<f32> = if plot { s.scrub } else { .None }
     let sample = span.sample(w.traffic.total, at ?? 1.0)
-    let size = ui.Size { w: width - SCALE, h: std.f32.clamp(w.page_height() * 0.18, 88.0, 180.0) }
+    let size = ui.Size { w: width - SCALE, h: plot_height(w.page_height(), width) }
     v.col("traffic", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
         v.row("speeds", ui.Box { h: .Fixed(32.0), gap: if width < 500.0 { 14.0 } else { 24.0 }, align: .Center }) { mut v =>
             if sample is .Some(shown) {

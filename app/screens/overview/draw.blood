@@ -3,10 +3,8 @@ namespace grayscale.overview
 pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, update: grayscale.settings.Check, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
     let span = w.span(mut v)
-    let split = room.width >= 940.0
-    let gap: f32 = if w.window.h < 600.0 { 10.0 } else { 18.0 }
-    let side = if split { std.f32.min(380.0, room.width * 0.34) } else { room.width }
-    let width = if split { room.width - side - 40.0 } else { room.width }
+    let plan = s.plan(w, room)
+    let (split, gap, side, width) = (plan.split, plan.gap, plan.side, plan.width)
     let live = w.journey() is .Connected
     let shares = shared(w)
     grayscale.wide_content(mut v, room, gap) { mut v =>
@@ -23,15 +21,18 @@ pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, upda
             }
             v.row("current", ui.Box { gap: 40.0 - 2.0 * grayscale.EDGE, align: .Start }) { mut v =>
                 v.col("busy", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0) }) { mut v =>
-                    let few = s.few(w)
-                    if !few || grayscale.peak(w.traffic.total) > 0.0 {
+                    if !plan.few || grayscale.peak(w.traffic.total) > 0.0 {
                         draw_traffic(s, w, t, width, span, mut v)
                         v.spacer("air", .Fixed(1.0), .Fixed(gap))
                     }
-                    draw_busy(s, w, t, width, few, span, mut v)
+                    draw_busy(s, w, t, plan, span, mut v)
+                    if plan.other > 0 { other_online(s, w, t, plan, mut v) }
                     if live {
                         for finding in w.watch.findings {
-                            if finding.fact is .SignedOut(_) { notice(w, t, finding, mut v) }
+                            if finding.fact is .SignedOut(_) {
+                                v.spacer("before-signed-out", .Fixed(1.0), .Fixed(gap))
+                                notice(w, t, finding, mut v)
+                            }
                         }
                     }
                 }
@@ -46,7 +47,7 @@ priv fn header(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.Vie
     let narrow = width < 536.0
     let blocked = !(w.link is .Lost) && blocking(w) is .Some(_)
     v.col("header", ui.Box { pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
-        v.row("title", ui.Box { min_h: 36.0, align: .Center, gap: 8.0 }) { mut v =>
+        v.row("title", ui.Box { min_h: 36.0, align: .Center, gap: 8.0, pad: ui.Insets { left: if blocked { grayscale.REACH } else { 0.0 } } }) { mut v =>
             if blocked { t.prose(mut v, "warning", title(w), .Title, .Text) }
             else {
                 let id = v.scope_id().child("devices")
@@ -120,16 +121,16 @@ priv fn notice(w: grayscale.World, t: grayscale.Theme, finding: grayscale.Findin
     grayscale.holds(mut v, id)
 }
 
-priv fn draw_busy(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, few: bool, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
+priv fn draw_busy(s: State, w: grayscale.World, t: grayscale.Theme, plan: Plan, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
     let count = s.busy.len()
-    let shown = std.num.min(count, MOST_BUSY)
-    let heading = if few { "Devices" } else if w.link is .Lost { "Last active" } else { "Talking now" }
+    let width = plan.width
+    let heading = if plan.few { "Devices" } else if w.link is .Lost { "Last active" } else { "Talking now" }
     t.heading(mut v, "head", heading, if count > 0 { "${count}" } else { "" }) { mut v =>
-        if count > shown { t.act(mut v, "all", "Show all", .Part, .Ask(.Network(.ShowAll))) }
+        if count > plan.shown { t.act(mut v, "all", "Show all", .Part, .Ask(.Network(.ShowAll))) }
     }
     if w.devices().len() < 2 {
         t.row(mut v, "add", grayscale.Row { icon: .Some(.Add), name: "Add a device", fact: "Install Tailscale on it and sign in to the same account", width }, .Some(.Ask(.OpenPage("https://tailscale.com/download")))) { _v => () }
-    } else if few {
+    } else if plan.few {
         for peer in w.devices() {
             if w.is_this(peer) { continue }
             let seen = grayscale.seen(w.now, peer)
@@ -141,13 +142,10 @@ priv fn draw_busy(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
         }
     } else if count == 0 { t.remark(mut v, "quiet", "No connections in use right now.") }
     else {
-        let rate: f32 = 76.0
-        let cells = if width >= 640.0 { grayscale.network.columns(width) }
-            else { grayscale.network.Columns { name: width - 2.0 * (rate + grayscale.GAP), rate } }
-        grayscale.network.labels(cells, t, mut v)
-        for i in 0..shown {
+        grayscale.network.labels(plan.cells, t, mut v)
+        for i in 0..plan.shown {
             let .Some(peer) = w.device(s.busy[i]) else { continue }
-            grayscale.network.connection_row(peer, w, t, cells, span, false, .Overview, mut v)
+            grayscale.network.connection_row(peer, w, t, plan.cells, span, false, .Overview, mut v)
         }
     }
 }

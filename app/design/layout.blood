@@ -128,7 +128,7 @@ pub fn Theme.table_entry<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, ent
         bg: .Some(if entry.picked { t.c.selected } else if entry.here || t.held == side || t.held == side.child("buttons") || t.open == side { t.c.hover } else { ui.Color.clear() })
         hover_bg: .Some(if entry.picked { t.c.selected } else if entry.off && !entry.here { ui.Color.clear() } else { t.c.hover }), pressed_bg: .Some(if entry.picked { t.c.selected } else if entry.off { ui.Color.clear() } else { t.c.pressed })
     })
-    v.row(key, ui.Box { h: .Fixed(TABLE_ROW), align: .Center, gap: entry.gap, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>
+    v.row(key, ui.Box { min_h: TABLE_ROW, align: .Center, gap: entry.gap, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>
         if !entry.off { v.on_click(move press) }
         v.describe(ui.SELECTABLE | (if entry.picked { ui.SELECTED } else { 0 }) | (if entry.off { ui.DISABLED } else { 0 }), entry.spoken)
         cells(mut v)
