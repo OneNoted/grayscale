@@ -164,16 +164,18 @@ test "a file that wasn’t sent says why on a narrow window and is tried again f
     assert s.files.transfers.len() == 1 && s.files.transfers[0].stage is .Queued
 }
 
-test "the folder for saved files stays whole beside Save all on a narrow window" {
-    for name in ["Paperwork from the harbour office", "Papers from the harbour", "Harbour"] {
+test "a long name for the folder of saved files goes below Save all on a narrow window" {
+    for (name, below) in [("Paperwork from the harbour office", true), ("Harbour", false)] {
         let s = received()
         s.files.places.saves = "/home/mira/$name"
+        answered(mut s, .Waiting([waiting("tide $i.txt") for i in 100..224u64]))
         told(mut s, .Resized(small()))
         let w = opened(mut s)
         wait(mut w, mut s)
         let folder = w.rect_of(folder_menu_id()) ?? ui.Rect.zero()
-        let page = w.rect_of(files_left()) ?? ui.Rect.zero()
-        assert folder.w > 0.0 && folder.right() <= page.right()
+        let all = w.rect_of(files_left().child("save").child("line").child("all")) ?? ui.Rect.zero()
+        assert all.w > 0.0 && folder.w > 0.0 && folder.right() <= 354.0
+        assert (folder.y >= all.bottom()) == below
     }
 }
 
