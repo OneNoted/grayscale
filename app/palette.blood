@@ -15,6 +15,7 @@ pub struct Entry {
 pub struct State {
     pub query: str = ""
     pub entries: Vec<Entry> = []
+    lines: Vec<str> = []
     pub hits: Vec<u64> = []
     pub roll: grayscale.Roll = grayscale.Roll.of(HIT)
 }
@@ -27,8 +28,10 @@ pub enum Msg {
     PickCurrent
 }
 
-pub fn State.open(w: grayscale.World, choice: grayscale.Choice) -> State {
-    let s = State { entries: entries(w, choice) }
+pub fn State.open(window: grayscale.State) -> State {
+    let entries = entries(window)
+    let lines = [if e.ask is .Reveal(_) { "${e.also}\n" } else { grayscale.exits.plain("${e.title}\n${e.hint}\n${e.also}\n") } for e in entries]
+    let s = State { entries: move entries, lines: move lines }
     s.rank()
     move s
 }
@@ -55,65 +58,108 @@ pub fn State.current(s: State) -> Option<grayscale.Ask> {
 priv fn State.height(s: State) -> f32 { HIT * std.num.min(s.hits.len(), SHOWN).to_f32() }
 
 priv fn State.rank(mut s: State) {
-    if s.query.trim().is_empty() { s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)] } else {
-        let lines = ["${entry.title} ${entry.hint} ${entry.also}" for entry in s.entries]
-        let matcher = fuzzy.Matcher.new(.Insensitive)
-        let found = [hit.index for hit in matcher.rank_lines(s.query, lines, LIMIT, .Fuzzy)]
-        let typed = grayscale.exits.plain(s.query.trim())
-        s.hits = [i for i in found if s.entries[i].begins_with(typed)]
-        for i in found { if !s.entries[i].begins_with(typed) { s.hits.push(i) } }
+    let typed = grayscale.exits.plain(s.query.trim())
+    if typed.is_empty() { s.hits = [i for i in 0..std.num.min(s.entries.len(), LIMIT)] } else {
+        let words = grayscale.exits.words_of(s.query)
+        let exact = "$typed\n"
+        let field = "\n$typed\n"
+        let ending = "-$typed\n"
+        let using = "use $typed"
+        let found: Vec<(u64, u64)> = []
+        for i in 0..s.entries.len() {
+            let entry = s.entries[i]
+            let text = s.lines[i]
+            if !grayscale.devices.matches(text, words) { continue }
+            let device = entry.ask is .Reveal(_)
+            let rank: u64 = if text.starts_with(exact) { 0 }
+                else if device && (text.contains(field) || text.contains(ending)) { 1 }
+                else if entry.ask is .FindSetting(_) | .Change(_) | .Leave(.Straight) && entry.also.split(" ").contains(typed) { 2 }
+                else if text.starts_with(typed) || text.starts_with(using) { 3 }
+                else if device { 4 }
+                else if entry.ask is .Go(_) { 6 }
+                else { 5 }
+            found.push((rank, i))
+        }
+        if found.is_empty() {
+            let matcher = fuzzy.Matcher.new(.Insensitive)
+            s.hits = [hit.index for hit in matcher.rank_lines(typed, s.lines, LIMIT, .Fuzzy)]
+        } else {
+            found.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+            found.truncate(LIMIT)
+            s.hits = [hit.1 for hit in found]
+        }
     }
     s.roll.fit(s.hits.len(), s.height())
     s.roll.to(0)
 }
 
-priv fn Entry.begins_with(e: Entry, typed: str) -> bool {
-    let title = grayscale.exits.plain(e.title)
-    title.starts_with(typed) || (title.starts_with("use ") && title[4..title.len()].starts_with(typed))
-}
-
-priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
+priv fn entries(s: grayscale.State) -> Vec<Entry> {
+    let w = s.world
+    let prefs = w.prefs()
     let out: Vec<Entry> = []
-    let screens = grayscale.screens()
-    for i in 0..screens.len() { out.push(Entry { icon: screens[i].icon(), title: screens[i].title(), hint: "Ctrl ${i + 1}", also: if screens[i] is .Serve { "go to screen exposure who can reach public internet open ports" } else { "go to screen" }, ask: .Go(screens[i]) }) }
+    if w.known.this is .Some(this) && !this.ips.is_empty() {
+        out.push(Entry { icon: .Copy, title: "Copy my IP", hint: this.ips[0].clone(), also: "copy this device’s address", ask: .Copy(this.ips[0].clone()) })
+    }
+    if !w.journey().has_page() {
+        out.push(Entry { icon: .Exit, title: "Choose exit node", hint: if w.exit_choice() is .Direct { "None" } else { grayscale.exits.now(w).title }, also: "route vpn", ask: .BrowseExits })
+    }
+    let lan = out.len()
+    let sent: Vec<str> = []
+    if w.journey() is .Connected {
+        out.push(Entry { icon: .Send, title: "Send files", hint: "Taildrop", ask: .Files(.Send(.None)) })
+        let account = w.account()
+        for one in s.files.places.receivers {
+            if one.account != account { continue }
+            let .Some(peer) = w.device(one.device) else { continue }
+            if !(grayscale.files.reach(w, peer) is .Open) { continue }
+            out.push(send_to(peer))
+            sent.push(peer.id.clone())
+            if sent.len() == 3 { break }
+        }
+        out.push(Entry { icon: .Files, title: "Look in shared folders", hint: "Files", also: "browse open taildrive pictures", ask: .Folders(.Front) })
+        out.push(Entry { icon: .Serve, title: "Share an app, a folder or a note", hint: "Services", ask: .Serve(.Add) })
+        out.push(Entry { icon: .Network, title: "Check the network", hint: "Network", ask: .Network(.Check) })
+    }
     if w.can_turn() {
         let on = w.is_on()
         out.push(Entry { icon: .Power, title: if on { "Disconnect" } else { "Connect" }, hint: "Tailscale", ask: .Connect(!on) })
     }
     if w.journey() is .SignedOut { out.push(Entry { icon: .Key, title: "Sign in", hint: "Tailscale", ask: .SignIn }) }
-    if !(w.journey().has_page()) { out.push(Entry { icon: .Exit, title: "Choose exit node", hint: "Exit nodes", ask: .BrowseExits }) }
     for account in w.others() { out.push(Entry { icon: .Person, title: "Switch to ${grayscale.accounts.title(account)}", hint: account.user.login.clone(), ask: .Accounts(grayscale.accounts.switching(account)) }) }
-    if !(w.picked() is .Direct) { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${w.via()}", also: "turn off exit node VPN disable", ask: .Leave(.Straight) }) }
+    if !(w.picked() is .Direct) { out.push(Entry { icon: .Exit, title: "Go straight to the internet", hint: "Stop using ${w.via()}", also: "turn off exit node vpn disable stop", ask: .Leave(.Straight) }) }
     if w.suggestion() is .Some(best) && !(w.picked() is .Automatic) && grayscale.exits.chooses_by_itself(w.known.version) {
         out.push(Entry { icon: .Exit, title: "Use Tailscale’s pick", hint: w.long_name_of(best), also: "automatic closest nearest exit node VPN on", ask: .Leave(.Automatic) })
     }
-    if w.known.this is .Some(this) && !this.ips.is_empty() {
-        out.push(Entry { icon: .Copy, title: "Copy this device’s address", hint: this.ips[0].clone(), ask: .Copy(this.ips[0].clone()) })
-    }
-    if w.journey() is .Connected {
-        out.push(Entry { icon: .Send, title: "Send files", hint: "Files", ask: .Files(.Send(.None)) })
-        out.push(Entry { icon: .Files, title: "Look in shared folders", hint: "Files", also: "browse open taildrive pictures", ask: .Folders(.Front) })
-        out.push(Entry { icon: .Serve, title: "Share an app, a folder or a note", hint: "Services", ask: .Serve(.Add) })
-        out.push(Entry { icon: .Network, title: "Check the network", hint: "Network", ask: .Network(.Check) })
-    }
-    if w.prefs() is .Some(prefs) {
-        for item in grayscale.settings.findable(w) {
-            if item.needs_reading() { out.push(Entry { icon: .Settings, title: item.title(w), hint: "Settings", also: item.also(), ask: .FindSetting(item.title(w)) }) }
-            else if item.switch(prefs) is .Some(switch) { out.push(Entry { icon: .Settings, title: item.title(w), hint: if switch.on { "Turn off" } else { "Turn on" }, also: item.also(), ask: .Change(switch.edit.clone()) }) }
+    for item in grayscale.settings.findable(w) {
+        let title = if item is .Look { "Appearance" } else { item.title(w) }
+        let ask: grayscale.Ask = .FindSetting(title.clone())
+        let on: Option<bool> = match item {
+            .Motion => .Some(s.motion is .Reduced)
+            .Topic(topic) => .Some(w.wishes.wants(topic))
+            .Stay => .Some(w.wishes.stay)
+            .Login => .Some(w.at_login)
+            _ => if prefs is .Some(now) && item.switch(now) is .Some(switch) {
+                if item is .Near | .Shields | .Dns | .Routes | .Ssh | .Web { ask = .Change(switch.edit.clone()) }
+                .Some(switch.on)
+            } else { .None }
         }
+        let hint = match on { .Some(true) => "On", .Some(false) => "Off", .None => "Settings" }
+        let entry = Entry { icon: .Settings, title, hint, also: item.also(), ask }
+        if item is .Near { out.insert(lan, move entry) ?? () } else { out.push(move entry) }
     }
-    let next = choice.next()
+    let next = s.choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })
     if !w.is_narrow() { out.push(Entry { icon: .Panel, title: if w.is_folded() { "Open the sidebar" } else { "Fold the sidebar" }, hint: "Ctrl B", ask: .Fold }) }
     out.push(Entry { icon: .External, title: "Open the admin console", hint: "In your browser", ask: .OpenPage(grayscale.ADMIN) })
     out.push(Entry { icon: .Command, title: "Keyboard shortcuts", hint: "Ctrl /", ask: .ShowShortcuts })
     out.push(Entry { icon: .Close, title: "Quit Grayscale", hint: "Ctrl Shift W", also: "exit stop close", ask: .Quit })
+    let screens = grayscale.screens()
+    for i in 0..screens.len() { out.push(Entry { icon: screens[i].icon(), title: screens[i].title(), hint: "Ctrl ${i + 1}", also: if screens[i] is .Serve { "go to screen exposure who can reach public internet open ports" } else { "go to screen" }, ask: .Go(screens[i]) }) }
     for peer in w.devices() {
-        out.push(Entry { icon: grayscale.system_icon(peer), title: peer.name.clone(), hint: if peer.online { "Online" } else { "Offline" }, ask: .Reveal(peer.id.clone()) })
+        out.push(Entry { icon: grayscale.system_icon(peer), title: peer.name.clone(), hint: if peer.ips.is_empty() { grayscale.devices.group(peer).title() } else { peer.ips[0].clone() }, also: grayscale.devices.search_text(w, peer), ask: .Reveal(peer.id.clone()) })
     }
     for id in grayscale.files.receivers(w) {
-        let .Some(peer) = w.device(id) else { continue }
-        out.push(Entry { icon: .Send, title: "Send files to ${peer.name}", hint: "Files", ask: .Files(.Send(.Some(id.clone()))) })
+        if !sent.contains(id) && w.device(id) is .Some(peer) { out.push(send_to(peer)) }
     }
     for peer in w.devices() {
         if !w.can_leave_through(peer) || !peer.online || w.uses(peer) { continue }
@@ -123,10 +169,15 @@ priv fn entries(w: grayscale.World, choice: grayscale.Choice) -> Vec<Entry> {
         if w.takes(way) { continue }
         let city = if way is .Country(code) && w.best_server(code, "") is .Some(server) { grayscale.city_of(server) } else { "" }
         let title = w.way_title(way)
-        out.push(Entry { icon: .Globe, title: "Use $title", hint: if city.is_empty() || city == title { "Mullvad" } else { "$city, Mullvad" }, also: grayscale.exits.plain("$title $city VPN"), ask: .Leave(way.clone()) })
+        out.push(Entry { icon: .Globe, title: "Use $title", hint: if city.is_empty() || city == title { "Mullvad" } else { "$city, Mullvad" }, also: "vpn", ask: .Leave(way.clone()) })
     }
     move out
 }
+
+priv fn send_to(peer: tailscale.Peer) -> Entry {
+    Entry { icon: .Send, title: "Send files to ${peer.name}", hint: "Taildrop", ask: .Files(.Send(.Some(peer.id.clone()))) }
+}
+
 pub fn field() -> ui.Id { ui.key("root").child("palette").child("place").child("panel").child("top").child("search").child("field") }
 
 pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<grayscale.Msg>) {

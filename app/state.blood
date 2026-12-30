@@ -446,7 +446,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             focus_when_shown(settings.find_field(), mut cmds)
         }
         .OpenPalette => {
-            s.overlay = .Palette(palette.State.open(s.world, s.choice))
+            s.overlay = .Palette(palette.State.open(s))
             focus_when_shown(palette.field(), mut cmds)
         }
         .ShowOperator => s.overlay = .Operator

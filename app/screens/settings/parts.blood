@@ -101,13 +101,10 @@ pub fn Item.switch(item: Item, prefs: tailscale.Prefs) -> Option<Switch> {
     .Some(Switch { key, on, edit: move edit })
 }
 
-pub fn Item.needs_reading(item: Item) -> bool { item is .Posture | .Offer | .Source | .Stateful | .Relay | .Connector }
-
 pub fn findable(w: grayscale.World) -> Vec<Item> {
     let items: Vec<Item> = []
-    let .Some(prefs) = w.prefs() else { return move items }
     for group in everything(State {}, w, false) {
-        for item in group.items { if item.needs_reading() || item.switch(prefs) is .Some(_) { items.push(item.clone()) } }
+        for item in group.items { if !item.title(w).is_empty() { items.push(item.clone()) } }
     }
     move items
 }
@@ -116,8 +113,9 @@ pub fn turned_words(w: grayscale.World, undo: tailscale.Edit) -> Option<str> {
     let .Some(prefs) = w.prefs() else { return .None }
     for item in findable(w) {
         if item.switch(prefs) is .Some(now) && now.edit == undo {
-            let leaks = item is .Near && now.on && w.uses_vpn()
-            return .Some("Turned ${if now.on { "on" } else { "off" }} “${item.title(w)}”.${if leaks { " DNS requests may leak past Mullvad." } else { "" }}")
+            let words = "Turned ${if now.on { "on" } else { "off" }} “${item.title(w)}”."
+            if item is .Near && now.on && w.uses_vpn() { words = "$words ${grayscale.exits.dns_warning(now.on)}" }
+            return .Some(move words)
         }
     }
     .None
@@ -177,7 +175,7 @@ pub fn Item.words(item: Item, s: State, w: grayscale.World) -> str {
         .SignsOut => signs_out(w)
         .Dns => "Reach devices by name${example(w)}."
         .Routes => shared_words(w)
-        .Near => if w.uses_vpn() { "Printers and such at home keep working, but DNS requests may leak past Mullvad." } else { "Printers and such at home keep working while you use an exit node." }
+        .Near => if w.uses_vpn() && w.prefs() is .Some(prefs) { "Reach printers and other local devices. ${grayscale.exits.dns_warning(prefs.allow_lan)}" } else { "Reach printers and other local devices while you use an exit node." }
         .Offer => offer_words(w)
         .NoNetworks => "Let your tailnet reach a network behind this computer, such as your home."
         .Source => if w.prefs() is .Some(prefs) && prefs.runs_exit_node { "Devices that use this computer as their exit node may lose the internet." } else { "Devices there see who connects instead of this computer. Your router needs a route back." }

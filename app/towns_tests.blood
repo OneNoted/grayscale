@@ -49,12 +49,14 @@ test "each city is one town with its best server" {
     assert town_words(sweden(lost_place))[2] == "Stockholm, Sweden, 1 by sto-1, nowhere"
 }
 
-test "the town in use is lit, also when another of its servers does the work" {
+test "the map keeps the current city lit until the new exit node connects" {
     let s = sweden([server_at("got-1", "Gothenburg", "GOT", 50, true), server_at("got-2", "Gothenburg", "GOT", 20, true), server_at("sto-1", "Stockholm", "STO", 10, true)])
     prefer(mut s, tailscale.Prefs { exit: .Device("got-2") })
     assert town_words(s) == ["Gothenburg, Sweden, 2 by got-1, used", "Stockholm, Sweden, 1 by sto-1"]
-    told(mut s, .Exits(.Use(s.exits.towns[1].way.clone())))
-    s.exits.arrange(s.world)
+    choose(mut s, .City { country: "SE", city: "STO" })
+    assert asked(s).contains(.UseExit { choice: .Device("sto-1"), before: .Device("got-2") })
+    assert [town.used for town in s.exits.towns] == [true, false]
+    settled(mut s, .Device("sto-1"))
     assert [town.used for town in s.exits.towns] == [false, true]
     let unnamed = sweden([])
     assert unnamed.exits.towns.is_empty()

@@ -16,12 +16,13 @@ priv fn draw_window(s: State, mut v: ui.View<Msg>) {
     let t = s.theme.changing(mut v).shown(colour, s.world.column())
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: canvas }) { mut v =>
-        shortcuts(s, mut v)
+        let ways = s.ways_out()
+        shortcuts(ways, mut v)
         v.row("body", ui.Box.fill()) { mut v =>
-            draw_sidebar(s, t, mut v)
+            draw_sidebar(s, ways, t, mut v)
             v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 if s.world.link is .Lost { draw_banner(s, t, mut v) }
-                draw_page(s, t, mut v)
+                draw_page(s, ways, t, mut v)
             }
         }
         draw_overlay(s, t, mut v)
@@ -29,26 +30,26 @@ priv fn draw_window(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn shortcuts(s: State, mut v: ui.View<Msg>) {
+priv fn shortcuts(ways: Vec<Item>, mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
     v.key(.Char { ch: 'k' }, ctrl, .Ask(.OpenPalette))
     v.key(.Char { ch: 'f' }, ctrl, .Ask(.FindDevice))
     v.key(.Char { ch: 'b' }, ctrl, .Ask(.Fold))
-    v.key(.Char { ch: 'e' }, ctrl, .Ask(s.open_ways()))
+    v.key(.Char { ch: 'e' }, ctrl, .Ask(open_ways(ways, via_button())))
     either_way(mut v, '/', ctrl, .Ask(.ShowShortcuts))
     v.key(.Char { ch: 'w' }, ui.Mods { shift: true, ..ctrl }, .Ask(.Quit))
     let screens = screens()
     for i in 0..screens.len() { either_way(mut v, '1' + i.to_u32(), ctrl, .Ask(.Go(screens[i]))) }
 }
 
-priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
+priv fn draw_page(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
     let journey = s.world.journey()
     if journey.has_page() && !s.screen.works_during(journey) {
         v.scope("journey", { move ask => Msg.Ask(move ask) }) { mut v => draw_journey(s.world, journey, t, mut v) }
         return
     }
     match s.screen {
-        .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, s.network, s.settings.update, t, mut v) }
+        .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, ways, s.network, s.settings.update, t, mut v) }
         .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, s.folders, t, mut v) }
         .Exits => v.scope("exits", { move msg => Msg.Exits(move msg) }) { mut v => exits.draw(s.exits, s.world, t, mut v) }
         .Files => draw_files(s, t, mut v)

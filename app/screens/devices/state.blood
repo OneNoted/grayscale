@@ -65,6 +65,7 @@ pub struct State {
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Search { query: str }
+    Type { text: str }
     Find { query: str }
     Seek
     EndSearch

@@ -87,7 +87,7 @@ test "the wheel moves the palette’s list and leaves the choice where it was" {
     let .Palette(state) = s.overlay else { assert false; return }
     assert state.roll.at == 0
     told(mut s, .Palette(.PickCurrent))
-    assert s.screen is .Overview
+    assert s.clipboard == .Some("100.64.0.2")
 }
 
 test "a press picks the line that was drawn, whatever was typed since" {
@@ -96,7 +96,7 @@ test "a press picks the line that was drawn, whatever was typed since" {
     let drawn = state.hits[1]
     told(mut s, .Palette(.Search("jonas")))
     told(mut s, .Palette(.Pick(drawn)))
-    assert s.screen is .Devices
+    assert s.screen is .Exits
     assert s.devices.chosen is .None
 }
 
@@ -104,4 +104,88 @@ test "the palette opens the folders other devices share" {
     let s = searched("shared folders")
     told(mut s, .Palette(.PickCurrent))
     assert s.screen is .Files && s.folders.room() is .None
+}
+
+test "the first actions show this computer, the route, LAN and recent recipients on this account" {
+    let s = sharing()
+    prefer(mut s, tailscale.Prefs { allow_lan: true })
+    s.files.places.receivers = [
+        grayscale.files.Receiver { account: "elsewhere", device: "n7", count: 4 }
+        grayscale.files.Receiver { account: s.world.account(), device: "n6", count: 2 }
+    ]
+    told(mut s, .Ask(.OpenPalette))
+    let .Palette(state) = s.overlay else { assert false; return }
+    assert titles(s)[0..4].to_vec() == ["Copy my IP", "Choose exit node", "Local network access", "Send files"]
+    assert state.entries[state.hits[2]].hint == "On"
+    assert state.entries[state.hits[4]].ask == .Files(.Send(.Some("n6")))
+    assert titles(s).len() == 5 || !(state.entries[state.hits[5]].ask is .Files(.Send(_)))
+}
+
+test "an exact address wins over all prefixes, and device search words also work in the palette" {
+    let status = network(.Running)
+    for i in 0..394u64 { status.peers.push(tailscale.Peer { ips: ["100.64.0.14${i % 10}"], ..device("m$i", "edge-$i", true) }) }
+    status.peers.push(tailscale.Peer { ips: ["100.64.0.14", "fd7a:115c:a1e0::14"], tags: ["tag:build"], ..device("last", "forge", true) })
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    for query in ["100.64.0.14", "FD7A:115C:A1E0::14", "tag:build linux", "forge"] {
+        told(mut s, .Ask(.OpenPalette))
+        told(mut s, .Palette(.Search(query.clone())))
+        assert titles(s)[0] == "forge"
+        told(mut s, .Palette(.PickCurrent))
+        assert s.screen is .Devices && s.devices.chosen == .Some("last")
+        told(mut s, .Ask(.Go(.Overview)))
+    }
+}
+
+test "lan turns on local network access in place even with a device named lantern" {
+    let status = network(.Running)
+    status.peers.push(device("n6", "lantern", true))
+    status.peers[0].name = "attic-nas"
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    prefer(mut s, tailscale.Prefs {})
+    s.jobs.clear()
+    picked(mut s, "lan")
+    assert s.screen is .Overview && s.overlay is .None
+    assert asked(s) == [grayscale.Job.Change { edit: .AllowLan(true), undo: .Some(.AllowLan(false)) }]
+    picked(mut s, "nas")
+    assert s.screen is .Devices && s.devices.chosen == .Some("n2")
+}
+
+test "a simple switch in the palette shows the current value and can be turned back" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { magic_dns: true })
+    s.jobs.clear()
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("magicdns")))
+    let .Palette(state) = s.overlay else { assert false; return }
+    assert state.entries[state.hits[0]].hint == "On"
+    told(mut s, .Palette(.PickCurrent))
+    let job = grayscale.Job.Change { edit: .MagicDns(false), undo: .Some(.MagicDns(true)) }
+    assert asked(s) == [job.clone()]
+    finished(mut s, job, .Changed(tailscale.Prefs { magic_dns: false }))
+    let .Some(toast) = s.toast else { assert false; return }
+    let .Some(undo) = toast.undo else { assert false; return }
+    told(mut s, .Ask(undo.clone()))
+    assert s.world.prefs() is .Some(prefs) && prefs.magic_dns
+}
+
+test "setting aliases open the same item you can find in Settings" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs {})
+    for (query, item) in [("hostname", grayscale.settings.Item.Name), ("operator", .Operator), ("startup", .Login), ("animations", .Motion)] {
+        picked(mut s, query)
+        assert s.screen is .Settings && s.settings.query == item.title(s.world)
+        assert grayscale.settings.groups(s.settings, s.world, false).any { group => group.items.contains(item) }
+    }
+}
+
+test "a whole device name comes before the same word in a longer name" {
+    let status = network(.Running)
+    status.peers[0].name = "attic-nas"
+    status.peers.push(device("another", "nas", true))
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    picked(mut s, "nas")
+    assert s.devices.chosen == .Some("another")
 }

@@ -33,8 +33,6 @@ pub fn World.suggestion(w: World) -> Option<view tailscale.Peer> {
 
 pub fn World.has_vpn(w: World) -> bool { !w.servers().is_empty() }
 
-pub fn World.offers_exit(w: World) -> bool { w.has_vpn() || w.devices().any({ peer => w.can_leave_through(peer) }) }
-
 pub fn World.picked(w: World) -> tailscale.ExitChoice {
     let picked = w.exit_choice()
     for ticket in w.running { if ticket.job is .UseExit { choice, .. } { picked = choice.clone() } }
@@ -142,7 +140,7 @@ pub fn World.via(w: World) -> str {
     }
 }
 
-pub fn World.uses_vpn(w: World) -> bool { w.picked_node() is .Some(node) && w.server(node.id) is .Some(_) }
+pub fn World.uses_vpn(w: World) -> bool { w.exit_node() is .Some(node) && w.server(node.id) is .Some(_) }
 
 pub struct Trouble { pub cause: str, pub words: str, pub verb: str, pub way: Way }
 

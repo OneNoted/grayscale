@@ -38,11 +38,18 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - Say a thing once on a screen.
 - A short explanation shows when you point at the thing it explains, or is simply there. It is never behind a click. A problem always explains itself.
 
-## Sidebar
+## Connection
 
-- The top is the connection: the mark, the tailnet, its state and the switch. Nothing is more important.
-- It folds to icons with its own control at the bottom or with Ctrl B, and stays that way next time. In a narrow window it is always folded.
+- The connection switch stays visible when the sidebar folds. The mark has no action. The tailnet name opens Accounts. The line below it opens the same exit choices as Overview and Ctrl E.
+- A map dot shows where to look. Clicking one brings the city into view. Choosing its row changes the route.
+- Show the route Tailscale has confirmed while a new one connects. Keep Local network access above the results, even during a search.
+- Fold the sidebar with its bottom control or Ctrl B. It stays that way next time. In a narrow window it is always folded.
 - A number appears only when something waits for you.
+
+## Search
+
+- Ctrl K starts with what you can do here. Show current values beside the actions. Enter flips a simple switch in place. If the switch is out of sight, say what changed and offer Undo. Open Settings first when a choice needs explanation or has no Undo.
+- A name or an address should find the same device in Ctrl K and Devices. In Devices, typing from a row starts a search. Tab goes to the row’s actions.
 
 ## Motion
 

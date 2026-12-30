@@ -33,7 +33,6 @@ fn lines(s: grayscale.State) -> Vec<str> {
         .NoNodes => "no nodes"
         .Nothing => "nothing"
         .More(count) => "$count more"
-        .NearYou => "near you"
         .TellMe => "tell me"
         .Offer(on) => if on { "offered" } else { "offer" }
     } for row in s.exits.rows]
@@ -337,7 +336,7 @@ test "the places used last come before the long list, and stay put while choosin
     assert !lines(s).contains("Gothenburg: Sweden")
     told(mut s, .Ask(.Go(.Exits)))
     let at = lines(s).view_of().find_index({ line => line == "# Quick choices" }) ?? 9
-    assert at == 1 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "# Your own devices"
+    assert at == 1 && lines(s)[at + 1] == "Gothenburg: Sweden" && lines(s)[at + 2] == "tell me"
     let before = lines(s)
     choose(mut s, .Country("FI"))
     settled(mut s, .Device("fi-hel-wg-001"))
@@ -354,14 +353,14 @@ test "the quick switch offers what is in use, what was used and what is closest"
         settled(mut s, choice)
     }
     let items = s.ways_out()
-    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Tailscale’s pick", "Local network access"]
+    assert [item.words.clone() for item in items] == ["Straight to the internet", "Sweden", "amsterdam-exit", "Tailscale’s pick", "Choose an exit node…", "Local network access"]
     assert [item.words.clone() for item in items if item.chosen] == ["Sweden"]
 }
 
-test "the quick switch lets this computer reach its local network, only while an exit node is in use" {
+test "local network access is available before a route is chosen and stays in sync" {
     let s = vpn()
     prefer(mut s, tailscale.Prefs {})
-    assert !s.ways_out().any({ item => item.on is .Some(_) })
+    assert s.ways_out().any({ item => item.on == .Some(false) })
     prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
     s.jobs.clear()
     let ways = s.ways_out()
@@ -379,12 +378,15 @@ test "letting the local network in while Mullvad is on says what may leak, where
     s.screen = .Overview
     let used = tailscale.Prefs { exit: .Device("se-got-wg-002") }
     prefer(mut s, used.clone())
+    let near = grayscale.settings.Item.Near
+    assert near.words(s.settings, s.world).contains("If you turn this on, DNS requests may leak past Mullvad.")
     s.jobs.clear()
     told(mut s, .Ask(.Change(.AllowLan(true))))
     let job = asked(s)[0].clone()
     finished(mut s, job, .Changed(tailscale.Prefs { allow_lan: true, ..used.clone() }))
     let .Some(toast) = s.toast.clone() else { assert false; return }
     assert toast.words == "Turned on “Local network access”. DNS requests may leak past Mullvad."
+    assert near.words(s.settings, s.world).ends_with(". DNS requests may leak past Mullvad.")
 }
 
 test "a menu closes when Tailscale refuses its switch, so it never covers the explanation" {
@@ -413,8 +415,9 @@ test "the options come before the long list of Mullvad" {
     let s = vpn()
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })
     let all = lines(s)
-    let options = all.find_index({ line => line == "# While it’s on" }) ?? 99
-    assert all[options - 1] == "offer" && all[options + 1..options + 4].to_vec() == ["near you", "tell me", "# Mullvad"]
+    let vpn = all.find_index({ line => line == "# Mullvad" }) ?? 0
+    let before = all[0..vpn].to_vec()
+    assert before.contains("tell me") && before.contains("offer")
 }
 
 test "a country opens and closes in place, and scrolling ends the motion" {
@@ -567,14 +570,14 @@ test "every row has a place of its own, at any width" {
     }
 }
 
-test "Right opens a country, then walks to the column beside it, and Left comes back" {
+test "Right moves from quick choices to the devices beside them and Left comes back" {
     let s = on_map(vpn())
     s.world.window.w = 1400.0
     prefer(mut s, tailscale.Prefs { host_name: "workbench" })
-    let at = s.exits.rows.find_index({ row => row is .Device { .. } }) ?? 0
+    let at = s.exits.rows.find_index({ row => row is .Place(_) }) ?? 0
     s.exits.at = .Some(at)
     told(mut s, .Exits(.Spread(true)))
-    assert s.exits.rows[s.exits.at ?? 0] is .NearYou
+    assert s.exits.rows[s.exits.at ?? 0] is .Device { .. }
     told(mut s, .Exits(.Spread(false)))
     assert s.exits.at == .Some(at)
 }
@@ -696,4 +699,16 @@ test "measuring ends when the exit nodes are left or the window closes, and star
         told(mut s, .Exits(.Measure))
         assert asked(s).any { job => job is .Exits(.Measure { .. }) }
     }
+}
+
+test "the map and the LAN warning follow the confirmed exit while another one connects" {
+    let s = on_map(vpn())
+    prefer(mut s, tailscale.Prefs { exit: .Device("fi-hel-wg-001"), allow_lan: true })
+    choose(mut s, .Device("n4"))
+    assert grayscale.exits.headline(s.world).title.contains("Helsinki")
+    assert s.world.uses_vpn()
+    assert [town.name.clone() for town in s.exits.towns if town.used] == ["Helsinki"]
+    assert s.ways_out().any({ item => item.words == "amsterdam-exit" && !item.note.is_empty() })
+    settled(mut s, .Device("n4"))
+    assert !s.world.uses_vpn() && !s.exits.towns.any({ town => town.used })
 }

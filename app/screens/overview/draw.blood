@@ -1,18 +1,14 @@
 namespace grayscale.overview
 
-pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, update: grayscale.settings.Check, t: grayscale.Theme, mut v: ui.View<Msg>) {
+pub fn draw(s: State, w: grayscale.World, ways: Vec<grayscale.Item>, network: grayscale.network.State, update: grayscale.settings.Check, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
     let exit = grayscale.exits.now(w)
     let gap: f32 = if room.height < 800.0 { 16.0 } else { 24.0 }
     let span = w.span(mut v)
     t.wide_page(mut v, room, title(w), exit.words, gap, { mut v =>
         if w.exit_phase() is .Busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
-        let picked = !(w.picked() is .Direct)
-        let items = [grayscale.Item { words: if picked { "Change exit node…" } else { "Choose an exit node…" }, ask: .BrowseExits }].to_vec()
-        if picked { items.push(grayscale.Item { words: "Stop using it", ask: .Leave(.Straight) }) }
-        if grayscale.exits.near_switch(w) is .Some(near) { items.push(move near) }
-        let name = if picked { grayscale.shortened(mut v, w.via(), grayscale.Type.Label.font(), 142.0) } else { "No exit node" }
-        t.value(mut v, "exit", grayscale.Value { words: name, kind: .Label, ink: if picked { w.way_ink() } else { .Secondary }, name: "Exit node", icon: .Some(.Exit) }, .Right, 236.0, items)
+        let name = if exit.choice { grayscale.shortened(mut v, exit.title, grayscale.Type.Label.font(), 142.0) } else { "No exit node" }
+        t.value(mut v, "exit", grayscale.Value { words: name, kind: .Label, ink: if exit.choice { w.way_ink() } else { .Secondary }, name: "Exit node", icon: .Some(.Exit) }, .Right, 260.0, ways)
     }) { mut v =>
         v.col("body", ui.Box { gap: gap + 8.0 }) { mut v =>
             draw_warnings(w, t, mut v)
