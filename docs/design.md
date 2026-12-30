@@ -10,6 +10,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 - The row is the control. Clicking a row does the obvious thing: choose this exit node, look at this file, open this device.
 - Anything else you can do to a row appears on its right when you point at it or move to it with the keyboard. It is an icon or a plain word, never a box. The same actions are in the row's right-click menu.
+- In Devices, reserve room for Copy and More even on the narrowest row. Show them on the open row as well as the one under the pointer or keyboard focus. Keep the numbers still.
 - A button with a filled shape commits something you have typed or chosen, such as Share or Connect. A screen has one at most, and often none.
 - A word in the accent colour is an action. A word followed by a small chevron is a value you can change, such as "Downloads" or "My tailnet".
 - The chosen row has a check and the accent colour. It has no button that says so.

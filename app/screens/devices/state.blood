@@ -52,7 +52,7 @@ pub struct State {
     pub order: Order = .Name
     pub unfolded: bool = false
     pub chosen: Option<str> = .None
-    pub last: str = ""
+    pub cursor: Option<str> = .None
     pub tags: Vec<(str, u64)> = []
     pub counts: Vec<u64> = []
     pub lines: Vec<Line> = []

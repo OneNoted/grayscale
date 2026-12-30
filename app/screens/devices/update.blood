@@ -10,41 +10,50 @@ pub fn stands_beside(w: grayscale.World) -> bool { w.page_width() >= 760.0 }
 
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {
-        .Ask(ask) => return [move ask]
-        .Search(query) => s.search(move query, w)
-        .Find(query) => { s.chosen = .None; s.filter = .All; s.whose = .Anyone; s.search(move query, w); return [.Focus(field())] }
-        .Seek => { if !stands_beside(w) { s.chosen = .None }; return [.Focus(field())] }
-        .EndSearch => { s.search("", w); return [.Focus(field())] }
-        .Enter => if s.row_of_chosen(w) is .None && !s.rows.is_empty() {
-            let first = w.devices()[s.rows[0]].id.clone()
-            s.choose(first, w)
+        .Ask(ask) => {
+            if ask is .Hold(id) { s.follow_focus(id, w) }
+            return [move ask]
         }
-        .Browse(filter) => { s.chosen = .None; s.query = ""; s.whose = .Anyone; return update(mut s, .Show(filter), w) }
-        .Show(filter) => { s.filter = filter; return s.begin_again(w) }
-        .Narrow(whose) => { s.whose = move whose; return s.begin_again(w) }
-        .Sort(order) => { s.order = order; return s.begin_again(w) }
+        .Search(query) => { s.query = move query; s.begin_again(w); return [] }
+        .Find(query) => { s.chosen = .None; s.filter = .All; s.whose = .Anyone; s.query = move query }
+        .Seek => { s.cursor = .None; if !stands_beside(w) { s.chosen = .None }; return [.Focus(field())] }
+        .EndSearch => s.query = ""
+        .Enter => {
+            if s.rows.is_empty() { return [] }
+            let device = (s.cursor ?? w.devices()[s.rows[0]].id).clone()
+            s.choose(device, w)
+            return []
+        }
+        .Browse(filter) => { s.chosen = .None; s.query = ""; s.whose = .Anyone; s.filter = filter }
+        .Show(filter) => s.filter = filter
+        .Narrow(whose) => s.whose = move whose
+        .Sort(order) => s.order = order
         .Unfold => { s.unfolded = !s.unfolded; s.arrange(w); return [.Focus(field())] }
         .Choose(device) => {
             if s.chosen is .Some(open) && open == device { s.chosen = .None } else { s.choose(device, w) }
             return [.Focus(field())]
         }
-        .Close => if s.chosen is .Some(_) { s.chosen = .None; return [.Focus(field())] } else if !s.query.is_empty() { return update(mut s, .EndSearch, w) }
-        .Step(by) => s.step(by, w)
-        .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
+        .Close => {
+            if s.chosen is .Some(id) {
+                let back = (s.cursor ?? id).clone()
+                s.chosen = .None
+                if s.row_of(back, w) is .Some(row) { s.show(row) }
+                return [.Focus(row_id(back))]
+            }
+            if s.query.is_empty() { return [] }
+            s.query = ""
+        }
+        .Step(by) => return s.step(by, w)
+        .Scroll(dy) => { let _ = s.list.scroll_by(dy); return [] }
     }
-    []
-}
-
-priv fn State.begin_again(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
-    s.arrange(w)
-    s.to_top()
+    s.begin_again(w)
     [.Focus(field())]
 }
 
-priv fn State.search(mut s: State, move query: str, w: grayscale.World) {
-    s.query = move query
+priv fn State.begin_again(mut s: State, w: grayscale.World) {
+    s.cursor = .None
     s.arrange(w)
-    s.to_top()
+    let _ = s.list.scroll_to(0)
 }
 
 pub fn State.arrange(mut s: State, w: grayscale.World) {
@@ -71,7 +80,8 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     }
     s.list.view = ui.engine.units(list_height(w))
     let _ = s.list.scroll_to(offset)
-    if s.chosen is .Some(id) && w.device(id) is .None { s.chosen = .None }
+    if s.chosen is .Some(id) && s.row_of(id, w) is .None { s.chosen = .None }
+    if s.cursor is .Some(id) && s.row_of(id, w) is .None { s.cursor = .None }
 }
 
 priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {
@@ -91,13 +101,25 @@ priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {
     s.rows = move rows
 }
 
-priv fn State.to_top(mut s: State) { let _ = s.list.scroll_to(0) }
+pub fn row_id(device: str) -> ui.Id {
+    grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list").child(device)
+}
 
-pub fn State.choose(mut s: State, device: str, w: grayscale.World) {
-    if w.device(device) is .None { return }
+priv fn State.follow_focus(mut s: State, id: ui.Id, w: grayscale.World) {
+    let at = s.list.shown()
+    for i in at.first..at.end {
+        let .Device(index) = s.lines[i] else { continue }
+        let device = w.devices()[index].id
+        let side = row_id(device).child("main").child("side")
+        if id == side || id == side.child("buttons") { s.cursor = .Some(device.clone()); return }
+    }
+}
+
+priv fn State.choose(mut s: State, device: str, w: grayscale.World) {
+    let .Some(row) = s.row_of(device, w) else { return }
     s.chosen = .Some(device.clone())
-    s.last = device.clone()
-    s.show_chosen(w)
+    s.cursor = .Some(device.clone())
+    s.show(row)
 }
 
 pub fn State.reveal(mut s: State, device: str, w: grayscale.World) {
@@ -109,26 +131,26 @@ pub fn State.reveal(mut s: State, device: str, w: grayscale.World) {
     s.choose(device, w)
 }
 
-priv fn State.row_of_chosen(s: State, w: grayscale.World) -> Option<u64> {
-    let .Some(id) = s.chosen else { return .None }
+priv fn State.row_of(s: State, id: str, w: grayscale.World) -> Option<u64> {
     let devices = w.devices()
     for row in 0..s.rows.len() { if devices[s.rows[row]].id == id { return .Some(row) } }
     .None
 }
 
-priv fn State.step(mut s: State, by: i64, w: grayscale.World) {
-    if s.rows.is_empty() { return }
+priv fn State.step(mut s: State, by: i64, w: grayscale.World) -> Vec<grayscale.Ask> {
+    if s.rows.is_empty() { return [] }
     let last = s.rows.len().to_i64() - 1
-    let to = match s.row_of_chosen(w) {
+    let to = match s.row_of(s.cursor ?? "", w) {
         .Some(row) => std.num.clamp(row.to_i64() + by, 0, last)
         .None => if by > 0 { 0 } else { last }
     }
-    let device = w.devices()[s.rows[to.to_u64()]].id.clone()
-    s.choose(device, w)
+    let device = w.devices()[s.rows[to.to_u64()]].id
+    s.cursor = .Some(device.clone())
+    s.show(to.to_u64())
+    [.Focus(row_id(device))]
 }
 
-priv fn State.show_chosen(mut s: State, w: grayscale.World) {
-    let .Some(row) = s.row_of_chosen(w) else { return }
+priv fn State.show(mut s: State, row: u64) {
     let height = ui.engine.units(grayscale.TABLE_ROW)
     let top = s.places[row].to_i64() * height
     let above = if row == 0 || s.places[row - 1] + 1 < s.places[row] { top - height } else { top }

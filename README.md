@@ -30,7 +30,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.
 - **Send and receive files** with Taildrop. What arrives is shown as pictures before you save it, and saving never overwrites a file you already have.
 - **Open the folders your devices share** with Taildrive, with a photo grid, a viewer and coloured code. Share one of yours, with a warning if it holds something private.
-- **Find a device** by name, tag, owner or address. Copy its addresses, send it a file, or open a terminal on it.
+- **Find a device** by name, tag, owner or address. Move with the arrow keys and press <kbd>Enter</kbd> for details. Right-click a row or use its menu to copy an address, send a file or open a terminal.
 - **See how your network connects,** as a map where closer is faster, with a plain answer about your router, relays and direct connections.
 - **Set up Tailscale without commands:** DNS, shared networks, SSH, relaying, app connectors, or this computer as an exit node.
 - **Search for anything** with <kbd>Ctrl</kbd> <kbd>K</kbd>: a device, a place, a screen, a setting or an action. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.

@@ -46,9 +46,11 @@ test "the keyboard walks the device list and closes the details" {
     assert s.screen is .Devices
     press(mut w, mut s, .Down, ui.Mods {})
     press(mut w, mut s, .Down, ui.Mods {})
+    assert s.devices.chosen is .None && w.focused() == grayscale.devices.row_id("n2")
+    press(mut w, mut s, .Enter, ui.Mods {})
     assert s.devices.chosen == .Some("n2")
     press(mut w, mut s, .Escape, ui.Mods {})
-    assert s.devices.chosen is .None
+    assert s.devices.chosen is .None && w.focused() == grayscale.devices.row_id("n2")
 }
 
 test "Tab walks the sidebar before it can reach the switch" {
@@ -235,7 +237,7 @@ test "the keys in the details work, and Ctrl C leaves typed words alone" {
     assert asked(s) == [grayscale.Job.OpenTerminal { host: "100.64.0.2", own: "" }]
     s.clipboard = .None
     told(mut s, .Devices(.Search("na")))
-    told(mut s, .Devices(.Choose("n2")))
+    assert s.devices.chosen == .Some("n2")
     w.invalidate()
     wait(mut w, mut s)
     press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
@@ -705,15 +707,16 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
 test "the actions of a device are reached with the keyboard, and Escape goes back to the device" {
     let s = crowd()
     let w = opened(mut s)
-    let row = grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list").child("n4")
+    let row = grayscale.devices.row_id("n4")
     let more = row.child("main").child("side").child("buttons").child("more").child("button")
     assert w.rect_of(row) is .Some(_) && w.rect_of(more) is .None
-    focused(mut w, mut s, row)
+    press(mut w, mut s, .Down, ui.Mods {})
     wait(mut w, mut s)
     assert w.rect_of(more) is .Some(_)
-    focused(mut w, mut s, more)
-    for _ in 0..3 { wait(mut w, mut s) }
-    assert w.rect_of(more) is .Some(_)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Tab, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == more
     press(mut w, mut s, .Enter, ui.Mods {})
     for _ in 0..3 { wait(mut w, mut s) }
     assert s.theme.open == row.child("main").child("side")
@@ -936,4 +939,64 @@ test "nothing on the exit node page changes column when the sidebar folds" {
         }
         assert sides[0] == sides[1]
     }
+}
+
+test "filtering out the open device removes its actions and shortcuts at once" {
+    let status = network(.Running)
+    status.peers[0].runs_ssh = true
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    told(mut s, .Ask(.Reveal("n2")))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let detail = grayscale.page_id().child("devices").child("page").child("detail")
+    assert w.rect_of(detail) is .Some(_)
+    let ctrl = ui.Mods { cmd: true }
+    press(mut w, mut s, .Char { ch: 'f' }, ctrl)
+    typed_text(mut w, mut s, "ipad")
+    assert names(s) == ["ipad"]
+    assert w.rect_of(detail) is .None
+    press(mut w, mut s, .Enter, ctrl)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    press(mut w, mut s, .Char { ch: 'c' }, ctrl)
+    assert s.clipboard is .None && !asked(s).any({ job => job is .OpenTerminal { .. } })
+}
+
+test "the menu still opens when the device list has no room for traffic" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 992.0, h: 720.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Reveal("n2")))
+    let w = ui.Scene.open<grayscale.Msg>(1024, 992.0, 720.0)
+    wait(mut w, mut s)
+    let row = grayscale.devices.row_id("n4")
+    let chosen = grayscale.devices.row_id("n2").child("main").child("side").child("buttons")
+    assert w.rect_of(chosen.child("more").child("button")) is .Some(_)
+    let more = row.child("main").child("side").child("buttons").child("more").child("button")
+    let rect = w.rect_of(row) ?? ui.Rect.zero()
+    assert rect.w > 0.0 && rect.w < 420.0
+    feed(mut w, mut s, .Move { x: rect.x + 60.0, y: rect.y + 16.0 })
+    wait(mut w, mut s)
+    let button = w.rect_of(more) ?? ui.Rect.zero()
+    assert button.w >= 30.0 && button.right() <= rect.right()
+    click(mut w, mut s, button.x + 15.0, button.y + 15.0)
+    wait(mut w, mut s)
+    assert w.rect_of(grayscale.menu_item_id(s.theme.open, 0)) is .Some(_)
+}
+
+test "walking to another row never runs a shortcut on the open device" {
+    let status = network(.Running)
+    status.peers[0].runs_ssh = true
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    told(mut s, .Ask(.Reveal("n2")))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    focused(mut w, mut s, grayscale.devices.row_id("n4"))
+    let ctrl = ui.Mods { cmd: true }
+    press(mut w, mut s, .Char { ch: 'c' }, ctrl)
+    press(mut w, mut s, .Enter, ctrl)
+    assert s.clipboard is .None && !asked(s).any({ job => job is .OpenTerminal { .. } })
+    assert s.devices.chosen == .Some("n2")
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert w.focused() == grayscale.devices.row_id("n2")
 }
