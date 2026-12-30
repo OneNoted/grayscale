@@ -16,7 +16,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
         .Review => {
             s.selected = []
             s.reviewing = !s.reviewing
-            if s.reviewing { return [.FocusSoon(review_action("all"))] }
+            if s.reviewing { return [.FocusSoon(s.review_action(w))] }
         }
         .Select(entry) => {
             if s.selected.contains(entry) { s.selected.retain { other => other != entry } }
@@ -77,7 +77,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
         .Close => {
             let review = s.dialog is .Stop(_)
             s.dialog = .None
-            if review { return [.FocusSoon(review_action(if s.selected.is_empty() { "all" } else { "stop" }))] }
+            if review { return [.FocusSoon(s.review_action(w))] }
         }
         .Within(within) => {
             s.selected = []
@@ -89,7 +89,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
         .ShowEmpty => {
             s.show(.Shares)
             s.reviewing = true
-            return [.Go(.Serve), .FocusSoon(review_action("all"))]
+            return [.Go(.Serve), .FocusSoon(s.review_action(w))]
         }
         .ShareApp { number, program } => {
             if s.changing { return [] }

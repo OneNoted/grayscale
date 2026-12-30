@@ -56,7 +56,11 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
                     if s.tab is .Local || !(s.within is .Everything) {
                         draw_local(s, g, w, t, width, mut v)
                         if readable && g.local() == 0 && g.facing.is_empty() && (s.within is .Everything || g.open() == 0) && !s.reviewing {
-                            t.remark(mut v, "none", if !s.query.is_empty() { "No matches." } else if s.within is .Everything { "No other ports or folders." } else { "No matches for this audience." })
+                            if steps[2].sure {
+                                t.remark(mut v, "none", if !s.query.is_empty() { "No matches." } else if s.within is .Everything { "No other ports or folders." } else { "No matches for this audience." })
+                            } else if !w.watch.failed {
+                                t.remark(mut v, "partial", if !s.query.is_empty() || !(s.within is .Everything) { "No matches among the ports and folders Grayscale could check." } else { "No ports or folders found in the partial check." })
+                            }
                         }
                     } else if apps && !beside && !s.reviewing { draw_ports("apps", "Running, not shared", g.apps, s, w, t, width, mut v) }
                     if connected && s.tab is .Shares { draw_limits(w, t, mut v) }

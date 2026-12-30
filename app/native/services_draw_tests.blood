@@ -211,3 +211,65 @@ test "when Tailscale is off the main list shows local programs without offering 
     let row = apps.child("grid").index(0).child(app.key()).child("main")
     assert w.rect_of(row.child("name")).is_some() && w.rect_of(row.child("actions").child("share")).is_none()
 }
+
+test "the full path distinguishes two served folders with the same name" {
+    let a = tailscale.Served { target: .Folder("/srv/public/docs"), ..shared(443, "/", false) }
+    let b = tailscale.Served { target: .Folder("/srv/team/docs"), ..shared(8443, "/", false) }
+    let s = showing([a.clone(), b.clone()], report_of([]))
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("/srv/public/docs")))
+    let w = opened(mut s)
+    assert w.rect_of(share_row(a)).is_some() && w.rect_of(share_row(b)).is_none()
+    told(mut s, .Serve(.Search("docs")))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(share_row(a)).is_some() && w.rect_of(share_row(b)).is_some()
+}
+
+test "an incomplete port check hides only the port count and never claims the list is empty" {
+    let page = content("serve")
+    let tabs = page.child("tools").child("tabs")
+    let left = page.child("main").child("left")
+    let none = left.child("lists").child("none")
+    for failed in [false, true] {
+        let s = showing([shared(443, "/", false)], exposure.Report { things: [], unseen: [.OpenPorts] })
+        if failed { s.world.watch.failed = true; s.world.watch.exposed = .None }
+        told(mut s, .Serve(.Show(.Local)))
+        let w = opened(mut s)
+        assert w.rect_of(tabs.index(0).child("count")).is_some()
+        assert w.rect_of(tabs.index(1).child("count")).is_none()
+        assert w.rect_of(tabs.index(2).child("count")).is_some()
+        let warning = if failed { left.child("unread") } else { left.child("lists").child("partial") }
+        assert w.rect_of(none).is_none() && w.rect_of(warning).is_some()
+        s.world.watch.failed = false
+        s.world.watch.exposed = .Some(report_of([]))
+        w.invalidate()
+        wait(mut w, mut s)
+        assert w.rect_of(tabs.index(1).child("count")).is_some() && w.rect_of(none).is_some()
+        assert w.rect_of(warning).is_none()
+    }
+}
+
+test "closing Stop keeps focus in Services when the checked address can no longer be stopped" {
+    let group = content("serve").child("main").child("left").child("lists").child("empty")
+    for cause in ["removed", "offline", "unreadable"] {
+        let s = looked_at([shared(8443, "/", false)], [])
+        told(mut s, .Serve(.ShowEmpty))
+        told(mut s, .Serve(.SelectAll))
+        let w = opened(mut s)
+        focused(mut w, mut s, group.child("head").child("stop"))
+        press(mut w, mut s, .Enter, ui.Mods {})
+        wait(mut w, mut s)
+        assert s.serve.dialog is .Stop(false)
+        if cause == "removed" { finished(mut s, .Serve(.Read), .Serve(.Shares([]))) }
+        else if cause == "offline" { lost(mut s, .Offline) }
+        else { finished(mut s, .Serve(.Read), .Serve(.Unread("Tailscale took too long to answer."))) }
+        w.invalidate()
+        wait(mut w, mut s)
+        press(mut w, mut s, .Escape, ui.Mods {})
+        wait(mut w, mut s)
+        let back = if cause == "unreadable" { content("serve").child("tools").child("tabs").index(0) } else { group.child("title").child("done") }
+        assert s.serve.dialog is .None && w.rect_of(back).is_some()
+        assert w.focused() == back
+    }
+}

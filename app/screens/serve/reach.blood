@@ -65,9 +65,9 @@ priv fn draw_tools(s: State, totals: [u64], steps: [Step], t: grayscale.Theme, w
     let tabs = [Tab.Shares, .Local, .Tailnet]
     let chosen = tabs.find_index({ tab => tab == s.tab }) ?? 0
     let labels = ["Shares", if width < 400.0 { "Ports" } else { "Ports and folders" }, if narrow { "Tailnet" } else { "Tailnet services" }]
-    let counts = if s.shares is .Failed(_) { totals[0..0] } else if narrow { totals[0..1] } else { totals }
+    let counted = [steps[1].sure, !narrow && steps[2].sure, !narrow]
     v.row("tools", ui.Box { min_h: 34.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
-        t.counted_tabs(mut v, "tabs", labels, counts, chosen) { i => .Show(tabs[i]) }
+        t.counted_tabs(mut v, "tabs", labels, { i => if counted[i] { .Some(totals[i]) } else { .None } }, chosen) { i => .Show(tabs[i]) }
         v.space()
         if !(s.tab is .Tailnet) {
             let items = [grayscale.Item { words: "All audiences", chosen: s.within is .Everything, ask: .Serve(.Within(.Everything)) }].to_vec()

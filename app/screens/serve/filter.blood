@@ -4,7 +4,12 @@ fn content() -> ui.Id { grayscale.page_id().child("serve").child("scroll").child
 
 fn search_field() -> ui.Id { content().child("find").child("search").child("field") }
 
-fn review_action(key: str) -> ui.Id { content().child("main").child("left").child("lists").child("empty").child("head").child(key) }
+fn State.review_action(s: State, w: grayscale.World) -> ui.Id {
+    if s.shares is .Failed(_) { return content().child("tools").child("tabs").index(0) }
+    let group = content().child("main").child("left").child("lists").child("empty")
+    if s.eligible(w).is_empty() { return group.child("title").child("done") }
+    group.child("head").child(if s.selected.is_empty() { "all" } else { "stop" })
+}
 
 fn State.show(mut s: State, tab: Tab) {
     s.tab = tab
@@ -28,7 +33,8 @@ fn State.matches(s: State, share: Share, w: grayscale.World) -> bool {
     }
     if s.query.is_empty() { return true }
     let entry = share.entry
-    let words = "${shared_name(share)} ${url(entry, w)} ${named(entry.target)} ${share.about.program} ${share.about.folder} ${who_can(share)}"
+    let target = match entry.target { .Folder(path) => path.clone(), _ => named(entry.target) }
+    let words = "${shared_name(share)} ${url(entry, w)} $target ${share.about.program} ${share.about.folder} ${who_can(share)}"
     std.text.lower(words).contains(std.text.lower(s.query.trim()))
 }
 
