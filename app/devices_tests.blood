@@ -23,7 +23,7 @@ test "talking devices come first, and signed out ones are last and folded" {
     assert headings(s) == ["Talking now 1", "Online 3", "Offline 2", "Signed out 1"]
     assert names(s) == ["tower", "amsterdam-exit", "nas", "workbench", "ipad", "jonas-laptop"]
     told(mut s, .Devices(.Step(-1)))
-    assert s.devices.chosen == .Some("n3")
+    assert s.devices.cursor == .Some("n3")
     told(mut s, .Devices(.Unfold))
     assert names(s)[6] == "old-pi"
     told(mut s, .Devices(.Unfold))
@@ -50,18 +50,19 @@ test "the filters count what the search and the tag leave over" {
     assert names(s) == ["old-pi"] && s.devices.whose == .Anyone
     assert headings(s).is_empty()
     told(mut s, .Devices(.Step(1)))
-    assert s.devices.chosen == .Some("n7") && s.devices.list.shown().first == 0
+    assert s.devices.cursor == .Some("n7") && s.devices.list.shown().first == 0
 }
 
 test "columns leave a table in a fixed order, and its width is always used up" {
-    for width in [364.0f32, 444.0, 608.0, 744.0, 804.0, 1104.0, 1600.0] {
+    for width in [336.0f32, 364.0, 408.0, 474.0, 560.0, 608.0, 640.0, 744.0, 780.0, 980.0, 1104.0, 1600.0] {
         let sum: f32 = 0.0
         for cell in grayscale.devices.widths(width) { assert cell >= 0.0; sum += cell }
         assert std.f32.abs(sum - width) < 0.01
     }
-    let shown = [[cell > 0.0 for cell in grayscale.devices.widths(width)] for width in [608.0f32, 744.0]]
-    assert shown[0] == [true, true, true, true, true, false, false, true, false]
-    assert shown[1] == [true, true, true, true, true, true, true, true, false]
+    let short = grayscale.devices.widths(608.0)
+    let wide = grayscale.devices.widths(804.0)
+    assert short[5] == 0.0 && short[6] == 0.0 && short[7] > 0.0
+    assert wide[5] > 0.0 && wide[6] > 0.0 && wide[8] == 0.0
 }
 
 test "search matches names, owners, tags and addresses" {
@@ -107,16 +108,16 @@ test "last seen puts online devices first, then the most recent" {
 test "arrow keys walk the list and stop at its ends" {
     let s = connected()
     told(mut s, .Devices(.Step(1)))
-    assert s.devices.chosen == .Some("n4")
+    assert s.devices.cursor == .Some("n4")
     told(mut s, .Devices(.Step(1)))
-    assert s.devices.chosen == .Some("n2")
+    assert s.devices.cursor == .Some("n2")
     told(mut s, .Devices(.Step(50)))
-    assert s.devices.chosen == .Some("n3")
+    assert s.devices.cursor == .Some("n3")
     told(mut s, .Devices(.Step(1)))
-    assert s.devices.chosen == .Some("n3")
+    assert s.devices.cursor == .Some("n3")
 }
 
-test "the chosen row scrolls into view in a long list" {
+test "the cursor scrolls into view in a long list" {
     let status = network(.Running)
     for i in 0..400u64 { status.peers.push(device("m${i}", "edge-${i + 1000}", true)) }
     let s = grayscale.State {}
@@ -163,4 +164,47 @@ test "a kind of connection finds the devices that have it, from any screen" {
     told(mut s, .Ask(.Devices(.Find("through a relay"))))
     assert s.screen is .Devices
     assert names(s) == ["lantern"]
+}
+
+test "only a device in the results can stay open" {
+    let s = connected()
+    told(mut s, .Ask(.Reveal("n2")))
+    told(mut s, .Devices(.Search("storage")))
+    assert s.devices.chosen == .Some("n2")
+    told(mut s, .Devices(.Search("ipad")))
+    assert s.devices.chosen is .None
+    told(mut s, .Devices(.EndSearch))
+    assert s.devices.chosen is .None
+    told(mut s, .Devices(.Choose("n2")))
+    told(mut s, .Devices(.Narrow(.Mine)))
+    assert s.devices.chosen is .None
+    told(mut s, .Devices(.Choose("n2")))
+    assert s.devices.chosen is .None
+    told(mut s, .Ask(.Reveal("n2")))
+    told(mut s, .Devices(.Show(.Offline)))
+    assert s.devices.chosen is .None
+}
+
+test "folding signed out devices or going offline closes details that leave the list" {
+    let s = grayscale.State {}
+    synced(mut s, busy_network())
+    told(mut s, .Ask(.Reveal("n7")))
+    told(mut s, .Devices(.Unfold))
+    assert s.devices.chosen is .None
+    told(mut s, .Devices(.Show(.Online)))
+    told(mut s, .Devices(.Choose("n2")))
+    let changed = busy_network()
+    changed.peers[0].online = false
+    synced(mut s, move changed)
+    assert s.devices.chosen is .None
+}
+
+test "moving through a small window leaves the list open until Enter" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Devices(.Step(1)))
+    told(mut s, .Devices(.Step(1)))
+    assert s.devices.chosen is .None
+    told(mut s, .Devices(.Enter))
+    assert s.devices.chosen == .Some("n2")
 }

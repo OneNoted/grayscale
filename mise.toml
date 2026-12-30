@@ -15,14 +15,7 @@ run = "blood load ."
 [tasks."test:app"]
 description = "Test the interface and its state"
 depends = ["sync"]
-run = """
-for part in 0 1 2 3; do
-  blood --frozen test $(ls app/*_tests.blood | grep -v fixtures | awk "NR % 4 == $part") --engine vm &
-  running="$running $!"
-done
-for shard in $running; do wait "$shard" || failed=1; done
-exit "${failed:-0}"
-"""
+run = "env -u DISPLAY -u WAYLAND_DISPLAY LIBRARY_PATH=$PWD/app/vendor/lib blood --frozen test $(ls app/*_tests.blood | grep -v fixtures)"
 
 [tasks."test:client"]
 description = "Test the Tailscale client against the pretend daemon, and the packages beside it"
