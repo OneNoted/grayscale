@@ -69,7 +69,7 @@ priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.
                 draw_save(subject, s, f, t, mut v)
             }
             let items = more_items(subject, s, f)
-            if !items.is_empty() { t.more(mut v, "more", "More", 232.0, items) }
+            if !items.is_empty() { t.more(mut v, "more", "More", 232.0, items, .BelowRight) }
         }
     }
 }

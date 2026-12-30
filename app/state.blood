@@ -231,6 +231,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
 
 priv fn State.be_seen(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
     s.unseen = !on
+    s.world.window.resized = false
     s.pulse.rhythm = Rhythm {}
     s.bell.front = false
     s.theme.open = ui.Id.none()
@@ -450,10 +451,13 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         }
         .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
-        .FindDevice => if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) }
+        .FindDevice => {
+            if s.overlay is .Navigation { s.overlay = .None }
+            if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) }
             else if s.screen is .Exits && !s.world.journey().has_page() { cmds.send(.Exits(.Seek)) }
             else if s.screen is .Settings && (!s.world.journey().has_page() || s.screen.works_during(s.world.journey())) { cmds.send(.Settings(.Seek)) }
             else { s.grant(.Devices(.Seek), mut cmds) }
+        }
         .FindSetting(name) => {
             s.visit(.Settings, mut cmds)
             s.settings.query = move name

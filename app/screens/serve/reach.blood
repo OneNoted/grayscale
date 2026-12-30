@@ -119,6 +119,6 @@ priv fn draw_service(service: tailscale.Service, w: grayscale.World, t: grayscal
     let one = Small { key: service.id.clone(), icon: .Some(if web { .Globe } else { .Server }), name: service.name.clone(), port: doors(service), spoken: "${service.name}, ${way.fact}" }
     draw_small(one, t, width, .Some(.Ask(if web { .OpenPage(way.page.clone()) } else { .Copy(way.address.clone()) })), [], mut v) { mut v =>
         if web { t.act(mut v, "open", "Open", .Part, .Ask(.OpenPage(way.page.clone()))) }
-        t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(way.address.clone())))
+        t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(way.address.clone())), .AboveRight)
     }
 }

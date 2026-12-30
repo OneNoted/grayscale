@@ -95,10 +95,10 @@ priv fn draw_acts(share: Share, address: str, w: grayscale.World, t: grayscale.T
         t.value(mut v, "reach", grayscale.Value { words: if entry.funnel { "Anyone" } else { "Your tailnet" }, name: "Who can open it", ink: if entry.funnel { PUBLIC } else { .Secondary } }, .Right, REACH_MENU, reach_menu(entry.funnel, .Some(entry.clone()), w))
     }
     if roomy && opens(entry) { t.act(mut v, "open", "Open", .Part, .Ask(.OpenPage(address.clone()))) }
-    t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))
+    t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())), .AboveRight)
     if can_change(entry) {
         if roomy { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Remove(entry.clone())) }
-        else { t.sign(mut v, "stop", .Trash, "Stop sharing", .Remove(entry.clone())) }
+        else { t.sign(mut v, "stop", .Trash, "Stop sharing", .Remove(entry.clone()), .AboveRight) }
     }
 }
 

@@ -215,6 +215,8 @@ pub fn World.page_pad(w: World) -> f32 {
     if width < 420.0 { 12.0 } else if width < 600.0 { 16.0 } else if width < 800.0 { 20.0 } else if w.is_narrow() { 24.0 } else { 32.0 }
 }
 
+pub fn World.lane(w: World) -> f32 { std.f32.min(w.page_pad() - EDGE, 16.0) }
+
 pub fn World.resting_width(w: World) -> f32 {
     w.window.w - (if w.top_height() > 0.0 { 0.0 } else if w.window.folded || w.is_narrow() { RAIL } else { SIDEBAR })
 }
