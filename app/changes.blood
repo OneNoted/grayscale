@@ -61,7 +61,7 @@ pub fn undoing(prefs: tailscale.Prefs, edit: tailscale.Edit) -> Option<tailscale
     .Some(move undo)
 }
 
-priv fn subject(edit: tailscale.Edit) -> str {
+pub fn subject(edit: tailscale.Edit) -> str {
     match edit {
         .Running(_) => "running"
         .Exit(_) => "exit"

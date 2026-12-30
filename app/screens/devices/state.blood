@@ -10,21 +10,33 @@ pub fn Filter.title(f: Filter) -> str {
 }
 
 @derive(Eq, Show)
-pub enum Whose { Anyone, Mine, Tagged, Tag { tag: str } }
+pub enum Whose { Anyone, Mine, Tagged, Owner { id: u64 }, Tag { tag: str }, Ssh, Subnets, Exit }
 
-pub fn Whose.title(o: Whose) -> str {
-    match o { .Anyone => "Every tag", .Mine => "Only mine", .Tagged => "Tagged", .Tag(tag) => bare(tag) }
+pub fn Whose.title(o: Whose, w: grayscale.World) -> str {
+    match o {
+        .Anyone => "Everyone"
+        .Mine => "Only mine"
+        .Tagged => "Tagged"
+        .Owner(id) => w.user_name(id)
+        .Tag(tag) => bare(tag)
+        .Ssh => "Tailscale SSH"
+        .Subnets => "Subnet routers"
+        .Exit => "Exit nodes"
+    }
 }
 
 pub fn bare(tag: str) -> str { tag.replace("tag:", "") }
 
 @derive(Copy, Eq, Show)
-pub enum Order { Name, Recent, Traffic, Owner }
+pub enum View { Directory, Rates, Totals }
 
-pub const ORDERS: [Order; 4] = [.Name, .Recent, .Traffic, .Owner]
+@derive(Copy, Eq, Show)
+pub enum Order { Activity, Name, Recent, Traffic, Owner }
+
+pub const ORDERS: [Order; 5] = [.Activity, .Name, .Recent, .Traffic, .Owner]
 
 pub fn Order.title(o: Order) -> str {
-    match o { .Name => "By name", .Recent => "Last seen", .Traffic => "Most traffic", .Owner => "By owner" }
+    match o { .Activity => "By activity", .Name => "By name", .Recent => "Last seen", .Traffic => "Most traffic", .Owner => "By owner" }
 }
 
 @derive(Copy, Eq, Show)
@@ -49,11 +61,15 @@ pub struct State {
     pub query: str = ""
     pub filter: Filter = .All
     pub whose: Whose = .Anyone
-    pub order: Order = .Name
+    pub order: Order = .Activity
+    pub view: View = .Directory
+    pub pointed: ui.Id = ui.Id.none()
+    pub preview: ui.Id = ui.Id.none()
     pub unfolded: bool = false
     pub chosen: Option<str> = .None
     pub cursor: Option<str> = .None
     pub tags: Vec<(str, u64)> = []
+    pub owners: Vec<(u64, str)> = []
     pub counts: Vec<u64> = []
     pub lines: Vec<Line> = []
     pub rows: Vec<u64> = []
@@ -75,10 +91,14 @@ pub enum Msg {
     Narrow { whose: Whose }
     Unfold
     Sort { order: Order }
+    View { view: View }
+    Point { row: ui.Id }
     Choose { device: str }
     Close
     Step { by: i64 }
     Scroll { dy: f32 }
 }
 
-pub fn State.is_folding(s: State) -> bool { !s.unfolded && s.filter is .All && s.whose is .Anyone && s.query.is_empty() }
+pub fn State.is_folding(s: State) -> bool { s.grouped() && !s.unfolded && s.filter is .All && s.whose is .Anyone && s.query.is_empty() }
+
+pub fn State.grouped(s: State) -> bool { s.order is .Activity | .Recent }

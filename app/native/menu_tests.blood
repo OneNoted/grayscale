@@ -119,3 +119,57 @@ test "escaping while a menu is opening leaves focus on its button" {
     wait(mut w, mut s)
     assert s.theme.open.is_none() && w.focused() == route
 }
+
+test "the narrow device menu switches from the directory to rates and totals" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    let menu = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("whose")
+    for choice in [grayscale.devices.View.Rates, .Totals] {
+        focused(mut w, mut s, menu.child("button"))
+        press(mut w, mut s, .Enter, ui.Mods {})
+        wait(mut w, mut s)
+        press(mut w, mut s, .Down, ui.Mods {})
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert s.theme.open.is_none() && s.devices.view == choice && s.devices.order is .Traffic
+    }
+}
+
+test "the combined menu separates view, order and filtering without extra keyboard stops" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    let menu = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("whose")
+    focused(mut w, mut s, menu.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    for i in 1..9u64 {
+        press(mut w, mut s, .Down, ui.Mods {})
+        let item = grayscale.menu_item_id(menu, i)
+        assert w.focused() == item
+        assert (w.rect_of(item.child("split")) is .Some(_)) == (i == 3 || i == 8)
+    }
+}
+
+test "the wide filter returns to the selected tag after the tag list changes" {
+    let status = network(.Running)
+    status.peers[0].tags = ["tag:team-${i + 10}" for i in 0..28u64]
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, status.clone())
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Devices(.Narrow(.Tag("tag:team-32"))))
+    status.peers[0].tags.push("tag:build")
+    synced(mut s, move status)
+    let w = opened(mut s)
+    let menu = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("whose")
+    focused(mut w, mut s, menu.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    let row = w.rect_of(w.focused()) ?? ui.Rect.zero()
+    assert row.h > 0.0 && row.bottom() <= 480.0
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.whose == grayscale.devices.Whose.Tag("tag:team-33")
+}

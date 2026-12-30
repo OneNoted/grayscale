@@ -108,7 +108,7 @@ pub fn Theme.copyable<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, text: 
     holds(mut v, id, t.rolls)
 }
 
-fn Theme.copy_icon<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, done: bool) {
+pub fn Theme.copy_icon<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, done: bool) {
     v.stack("copy", ui.Box.fixed(16.0, 16.0)) { mut v =>
         t.icon(mut v, "icon", if done { .Check } else { .Copy }, 16.0, if done { t.c.success } else { t.c.muted })
         if v.is_hovered(id) || t.held == id { t.tip(mut v, if done { "Copied" } else { "Copy" }, .AboveRight, 16.0, 16.0) }

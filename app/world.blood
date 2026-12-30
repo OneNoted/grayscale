@@ -183,7 +183,11 @@ pub fn World.lose(mut w: World, move error: tailscale.ApiError, now: std.time.Ti
 
 pub fn World.owner_name(w: World, peer: tailscale.Peer) -> str {
     if !peer.tags.is_empty() { return "Tagged device" }
-    match w.owner(peer.user_id) {
+    w.user_name(peer.user_id)
+}
+
+pub fn World.user_name(w: World, id: u64) -> str {
+    match w.owner(id) {
         .Some(user) => if user.name.is_empty() { user.login.clone() } else { user.name.clone() }
         .None => "Unknown owner"
     }

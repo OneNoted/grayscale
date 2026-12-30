@@ -10,7 +10,8 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 - The row is the control. Clicking a row does the obvious thing: choose this exit node, look at this file, open this device.
 - Anything else you can do to a row appears on its right when you point at it or move to it with the keyboard. It is an icon or a plain word, never a box. The same actions are in the row's right-click menu.
-- In Devices, reserve room for Copy and More even on the narrowest row. Show them on the open row as well as the one under the pointer or keyboard focus. Keep the numbers still.
+- In Devices, the address copies itself when clicked. Reserve room for More at every width. Show it on the open row and on the rows under the pointer or keyboard focus. Keep the columns still.
+- Show the full name, owner or tags, system and addresses after half a second on a row with the pointer or keyboard. Skip the preview when details are open. Keep the row visible. In details put the addresses and actions before the graphs.
 - A button with a filled shape commits something you have typed or chosen, such as Share or Connect. A screen has one at most, and often none.
 - A word in the accent colour is an action. A word followed by a small chevron is a value you can change, such as "Downloads" or "My tailnet".
 - The chosen row has a check and the accent colour. It has no button that says so.
@@ -24,6 +25,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - Two or three columns when the window allows, one when it doesn't. Everything lines up on the same few edges, also between sections.
 - Most things sit directly on the canvas. One or two soft panels on a page hold what belongs beside the rest, such as the details of a device. A panel has a fill and round corners, never an outline, and never holds another panel.
 - A list where things are compared is a table: names line up, numbers line up on their right edge, and columns that don't fit leave in a fixed order. Table rows are 38 px high, other rows 44 or 48.
+- Keep names and addresses together in Directory, with space to show Copy and the check in the same place. At 1,000 points of list width show the graph and both rates for active devices. Put offers back at 1,280. Use Traffic to compare rates or totals. Sort by the numbers on screen and leave the rows still while someone uses them.
 
 ## Say what it is
 
@@ -49,7 +51,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Search
 
-- Ctrl K starts with what you can do here. Show current values beside the actions. Enter flips a simple switch in place. If the switch is out of sight, say what changed and offer Undo. Open Settings first when a choice needs explanation or has no Undo.
+- Ctrl K starts with what you can do here. Show current values beside the actions. Keep the query and the marked result when those values change. Enter flips a simple switch in place. If the switch is out of sight, say what changed and offer Undo. Open Settings first when a choice needs explanation or has no Undo.
 - A name or an address should find the same device in Ctrl K and Devices. In Devices, typing from a row starts a search. Tab goes to the row’s actions.
 
 ## Actions and focus

@@ -53,16 +53,15 @@ test "the filters count what the search and the tag leave over" {
     assert s.devices.cursor == .Some("n7") && s.devices.list.shown().first == 0
 }
 
-test "columns leave a table in a fixed order, and its width is always used up" {
-    for width in [336.0f32, 364.0, 408.0, 474.0, 560.0, 608.0, 640.0, 744.0, 780.0, 980.0, 1104.0, 1600.0] {
-        let sum: f32 = 0.0
-        for cell in grayscale.devices.widths(width) { assert cell >= 0.0; sum += cell }
-        assert std.f32.abs(sum - width) < 0.01
+test "the address and both traffic directions fit alongside the name and the menu" {
+    for width in [336.0f32, 415.0, 416.0, 535.0, 536.0, 639.0, 640.0, 999.0, 1000.0, 1279.0, 1280.0, 1600.0] {
+        let directory = grayscale.devices.columns(width, .Directory)
+        assert directory.address >= 120.0 && directory.name >= 120.0
+        assert directory.name + directory.address + directory.path + directory.offers + directory.owner + directory.delay + directory.trend + 2.0 * directory.amount <= width - 29.99
+        let rates = grayscale.devices.columns(width, .Rates)
+        assert rates.name >= 120.0 && rates.address == 0.0 && rates.owner == 0.0
+        assert rates.name + rates.trend + rates.path + rates.delay <= width - 190.0
     }
-    let short = grayscale.devices.widths(608.0)
-    let wide = grayscale.devices.widths(804.0)
-    assert short[5] == 0.0 && short[6] == 0.0 && short[7] > 0.0
-    assert wide[5] > 0.0 && wide[6] > 0.0 && wide[8] == 0.0
 }
 
 test "search matches names, owners, tags and addresses" {
@@ -207,6 +206,69 @@ test "moving through a small window leaves the list open until Enter" {
     assert s.devices.chosen is .None
     told(mut s, .Devices(.Enter))
     assert s.devices.chosen == .Some("n2")
+}
+
+test "by name puts every status into one alphabetical list" {
+    let s = grayscale.State {}
+    synced(mut s, busy_network())
+    told(mut s, .Devices(.Sort(.Name)))
+    assert names(s) == ["amsterdam-exit", "ipad", "jonas-laptop", "nas", "old-pi", "tower", "workbench"]
+    assert headings(s).is_empty()
+}
+
+test "by owner sorts the names and tags shown in the owner column" {
+    let s = connected()
+    told(mut s, .Devices(.Sort(.Owner)))
+    assert names(s) == ["amsterdam-exit", "jonas-laptop", "ipad", "workbench", "nas"]
+}
+
+test "most traffic puts a busy transfer above yesterday's large one" {
+    let status = network(.Running)
+    status.peers[0].received = 100_000
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, status.clone())
+    status.peers[2].sent = 300
+    told(mut s, .Arrived(.Synced { look: grayscale.Look { status, who: s.world.who.clone() ?? grayscale.Who {} }, asked: 10, tick: 1_000_000_001, now: s.world.now }))
+    told(mut s, .Devices(.Sort(.Traffic)))
+    assert names(s)[0] == "amsterdam-exit"
+}
+
+test "the owner filter skips tagged machines and capabilities do not duplicate them" {
+    let status = network(.Running)
+    status.peers[0].tags.push("tag:build")
+    status.peers[0].runs_ssh = true
+    status.peers[0].subnets = ["192.0.2.0/24"]
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    told(mut s, .Devices(.Narrow(.Owner(1))))
+    assert names(s) == ["workbench", "ipad"]
+    told(mut s, .Devices(.Narrow(.Owner(2))))
+    assert names(s) == ["jonas-laptop"]
+    for whose in [grayscale.devices.Whose.Ssh, .Subnets, .Tagged, .Tag("tag:build")] {
+        told(mut s, .Devices(.Narrow(whose.clone())))
+        assert names(s) == if whose is .Tagged { ["amsterdam-exit", "nas"].to_vec() } else { ["nas"].to_vec() }
+    }
+    told(mut s, .Devices(.Narrow(.Exit)))
+    assert names(s) == ["amsterdam-exit"]
+}
+
+test "totals keep their order under the pointer and keyboard while the device values change" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Devices)))
+    told(mut s, .Devices(.View(.Totals)))
+    assert names(s)[0] == "nas"
+    told(mut s, .Devices(.Point(grayscale.devices.row_id("n2"))))
+    let status = network(.Running)
+    status.peers[2].sent = 600
+    synced(mut s, status.clone())
+    assert names(s)[0] == "nas" && s.world.device("n4") is .Some(peer) && peer.sent == 600
+    told(mut s, .Devices(.Point(ui.Id.none())))
+    told(mut s, .Devices(.Step(1)))
+    synced(mut s, status.clone())
+    assert s.devices.cursor == .Some("n2") && names(s)[0] == "nas"
+    told(mut s, .Devices(.Seek))
+    synced(mut s, move status)
+    assert names(s)[0] == "amsterdam-exit"
 }
 
 test "a row that lost the keyboard is not what Enter opens" {

@@ -16,32 +16,30 @@ priv fn draw_panel(s: State, peer: tailscale.Peer, w: grayscale.World, folders: 
     let beside = stands_beside(w)
     let keys = t.open.is_none() && (!beside || s.cursor is .None || s.cursor == s.chosen)
     v.scroll("about-${peer.id}", ui.Box.fill()) { mut v =>
-        v.col("inner", ui.Box { gap: 20.0, pad: ui.Insets { top: if beside { 22.0 } else { 14.0 }, bottom: 24.0 } }) { mut v =>
+        v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets { top: if beside { 18.0 } else { 10.0 }, bottom: 24.0 } }) { mut v =>
             draw_who(peer, w, t, beside, mut v)
             draw_problem(peer, w, t, mut v)
-            if peer.online && !w.is_this(peer) { draw_reach(peer, w, t, width, mut v) }
-            if !w.is_this(peer) { draw_flow(peer, w, t, width, span, mut v) }
+            v.col("addresses", ui.Box {}) { mut v =>
+                for ip in peer.ips { t.copyable(mut v, ip, ip, w.copied) }
+                if !peer.dns_name.is_empty() { t.copyable(mut v, "dns", grayscale.without_dot(peer.dns_name), w.copied) }
+            }
+            if keys && (!beside || s.query.is_empty()) && !peer.ips.is_empty() { v.key(.Char { ch: 'c' }, ui.Mods { cmd: true }, .Ask(.Copy(peer.ips[0].clone()))) }
             v.col("deeds", ui.Box {}) { mut v =>
                 let actions = deeds(peer, w)
                 for deed in mut actions {
-                    match deed.ask {
-                        .OpenTerminal(_) if keys => {
-                            deed.task.keys = "Ctrl Enter"
-                            v.key(.Enter, ui.Mods { cmd: true }, .Ask(deed.ask.clone()))
-                        }
-                        .Copy(_) if keys && (!beside || s.query.is_empty()) => {
-                            deed.task.keys = "Ctrl C"
-                            v.key(.Char { ch: 'c' }, ui.Mods { cmd: true }, .Ask(deed.ask.clone()))
-                        }
-                        _ => ()
+                    if keys && deed.ask is .OpenTerminal(_) {
+                        deed.task.keys = "Ctrl Enter"
+                        v.key(.Enter, ui.Mods { cmd: true }, .Ask(deed.ask.clone()))
                     }
                     t.task(mut v, deed.key, deed.task, deed.ask.clone())
                 }
-                if peer.online { draw_folders(peer, folders, t, mut v) }
                 if !w.is_this(peer) && !w.wishes.presence { draw_follow(peer, w, t, mut v) }
             }
+            if peer.online && !w.is_this(peer) { draw_reach(peer, w, t, width, mut v) }
+            if !w.is_this(peer) { draw_flow(peer, w, t, width, span, mut v) }
             draw_offers(peer, w, t, mut v)
-            draw_about(peer, w, t, width, mut v)
+            if peer.online { draw_folders(peer, folders, t, mut v) }
+            draw_about(peer, w, t, mut v)
         }
     }
 }
@@ -136,23 +134,19 @@ pub fn deeds(peer: tailscale.Peer, w: grayscale.World) -> Vec<Deed> {
         if !host.is_empty() { list.push(Deed { key: "terminal", task: grayscale.Task { icon: .Terminal, words: "Open a terminal" }, ask: .OpenTerminal(move host) }) }
     }
     if !w.is_this(peer) && grayscale.files.reach(w, peer) is .Open { list.push(Deed { key: "send", task: grayscale.Task { icon: .Send, words: "Send files" }, ask: .Files(.Send(.Some(peer.id.clone()))) }) }
+    if !w.is_this(peer) && peer.online && !peer.ips.is_empty() {
+        let busy = if w.is_running(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }) { "Pinging…" } else { "" }
+        list.push(Deed { key: "ping", task: grayscale.Task { icon: .Ping, words: "Ping", busy }, ask: .Ping { device: peer.id.clone(), address: peer.ips[0].clone() } })
+    }
     let switching = if w.exit_phase() is .Busy { "Switching…" } else { "" }
     if w.uses(peer) { list.push(Deed { key: "exit", task: grayscale.Task { icon: .Exit, words: "Stop using as exit node", busy: switching }, ask: .Leave(.Straight) }) }
     else if w.can_leave_through(peer) && peer.online && !peer.expired { list.push(Deed { key: "exit", task: grayscale.Task { icon: .Exit, words: "Use as exit node", busy: switching }, ask: .Leave(.Device(peer.id.clone())) }) }
-    if !peer.ips.is_empty() {
-        let done = w.copied == peer.ips[0]
-        list.push(Deed { key: "copy", task: grayscale.Task { icon: if done { .Check } else { .Copy }, words: "Copy address" }, ask: .Copy(peer.ips[0].clone()) })
-    }
     if w.is_this(peer) { list.push(Deed { key: "settings", task: grayscale.Task { icon: .Settings, words: "Settings for this computer" }, ask: .Go(.Settings) }) }
     move list
 }
 
 pub fn more_items(peer: tailscale.Peer, w: grayscale.World) -> Vec<grayscale.Item> {
     let items: Vec<grayscale.Item> = []
-    if !w.is_this(peer) && peer.online && !peer.ips.is_empty() {
-        let ping = grayscale.Ask.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }
-        items.push(grayscale.Item { words: if w.is_running(.Ping { device: peer.id.clone(), address: peer.ips[0].clone() }) { "Pinging…" } else { "Ping" }, ask: ping })
-    }
     if peer.runs_ssh && !w.is_this(peer) { items.push(grayscale.Item { words: "Copy the SSH command", ask: .Copy(grayscale.ssh_command(w.host_of(peer))) }) }
     items.push(grayscale.Item { words: "Open the admin console", ask: .OpenPage(admin_page(peer)) })
     move items
@@ -196,11 +190,9 @@ priv fn draw_offers(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme
     }
 }
 
-priv fn draw_about(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_about(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.col("facts", ui.Box {}) { mut v =>
         part("About", t, mut v)
-        for i in 0..peer.ips.len() { t.copy_fact(mut v, if peer.ips[i].contains(":") { "IPv6" } else { "Address" }, peer.ips[i], w.copied, width) }
-        if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied, width) }
         if peer.online && peer.route is .Direct(endpoint) { t.fact_line(mut v, "endpoint", "Reached at", endpoint, .Code) }
         if peer.tags.is_empty() { t.fact_line(mut v, "owner", "Owner", w.owner_name(peer)) }
         else { t.fact_line(mut v, "tags", if peer.tags.len() == 1 { "Tag" } else { "Tags" }, std.text.join([bare(tag) for tag in peer.tags], ", ")) }
