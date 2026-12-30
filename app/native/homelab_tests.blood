@@ -151,6 +151,20 @@ test "all dead shares stop in one change, and one Undo brings every one back" {
                 let after = [entry.clone() for entry in tailscale.serve_config()?.entries if entry.listener.port() != 9443]
                 assert in_words(after) == in_words(before)
 
+                let all = tailscale.serve_config()?.entries
+                grayscale.tests.told(mut s, .Serve(.ShowEmpty))
+                let chosen = [entry.clone() for entry in all if entry.listener.port() == 3001 || entry.url().ends_with("/api")]
+                assert chosen.len() == 2
+                for entry in chosen { grayscale.tests.told(mut s, .Serve(.Select(entry.clone()))) }
+                grayscale.tests.told(mut s, .Serve(.AskStop))
+                grayscale.tests.told(mut s, .Serve(.StopDead(chosen.clone())))
+                grayscale.tests.carry_on(mut s, settings)
+                let kept = [entry.clone() for entry in all if !chosen.contains(entry)]
+                assert in_words(tailscale.serve_config()?.entries) == in_words(kept)
+                undo_last(mut s)
+                grayscale.tests.carry_on(mut s, settings)
+                assert in_words(tailscale.serve_config()?.entries) == in_words(all)
+
                 stop_inactive(mut s)
                 let tcp = den.path("proc/net/tcp")
                 let table = std.sys.Fs.read_text(tcp)?

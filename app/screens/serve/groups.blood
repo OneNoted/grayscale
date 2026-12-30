@@ -132,11 +132,15 @@ pub fn State.is_looking(s: State, w: grayscale.World) -> bool {
     (w.watch.exposed is .None && !w.watch.failed) || (w.journey() is .Connected && s.shares is .Unread && w.watch.entries.is_empty())
 }
 
+fn State.knows_shares(s: State, w: grayscale.World) -> bool {
+    tie(w) is .Off || (s.shares is .Ready(_) && !(w.watch.exposed is .Some(report) && report.unseen.contains(.ServeEntries)))
+}
+
 pub fn State.missed(s: State, w: grayscale.World) -> Vec<str> {
     let missed: Vec<str> = []
     let unseen = match w.watch.exposed { .Some(report) => report.unseen.clone(), .None => [] }
     if w.watch.exposed is .None { missed.push("this computer’s open ports and tunnels") }
-    if tie(w) != .Off && (!(s.shares is .Ready(_)) || unseen.contains(.ServeEntries)) { missed.push("what Tailscale shares") }
+    if !s.knows_shares(w) { missed.push("what Tailscale shares") }
     if unseen.contains(.OtherProgramsTunnels) { missed.push("tunnels run by other people on this computer") }
     if unseen.contains(.OpenPorts) { missed.push("every open port") }
     move missed
@@ -145,16 +149,22 @@ pub fn State.missed(s: State, w: grayscale.World) -> Vec<str> {
 pub fn State.head(s: State, g: Groups, w: grayscale.World) -> Head {
     if s.is_looking(w) { return Head { title: "Services", lead: "Looking at what this computer shares…" } }
     let tie = tie(w)
+    let missed = s.missed(w)
+    let incomplete = if missed.is_empty() { "" } else { " Couldn’t check ${grayscale.overview.listed(missed)}." }
     let public = g.public()
     if !public.is_empty() {
         let one = public.len() == 1
         let name = if one { shared_name(public[0]) } else { "${public.len()} things" }
-        let is_now = match tie { .Was => if one { "was" } else { "were" }, .Soon => if one { "is about to be" } else { "are about to be" }, .On | .Off => if one { "is" } else { "are" } }
-        return Head { title: "$name $is_now public", lead: "Anyone who has ${if one { "the" } else { "an" }} address can open it without signing in${if tie is .Soon { ", as soon as Tailscale is connected" } else { "" }}.${more_words(g)}" }
+        let address = if one { "the address" } else { "an address" }
+        if tie is .Was || s.shares is .Failed(_) {
+            return Head { title: "$name ${if one { "was" } else { "were" }} public", lead: "Anyone with $address could open it without signing in.${more_words(g)}$incomplete" }
+        }
+        let verb = if one { "is" } else { "are" }
+        let soon = if tie is .Soon { ", as soon as Tailscale is connected" } else { "" }
+        return Head { title: "$name $verb${if tie is .Soon { " about to be" } else { "" }} public", lead: "Anyone who has $address can open it without signing in$soon.${more_words(g)}$incomplete" }
     }
     let maybe = g.maybe()
-    if !maybe.is_empty() { return Head { title: "${if maybe.len() == 1 { maybe[0].clone() } else { "${maybe.len()} things" }} may be public", lead: "${maybe_words(g)}${if tie is .On | .Was { "" } else { " ${lead(g, w)}" }}" } }
-    let missed = s.missed(w)
+    if !maybe.is_empty() { return Head { title: "${if maybe.len() == 1 { maybe[0].clone() } else { "${maybe.len()} things" }} may be public", lead: "${maybe_words(g)}$incomplete${if tie is .On | .Was { "" } else { " ${lead(g, w)}" }}" } }
     if !missed.is_empty() { return Head { title: "Grayscale can’t see everything", lead: "It couldn’t read ${grayscale.overview.listed(missed)}, so something could be public." } }
     Head { title: if tie is .Was { "Nothing here was public" } else { "Nothing here is public" }, lead: lead(g, w) }
 }
@@ -186,10 +196,9 @@ priv fn lead(g: Groups, w: grayscale.World) -> str {
     if count == 0 { return if g.folders() == 0 { "Nothing ${if was { "was" } else { "is" }} shared with your tailnet either." } else { "${grayscale.amount(g.folders(), if was { "folder was" } else { "folder is" }, if was { "folders were" } else { "folders are" })} shared with your tailnet." } }
     let words = "${grayscale.amount(count, if was { "address was" } else { "address is" }, if was { "addresses were" } else { "addresses are" })} open to your tailnet"
     let empty = g.empty.len()
-    let gone = if g.gone.is_empty() { "" } else { " ${grayscale.amount(g.gone.len(), "shared folder is", "shared folders are")} gone." }
-    if empty == 0 { return "$words.$gone" }
-    if count == 1 { return "$words, and it leads nowhere.$gone" }
-    "$words, and ${if empty == count { "all of them lead" } else { grayscale.amount(empty, "of them leads", "of them lead") }} nowhere.$gone"
+    if empty == 0 { return "$words." }
+    if count == 1 { return "$words, and it leads nowhere." }
+    "$words, and ${if empty == count { "all of them lead" } else { grayscale.amount(empty, "of them leads", "of them lead") }} nowhere."
 }
 
 pub fn called(thing: exposure.Thing) -> str {

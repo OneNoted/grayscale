@@ -185,7 +185,7 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Ve
         }
         .Looked(look) => if typed_path(s.draft.words, s.home) is .Some(path) && path == look.path { s.draft.look = move look }
         .Services(all) => s.services = move all
-        .Unread(why) => if !(s.shares is .Ready(_)) { s.shares = .Failed(move why) }
+        .Unread(why) => { s.shares = .Failed(move why); let _ = s.check_selection(w) }
         .Changed { change, entries, removed } => {
             s.changing = false
             s.shares = .Ready(move entries)

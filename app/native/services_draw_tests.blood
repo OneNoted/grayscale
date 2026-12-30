@@ -139,3 +139,75 @@ test "keyboard users can reach a share’s menu from its row at 360 points" {
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.theme.open == row.child("main").child("actions").child("more")
 }
+
+test "the missing shared folder stays in reach while searching a different tab" {
+    let folder = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "recipes", path: "/home/maya/recipes" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } }
+    let s = showing([shared(443, "/", false)], report_of([folder]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let page = content("serve")
+    for tab in [grayscale.serve.Tab.Shares, .Local, .Tailnet] {
+        told(mut s, .Serve(.Show(tab)))
+        told(mut s, .Serve(.Seek))
+        told(mut s, .Serve(.Search("grafana")))
+        let w = opened(mut s)
+        let show = page.child("missing").child("show")
+        let .Some(button) = w.rect_of(show) else { assert false; return }
+        assert button.y + button.h < 480.0 && button.x + button.w <= 360.0
+        focused(mut w, mut s, show)
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert w.rect_of(page.child("main").child("left").child("lists").child("gone")).is_some()
+        assert w.rect_of(show).is_none()
+    }
+}
+
+test "an unreadable list is never presented as zero shares or as unshared apps" {
+    let s = showing([], report_of([listening(6007, "storybook", .ThisComputer)]))
+    s.serve.shares = .Failed("Tailscale took too long to answer.")
+    let page = content("serve")
+    let w = opened(mut s)
+    assert w.rect_of(page.child("main").child("left").child("lists").child("none")).is_none()
+    assert w.rect_of(page.child("tools").child("tabs").index(0).child("count")).is_none()
+    assert w.rect_of(page.child("main").child("side").child("apps")).is_none()
+    assert w.rect_of(page.child("header").child("add")).is_none()
+}
+
+test "a public share does not hide an incomplete port check on any tab" {
+    let s = showing([shared(443, "/", true)], exposure.Report { things: [tunnelling()], unseen: [.OpenPorts] })
+    for scope in [grayscale.serve.Within.Everything, .Step(.Networks), .Step(.ThisComputer), .Step(.Internet), .Step(.Tailnet)] {
+        told(mut s, .Serve(.Within(scope)))
+        told(mut s, .Serve(.Search("no match")))
+        assert headed(s) == "localhost:3000 is public"
+        assert led(s).contains("Cloudflare Tunnel") && led(s).contains("open port")
+        let w = opened(mut s)
+        assert w.rect_of(content("serve").child("about")).is_some()
+    }
+    told(mut s, .Serve(.Show(.Tailnet)))
+    let w = opened(mut s)
+    assert w.rect_of(content("serve").child("about")).is_some()
+}
+
+test "the connection warning and last update fit above Services on a narrow window" {
+    let s = showing([shared(443, "/", false)], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    lost(mut s, .Offline)
+    let w = opened(mut s)
+    let line = grayscale.page_id().child("banner").child("line")
+    let .Some(words) = w.rect_of(line.child("words")) else { assert false; return }
+    let .Some(start) = w.rect_of(line.child("start")) else { assert false; return }
+    let .Some(title) = w.rect_of(content("serve").child("header")) else { assert false; return }
+    assert words.h >= 32.0 && words.y + words.h <= title.y && words.x + words.w <= start.x
+}
+
+test "when Tailscale is off the main list shows local programs without offering to share them" {
+    let app = listening(6007, "storybook", .ThisComputer)
+    app.tcp = true
+    let s = showing([], report_of([app.clone()]))
+    turned_to(mut s, .Stopped)
+    s.world.window = grayscale.Viewport { w: 1100.0, h: 720.0 }
+    let w = opened(mut s)
+    let main = content("serve").child("main")
+    let apps = main.child("left").child("lists").child("apps")
+    assert w.rect_of(apps).is_some() && w.rect_of(main.child("side").child("apps")).is_none()
+    let row = apps.child("grid").index(0).child(app.key()).child("main")
+    assert w.rect_of(row.child("name")).is_some() && w.rect_of(row.child("actions").child("share")).is_none()
+}

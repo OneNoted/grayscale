@@ -405,3 +405,18 @@ test "ports that couldn't be seen are said when the computer has an address on t
     assert led(s) == "It couldn’t read every open port, so something could be public."
     assert anyone(s) == "? Couldn’t check everything"
 }
+
+test "unknown ports do not turn into zeroes for either local audience" {
+    let s = showing([], exposure.Report { things: [], unseen: [.OpenPorts] })
+    let steps = s.serve.steps(s.serve.groups(s.world), s.world)
+    for reach in [exposure.Reach.Networks, .ThisComputer] {
+        assert steps.any({ step => step.reach == reach && !step.sure && step.fact != "Nothing" })
+    }
+}
+
+test "the last known Funnel can only describe past access after contact is lost" {
+    let s = showing([shared(443, "/", true)], report_of([]))
+    lost(mut s, .Offline)
+    assert headed(s) == "localhost:3000 was public"
+    assert led(s).contains("could open it without signing in")
+}

@@ -15,6 +15,8 @@ pub fn State.steps(s: State, g: Groups, w: grayscale.World) -> Vec<Step> {
     for thing in g.also { if thing.what is .Offered { .. } { continue }; tailnet.push(if thing.what is .TailscaleSsh { "SSH" } else if thing.what is .TailscaleWebClient { "web page" } else { called(thing) }) }
     let could = g.maybe()
     let maybe = if could.is_empty() { "" } else { "maybe through ${grayscale.overview.listed(could)}" }
+    let ports = w.watch.exposed is .Some(report) && !report.unseen.contains(.OpenPorts)
+    let known = s.knows_shares(w)
     let wide = g.wide()
     let near = [called(thing) for thing in g.near]
     for share in wide { near.push(shared_name(share)) }
@@ -22,9 +24,9 @@ pub fn State.steps(s: State, g: Groups, w: grayscale.World) -> Vec<Step> {
     let anyone = if !names.is_empty() { "$names$later${if maybe.is_empty() { "" } else { ", $maybe" }}" } else if !maybe.is_empty() { "M${maybe[1..maybe.len()]}" } else if !missed.is_empty() { "Couldn’t check everything" } else { nothing.clone() }
     [
         Step { reach: .Internet, title: "Anyone on the internet", short: "Internet", fact: anyone, count: public.len(), sure: !public.is_empty() || (maybe.is_empty() && missed.is_empty()) }
-        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if tie is .Off { "Tailscale is off" } else if tailnet.is_empty() { nothing } else { "${std.text.join(tailnet, ", ")}$later" }, count: shares + g.also.len() + g.gone.len() }
-        Step { reach: .Networks, title: "Your local network", short: "Local network", fact: if near.is_empty() { "Nothing" } else { grayscale.overview.listed(once(near)) }, count: near.len() }
-        Step { reach: .ThisComputer, title: "Only this computer", short: "Only here", fact: if g.here.is_empty() { "Nothing" } else { grayscale.amount(g.here.len(), "port", "ports") }, count: g.here.len() }
+        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if tie is .Off { "Tailscale is off" } else if !known { "Couldn’t check all shares" } else if tailnet.is_empty() { nothing } else { "${std.text.join(tailnet, ", ")}$later" }, count: shares + g.also.len() + g.gone.len(), sure: known }
+        Step { reach: .Networks, title: "Your local network", short: "Local network", fact: if !ports { "Couldn’t check all ports" } else if near.is_empty() { "Nothing" } else { grayscale.overview.listed(once(near)) }, count: near.len(), sure: ports }
+        Step { reach: .ThisComputer, title: "Only this computer", short: "Only here", fact: if !ports { "Couldn’t check all ports" } else if g.here.is_empty() { "Nothing" } else { grayscale.amount(g.here.len(), "port", "ports") }, count: g.here.len(), sure: ports }
     ]
 }
 
@@ -63,7 +65,7 @@ priv fn draw_tools(s: State, totals: [u64], steps: [Step], t: grayscale.Theme, w
     let tabs = [Tab.Shares, .Local, .Tailnet]
     let chosen = tabs.find_index({ tab => tab == s.tab }) ?? 0
     let labels = ["Shares", if width < 400.0 { "Ports" } else { "Ports and folders" }, if narrow { "Tailnet" } else { "Tailnet services" }]
-    let counts = if narrow { totals[0..1] } else { totals }
+    let counts = if s.shares is .Failed(_) { totals[0..0] } else if narrow { totals[0..1] } else { totals }
     v.row("tools", ui.Box { min_h: 34.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
         t.counted_tabs(mut v, "tabs", labels, counts, chosen) { i => .Show(tabs[i]) }
         v.space()

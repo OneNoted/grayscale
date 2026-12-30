@@ -135,3 +135,20 @@ test "the refreshed review saves against the entries shown after an owner change
     let jobs = changes(s)
     assert jobs.len() == 1 && jobs[0] is .Serve(.Change { seen, change: .StopIdle { entries: gone, .. } }) && seen == entries && gone.len() == 2 && !gone.contains(entries[1])
 }
+
+test "a failed refresh withdraws the private verdict and stops a pending removal" {
+    let s = dead_ones()
+    let private: Vec<tailscale.Served> = [shared(8443, "/", false)]
+    finished(mut s, .Serve(.Read), .Serve(.Shares(private.clone())))
+    s.world.watch.entries = private.clone()
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    told(mut s, .Serve(.AskStop))
+    assert headed(s) == "Nothing here is public"
+    finished(mut s, .Serve(.Read), .Serve(.Unread("Tailscale took too long to answer.")))
+    assert headed(s) == "Grayscale can’t see everything" && s.serve.selected.is_empty()
+    told(mut s, .Serve(.StopDead(private.clone())))
+    assert changes(s).is_empty()
+    finished(mut s, .Serve(.Read), .Serve(.Shares(private.clone())))
+    assert headed(s) == "Nothing here is public" && s.serve.selected.is_empty()
+}
