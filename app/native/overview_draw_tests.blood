@@ -106,6 +106,21 @@ test "a small quiet tailnet shows the devices without a blank graph or another d
     assert w.rect_of(body.child("directory")) is .None
 }
 
+test "a quiet tailnet reports the lack of traffic once and keeps the network checks" {
+    let status = network(.Running)
+    for i in 0..5u64 { status.peers.push(device("p$i", "studio-$i", true)) }
+    let s = grayscale.State {}
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1390.0 }
+    synced(mut s, move status)
+    s.network.report = .Some(report())
+    let w = opened(mut s)
+    let current = content("overview").child("body").child("current")
+    let checks = current.child("summaries").child("network")
+    assert w.rect_of(current.child("busy").child("quiet")) is .Some(_)
+    assert w.rect_of(checks.child("router")) is .Some(_)
+    assert w.rect_of(checks.child("none")) is .None
+}
+
 test "the first graph label has room before the next one at the smallest width" {
     let s = grayscale.State {}
     s.world.window = grayscale.Viewport { w: 360.0, h: 800.0 }
@@ -212,7 +227,7 @@ test "a notice holds its action in place on hover and That’s fine is reachable
 }
 
 test "a network row keeps its rightmost value inside the window at each column change" {
-    for width in [360.0f32, 448.0, 480.0, 552.0, 640.0, 679.0, 680.0, 719.0, 720.0, 800.0, 1111.0, 1112.0, 1300.0] {
+    for width in [360.0f32, 447.0, 448.0, 480.0, 552.0, 615.0, 616.0, 640.0, 679.0, 680.0, 719.0, 720.0, 800.0, 1111.0, 1112.0, 1300.0] {
         let s = grayscale.State { screen: .Network }
         s.world.window = grayscale.Viewport { w: width, h: 720.0 }
         let status = network(.Running)
@@ -223,6 +238,13 @@ test "a network row keeps its rightmost value inside the window at each column c
         let .Some(name) = w.rect_of(row.child("name")) else { assert false; return }
         assert name.w >= 128.0
         let rates = w.rect_of(row.child("down")).is_some()
+        if width == 480.0 || width == 640.0 {
+            assert rates && name.w >= 160.0
+            let .Some(delay) = w.rect_of(row.child("delay")) else { assert false; return }
+            let .Some(down) = w.rect_of(row.child("down")) else { assert false; return }
+            assert name.x + name.w < delay.x && delay.x + delay.w < down.x
+            assert w.rect_of(row.child("path")).is_some() || w.rect_of(row.child("name").child("detail")).is_some()
+        }
         assert rates == w.rect_of(row.child("up")).is_some()
         let .Some(last) = w.rect_of(row.child(if rates { "up" } else { "delay" })) else { assert false; return }
         assert last.x + last.w <= width - s.world.page_pad() + 0.1

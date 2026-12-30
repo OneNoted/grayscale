@@ -22,7 +22,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - Use 32 px margins beside the sidebar, 24 beside the rail in smaller windows and 20 below the top bar. Narrow them to 16 below 600 and 12 below 420. Centre the page when its content reaches 1600 px.
 - Lead with the answer someone came for. A warning that needs action comes before a graph or a map. Add a second line only if it says something useful.
 - In Overview, each item in the badge has one notice. Keep inactive shares and signed-out devices separate. Keep the online count, local address and both rates in view on a short screen.
-- In Network, show active connections in order of delay before the checks. Keep the device, path and delay together. Drop the two rates together if they would squeeze the name.
+- In Network, show active connections in order of delay before the checks. Keep the delay in its own column. From 416 to 575 points of table width, put the path under the name to fit both rates. Below 416, drop the two rates together.
 - Count columns from the space left on the page. Devices needs 900 px for the list and details together. When only the details fit, Back returns to the same search, filters and row.
 - Two or three columns when the window allows, one when it doesn't. Everything lines up on the same few edges, also between sections.
 - Most things sit directly on the canvas. One or two soft panels on a page hold what belongs beside the rest, such as the details of a device. A panel has a fill and round corners, never an outline, and never holds another panel.

@@ -37,12 +37,15 @@ priv fn computer(peer: tailscale.Peer, w: grayscale.World, update: grayscale.set
     if w.prefs() is .Some(p) {
         t.fact_line(mut v, "reach", "Reachable by", if p.shields_up { "Nobody, incoming is blocked" } else if p.ssh { "Your tailnet, also over SSH" } else { "Your tailnet" })
     }
-    t.fact_line(mut v, "version", "Tailscale", "${w.known.version}${newer(update)}")
+    t.fact_line(mut v, "version", "Tailscale", "${w.known.version}${newer(w, update)}")
 }
 
-pub fn newer(update: grayscale.settings.Check) -> str {
+pub fn newer(w: grayscale.World, update: grayscale.settings.Check) -> str {
     let .Answered(.Checked(news)) = update else { return "" }
-    match news { .NoneKnown => ", up to date", .Available { version, .. } => ", $version is out" }
+    let .Available { version, .. } = news else { return ", up to date" }
+    if w.warnings.any({ warning => warning.code == "update-available" }) { return "" }
+    if w.watch.findings.any({ finding => finding.fact is .UrgentUpdate(v) && v == version }) { return "" }
+    ", $version is out"
 }
 
 priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
@@ -102,7 +105,7 @@ priv fn connections(s: grayscale.network.State, w: grayscale.World, t: grayscale
                 t.word(mut v, "relay", " through a relay", .Small, .Secondary)
             }
         }
-    } else { t.fact_line(mut v, "none", "In use", "No connections right now") }
+    }
     let .Some(report) = s.report else { return }
     if report.nearest is .Some(home) {
         for relay in report.latencies {

@@ -40,12 +40,12 @@ pub struct Columns {
 pub fn columns(width: f32) -> Columns {
     let c = Columns {
         name: width
-        icon: if width >= 416.0 { 18.0 } else { 0.0 }
-        path: 108.0
+        icon: if width >= 576.0 { 18.0 } else { 0.0 }
+        path: if width >= 416.0 && width < 576.0 { 0.0 } else { 108.0 }
         endpoint: if width >= 1000.0 { 192.0 } else { 0.0 }
         delay: 58.0
         trend: if width >= 680.0 { std.f32.min(width * 0.15, 200.0) } else { 0.0 }
-        rate: if width >= 640.0 { 80.0 } else { 0.0 }
+        rate: if width >= 416.0 { 80.0 } else { 0.0 }
     }
     for cell in [c.icon, c.path, c.endpoint, c.delay, c.trend, c.rate, c.rate] {
         if cell > 0.0 { c.name -= cell + grayscale.GAP }
@@ -104,7 +104,9 @@ pub fn connection_row<Msg: grayscale.Asks>(peer: tailscale.Peer, w: grayscale.Wo
         v.col("name", ui.Box { w: .Fixed(cells.name) }) { mut v =>
             t.short_name(mut v, "text", peer.name, .Label, .Text, cells.name)
             if cells.path == 0.0 {
-                let words = if path.is_empty() || delay.is_empty() { "$path$delay" } else { "$path, $delay" }
+                let words = if cells.delay > 0.0 || delay.is_empty() { path.clone() }
+                    else if path.is_empty() { delay.clone() }
+                    else { "$path, $delay" }
                 t.line(mut v, "detail", words, .Note, if peer.route is .Derp(_) | .PeerRelay(_) { .Warning } else { .Muted })
             }
         }

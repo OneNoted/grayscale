@@ -199,6 +199,16 @@ test "clicking a finding goes to it, and only its word changes anything" {
     assert grayscale.overview.place(w, .Go(.Network)) == .Go(.Network)
 }
 
+test "the installed version mentions an update only when it has no notice" {
+    let s = looked_after([found("update", .UrgentUpdate("1.108.2"), .ShowUpdate)])
+    let update = grayscale.settings.Check.Answered(.Checked(.Available { version: "1.108.2", urgent: true }))
+    assert grayscale.overview.newer(s.world, update).is_empty()
+    s.world.watch.findings.clear()
+    assert grayscale.overview.newer(s.world, update).contains("1.108.2")
+    told(mut s, .Arrived(.Warned([tailscale.Warning { code: "update-available", title: "Update available", text: "Version 1.108.2 is available." }])))
+    assert grayscale.overview.newer(s.world, update).is_empty()
+}
+
 test "an update is asked for once a day, and an hour after a failure" {
     let s = grayscale.State {}
     synced(mut s, network(.Running))
