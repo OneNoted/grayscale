@@ -12,26 +12,26 @@ pub fn news(w: grayscale.World, finding: grayscale.Finding) -> News {
                 .Secrets(_) => if public { "Anyone can open private files" } else { "Private files are shared" }
             }
             fact: match folder.danger { .Home => folder.path.clone(), .Secrets(names) => "${folder.path} holds ${listed(names)}" }
-            verb: if ask is .Go(_) { "Look" } else { "Stop sharing" }, ask
+            verb: if ask is .Go(_) { "Services" } else { "Stop sharing" }, ask
         }
         .KeyExpired(_) => News { icon: .Key, ink: .Danger, title: "This device has been signed out", fact: "Its key expired", verb: "Sign in", ask }
-        .LockedOut => News { icon: .Lock, ink: .Danger, title: "This device is locked out", fact: "Tailnet lock doesn’t trust it yet", verb: "Look", ask }
-        .UrgentUpdate(version) => News { icon: .Download, title: "Tailscale has a security update", fact: "Version $version", verb: "Look", ask }
+        .LockedOut => News { icon: .Lock, ink: .Danger, title: "This device is locked out", fact: "Tailnet lock doesn’t trust it yet", verb: "Network", ask }
+        .UrgentUpdate(version) => News { icon: .Download, title: "Tailscale has a security update", fact: "Version $version", verb: "Settings", ask }
         .NewDevices(devices) => if devices.len() == 1 {
             let device = devices[0]
             let by = if device.owner is .Some(owner) && !device.mine { "added by ${first_name(owner)} " } else { "added " }
-            News { icon: icon_of(w, device.id), title: "A new device joined", fact: "${device.name}, $by${when(w.now, device.joined)}", verb: "Look", ask }
-        } else { News { icon: .Devices, title: "${devices.len()} new devices joined", fact: listed([device.name.clone() for device in devices]), verb: "Look", ask } }
+            News { icon: icon_of(w, device.id), title: "A new device joined", fact: "${device.name}, $by${when(w.now, device.joined)}", verb: "Details", ask }
+        } else { News { icon: .Devices, title: "${devices.len()} new devices joined", fact: listed([device.name.clone() for device in devices]), verb: "Devices", ask } }
         .Public { entries, since } => News {
             icon: .Globe, title: "Anyone can open ${w.name_of(entries[0])}${if entries.len() > 1 { " and ${entries.len() - 1} more" } else { "" }}"
-            fact: "Public for ${grayscale.span((w.now.ns - since.ns) / 1_000_000_000)}", verb: if ask is .Go(_) { "Look" } else { "Make private" }, ask
+            fact: "Public for ${grayscale.span((w.now.ns - since.ns) / 1_000_000_000)}", verb: if ask is .Go(_) { "Services" } else { "Make private" }, ask
         }
-        .Tunnel(tunnel) => News { icon: .Route, title: "${tunnel_name(tunnel)} is running", fact: "What it shares may be public", verb: "Look", ask }
+        .Tunnel(tunnel) => News { icon: .Route, title: "${tunnel_name(tunnel)} is running", fact: "What it shares may be public", verb: "Services", ask }
         .ExitThroughSomeone { name, owner, .. } => News { icon: .Exit, title: "Your internet traffic goes through $name", fact: if owner is .Some(person) { "It belongs to $person" } else { "It isn’t yours" }, verb: "Change", ask }
-        .KeyExpires(at) => News { icon: .Key, title: "This device signs out in ${time_left((at.ns - w.now.ns) / 1_000_000_000)}", fact: "Its key expires ${if at.ns - w.now.ns < 86_400_000_000_000 { "at ${w.clock(at)}" } else { "on ${w.day(at)}" }}", verb: "Sign in again", ask }
-        .OthersLockedOut(names) => News { icon: .Lock, title: "${grayscale.amount(names.len(), "device is", "devices are")} locked out", fact: listed(names), verb: "Look", ask }
-        .DeadShares(names) => News { icon: .Serve, title: "${grayscale.amount(names.len(), "share leads", "shares lead")} nowhere", fact: "Nothing is running behind ${if names.len() == 1 { "it" } else { "them" }}", verb: if names.len() == 1 { "See it" } else { "See them" }, ask }
-        .SignedOut(names) => News { icon: .Clock, ink: .Muted, title: "${grayscale.amount(names.len(), "device has", "devices have")} signed out", fact: gone_words(w), verb: if names.len() == 1 { "See it" } else { "See them" }, ask }
+        .KeyExpires(at) => News { icon: .Key, title: "Key expires in ${time_left((at.ns - w.now.ns) / 1_000_000_000)}", fact: "${w.day(at)} at ${w.clock(at)}", verb: "Sign in again", ask }
+        .OthersLockedOut(names) => News { icon: .Lock, title: "${grayscale.amount(names.len(), "device is", "devices are")} locked out", fact: listed(names), verb: "Network", ask }
+        .DeadShares(names) => News { icon: .Serve, title: "${grayscale.amount(names.len(), "inactive share", "inactive shares")}", fact: listed(names), verb: "Review", ask }
+        .SignedOut(names) => News { icon: .Clock, ink: .Muted, title: "${grayscale.amount(names.len(), "device has", "devices have")} signed out", fact: gone_words(w), verb: "Devices", ask }
     }
 }
 

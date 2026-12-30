@@ -3,23 +3,49 @@ namespace grayscale.overview
 priv const SCALE: f32 = 68.0
 priv const LIFT: f32 = 8.0
 
-priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
-    let sample = span.sample(w.traffic.total, s.scrub ?? 1.0)
-    let size = ui.Size { w: room.width - SCALE, h: std.f32.clamp(room.height * 0.18, 88.0, 214.0) }
-    let top = grayscale.headroom(grayscale.peak(w.traffic.total))
+fn plot_height(height: f32, width: f32) -> f32 {
+    std.f32.clamp(height * 0.18 + std.f32.max(0.0, height - 1000.0) * 0.25, 88.0, std.f32.min(360.0, (width - SCALE) * 0.6))
+}
+
+priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
+    let plot = w.window.h >= 600.0
+    let at: Option<f32> = if plot { s.scrub } else { .None }
+    let sample = span.sample(w.traffic.total, at ?? 1.0)
+    let size = ui.Size { w: width - SCALE, h: plot_height(w.page_height(), width) }
     v.col("traffic", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
-        v.row("speeds", ui.Box { h: .Fixed(32.0), gap: 28.0, align: .Center }) { mut v =>
+        v.row("speeds", ui.Box { h: .Fixed(32.0), gap: if width < 500.0 { 14.0 } else { 24.0 }, align: .Center }) { mut v =>
             if sample is .Some(shown) {
-                t.rate(mut v, "down", shown.down, "down", .Accent)
-                t.rate(mut v, "up", shown.up, "up", .Other)
-            } else { t.word(mut v, "waiting", if s.scrub.is_some() { "Not measured yet" } else { "Measuring traffic…" }, .Small, .Muted) }
+                if width >= 500.0 {
+                    t.rate(mut v, "down", shown.down, "down", .Accent)
+                    t.rate(mut v, "up", shown.up, "up", .Other)
+                } else {
+                    for (key, icon, speed, ink) in [("down", grayscale.Icon.ArrowDown, shown.down, t.c.accent), ("up", .ArrowUp, shown.up, t.c.other)] {
+                        v.row(key, ui.Box { w: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+                            t.icon(mut v, "arrow", icon, 16.0, ink)
+                            t.word(mut v, "rate", grayscale.speed_words(speed), .Strong, .Text)
+                            v.describe(0, "${grayscale.speed_words(speed)} $key")
+                        }
+                    }
+                }
+            } else { t.word(mut v, "waiting", if at.is_some() { "Not measured yet" } else { "Measuring traffic…" }, .Small, .Muted) }
             v.space()
-            if s.scrub is .Some(at) { t.word(mut v, "when", moment(span.back(at) * w.traffic.every_ns / 1_000_000_000), .Small, .Muted) }
-            else if room.width >= 680.0 { t.word(mut v, "total", totals(w), .Small, .Muted) }
+            if width >= 600.0 {
+                if at is .Some(x) { t.word(mut v, "when", moment(span.back(x) * w.traffic.every_ns / 1_000_000_000), .Small, .Muted) }
+                else if !(w.link is .Lost) { t.word(mut v, "total", totals(w), .Fact, .Muted) }
+            }
         }
+        if !plot { return }
+        let top = grayscale.headroom(grayscale.peak(w.traffic.total))
         v.row("chart", ui.Box { h: .Fixed(size.h + LIFT) }) { mut v =>
             let shown = w.eased(mut v, "top", top)
-            v.stack("graph", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h + LIFT), pad: ui.Insets { top: LIFT } }) { mut v =>
+            let id = v.scope_id().child("graph")
+            v.stack("graph", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h + LIFT), pad: ui.Insets { top: LIFT }, style: v.style(ui.Style { focus_for: id }) }) { mut v =>
+                let step = 1.0 / span.whole.to_f32()
+                v.on_click(.Ask(.Focus(id)))
+                v.describe(0, "Traffic history, use the left and right arrow keys")
+                v.on_key(.Left, ui.Mods {}, .Scrub(ui.clamp01((at ?? 1.0) - step)))
+                v.on_key(.Right, ui.Mods {}, .Scrub(ui.clamp01((at ?? 1.0) + step)))
+                v.on_key(.Escape, ui.Mods {}, .Leave)
                 v.canvas_static("grid", size) { mut c =>
                     for y in [0.5f32, size.h * 0.5, size.h - 0.5] {
                         c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(size.w, y), ui.canvas.StrokeStyle { width: 1.0, ink: t.c.line })
@@ -29,7 +55,7 @@ priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, room: gra
             }
             v.on_input { move e => match e.kind {
                 .Move => .Send(.Scrub(ui.clamp01(e.x / size.w)))
-                .Leave => .Send(.Leave)
+                .Leave | .Blur => .Send(.Leave)
                 _ => .Pass
             } }
             v.col("scale", ui.Box { w: .Fixed(SCALE), gap: size.h * 0.5 - 16.0 }) { mut v =>
@@ -37,16 +63,22 @@ priv fn draw_traffic(s: State, w: grayscale.World, t: grayscale.Theme, room: gra
                 t.cell(mut v, "middle", SCALE, scale_words(top / 2.0), .Note, .Muted, true)
             }
         }
-        if w.traffic.every_ns > 0 { t.time_marks(mut v, size.w, marks(span.whole * w.traffic.every_ns / 1_000_000_000)) }
+        if width < 600.0 && at is .Some(x) {
+            t.word(mut v, "when", moment(span.back(x) * w.traffic.every_ns / 1_000_000_000), .Small, .Muted)
+        } else if w.traffic.every_ns > 0 { t.time_marks(mut v, size.w, marks(span.whole * w.traffic.every_ns / 1_000_000_000)) }
     }
 }
 
 priv fn grayscale.Theme.time_marks(t: grayscale.Theme, mut v: ui.View<Msg>, width: f32, marks: Vec<str>) {
     let last = marks.len() - 1
+    let end = width - v.measure_text(marks[last], grayscale.Type.Note.font()) - 8.0
     v.stack("time", ui.Box { w: .Fixed(width), h: .Fixed(24.0), pad: ui.Insets { top: 8.0 } }) { mut v =>
+        let next: f32 = 0.0
         for i in 0..marks.len() {
             let wide = v.measure_text(marks[i], grayscale.Type.Note.font()) + 1.0
             let at = width * i.to_f32() / last.to_f32() - (if i == 0 { 0.0 } else if i == last { wide } else { wide * 0.5 })
+            if i != 0 && i != last && (at < next || at + wide > end) { continue }
+            next = at + wide + 8.0
             v.row_ix(i, ui.Box { pad: ui.Insets { left: at } }) { mut v => t.word(mut v, "words", marks[i], .Note, .Muted) }
         }
     }

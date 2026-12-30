@@ -16,22 +16,22 @@ A native Tailscale app for Linux, written in [Blood](https://github.com/anomalyc
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/pictures/overview-light.png">
-  <img src="docs/pictures/overview.png" alt="The overview, with live traffic, the devices you are talking to, what is worth a look, what this computer shares and every device in the tailnet">
+  <img src="docs/pictures/overview.png" alt="Overview with a key expiry warning, live traffic, active connections, other online devices and shared services">
 </picture>
 
 Tailscale on Linux comes with a command line. Grayscale puts it in one calm window, tells you when something needs a look, and stays out of the way. It draws on the GPU, uses no browser engine and talks straight to the Tailscale service on your computer.
 
 ## What you can do
 
-- **See your tailnet at a glance.** Who you are talking to, how fast, how far away, and what needs a look. Every device is one click from its details.
-- **Choose an exit node** with <kbd>Ctrl</kbd> <kbd>E</kbd> from any screen. Set local network access before you connect. On the map, click a dot to find a Mullvad city, then choose its row to use it.
+- **See who’s online.** Click the count in Overview to open Devices, or click your address to copy it. Move along the traffic graph with the pointer or the arrow keys to read earlier speeds.
+- **Choose an exit node** with <kbd>Ctrl</kbd> <kbd>E</kbd> from any screen. Set local network access before you connect. On the map, click a dot to find a Mullvad city, then choose its row to use it. If your exit node goes offline, Overview lets you switch servers or stop using the node.
 - **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. Shares with nothing behind them can be stopped all at once.
 - **Share an app, a folder or a note** by typing it, or a running app with one click. Making something public asks first and lists what else becomes public with it.
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.
 - **Send and receive files** with Taildrop. What arrives is shown as pictures before you save it, and saving never overwrites a file you already have.
 - **Open the folders your devices share** with Taildrive, with a photo grid, a viewer and coloured code. Share one of yours, with a warning if it holds something private.
 - **Find a device** by name, tag, owner or address. Click its address to copy it. Move with the arrow keys and press <kbd>Enter</kbd> for details. Right-click a row or use its menu to send a file, ping the device or open a terminal. Wide windows show live traffic in the directory. Switch to Traffic to compare rates or totals.
-- **See how your network connects,** as a map where closer is faster, with a plain answer about your router, relays and direct connections.
+- **Find slow connections.** Network shows the longest delays first. Choose Direct or Relayed to narrow the list. On the map, devices with less delay are closer to the centre.
 - **Set up Tailscale without commands:** DNS, shared networks, SSH, relaying, app connectors, or this computer as an exit node.
 - **Press <kbd>Ctrl</kbd> <kbd>K</kbd>** to copy your IP, find a device by address, send files or change a setting. Type `lan` and press <kbd>Enter</kbd> to turn local network access on or off without leaving the page. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.
 
@@ -45,7 +45,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
     <td><img src="docs/pictures/files.png" alt="Files, with pictures of what arrived, devices to send to and shared folders"></td>
   </tr>
   <tr>
-    <td><img src="docs/pictures/network.png" alt="The network as a map of how far away each device is, with checks and relays"></td>
+    <td><img src="docs/pictures/network.png" alt="Active connections in order of delay, with the network map, checks and relays"></td>
     <td><img src="docs/pictures/folders.png" alt="A shared folder on another device, with its photos in a grid"></td>
   </tr>
 </table>

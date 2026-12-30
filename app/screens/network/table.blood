@@ -2,55 +2,124 @@ namespace grayscale.network
 
 priv const FEW: u64 = 12
 
-priv fn in_use(w: grayscale.World) -> Vec<str> {
-    let busy = [(peer.id.clone(), peer.received + peer.sent) for peer in w.devices() if grayscale.talking(peer) && !w.is_this(peer)]
-    busy.sort_by { a, b => b.1.cmp(a.1) }
-    [one.0.clone() for one in busy]
-}
-
-pub fn columns(width: f32) -> Vec<f32> {
-    grayscale.table_widths(width, [
-        grayscale.Column { width: 18.0 }
-        grayscale.Column { width: if width < 520.0 { 0.0 } else { 140.0 } }
-        grayscale.Column { width: 180.0, from: 860.0 }
-        grayscale.Column { width: 126.0 }
-        grayscale.Column { width: 52.0 }
-        grayscale.Column { width: 0.0, from: 520.0 }
-        grayscale.Column { width: 74.0 }
-        grayscale.Column { width: 74.0, from: 480.0 }
-    ])
-}
-
-priv fn draw_table(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
-    let busy = in_use(w)
-    let count = tally(w)
-    v.col("connections", ui.Box {}) { mut v =>
-        t.heading(mut v, "head", "Connections", if busy.is_empty() { "" } else { "${busy.len()} in use" }) { mut v =>
-            for (label, many, ink) in [(tailscale.Route.Direct(""), count.direct, t.c.success), (.PeerRelay(""), count.through, t.c.warning), (.Derp(""), count.relayed, t.c.warning), (.Idle, count.quiet, t.c.edge)] {
-                if many > 0 { draw_count(grayscale.link_words(label), many, ink, t, mut v) }
-            }
-        }
-        if busy.is_empty() { t.remark(mut v, "none", "No connections in use right now.") }
-        let cells = columns(width)
-        let shown = if s.every || busy.len() <= FEW + 2 { busy.len() } else { FEW }
-        for i in 0..shown { if w.device(busy[i]) is .Some(peer) { draw_connection(peer, w, t, cells, span, mut v) } }
-        if busy.len() > FEW + 2 { v.row("rest", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.act(mut v, "more", if s.every { "Show fewer" } else { "Show ${busy.len() - FEW} more" }, .Part, .ToggleEvery) } }
+fn Filter.keeps(filter: Filter, peer: tailscale.Peer) -> bool {
+    match filter {
+        .Active => true
+        .Direct => peer.route is .Direct(_)
+        .Relayed => peer.route is .PeerRelay(_) | .Derp(_)
     }
 }
 
-priv fn draw_connection(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: [f32], span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
-    let (path, ink) = grayscale.connection(peer)
-    let now = w.traffic.now(peer.id) ?? grayscale.Sample {}
-    let (down, up) = (grayscale.speed_words(now.down), grayscale.speed_words(now.up))
+fn in_use(w: grayscale.World) -> Vec<u64> {
+    let peers = w.devices()
+    let busy: Vec<(u64, f64)> = []
+    for i in 0..peers.len() {
+        let peer = peers[i]
+        if !grayscale.talking(peer) || w.is_this(peer) { continue }
+        let delay = if w.delays.get_view(peer.id) is .Some(.Took(ms)) { ms } else { -1.0 }
+        busy.push((i, delay))
+    }
+    busy.sort_by { (a: (u64, f64), b: (u64, f64)) -> Ordering =>
+        if a.1 == b.1 { peers[a.0].name.cmp(peers[b.0].name) }
+        else if a.1 > b.1 { Ordering.Less } else { Ordering.Greater }
+    }
+    [row.0 for row in busy]
+}
+
+@derive(Copy)
+pub struct Columns {
+    pub name: f32
+    pub icon: f32 = 0.0
+    pub path: f32 = 0.0
+    pub endpoint: f32 = 0.0
+    pub delay: f32 = 0.0
+    pub trend: f32 = 0.0
+    pub rate: f32 = 0.0
+}
+
+pub fn Columns.height(cells: Columns) -> f32 { if cells.path == 0.0 { 48.0 } else { grayscale.TABLE_ROW } }
+
+pub fn columns(width: f32) -> Columns {
+    let c = Columns {
+        name: width
+        icon: if width >= 576.0 { 18.0 } else { 0.0 }
+        path: if width >= 416.0 && width < 576.0 { 0.0 } else { 108.0 }
+        endpoint: if width >= 1000.0 { 192.0 } else { 0.0 }
+        delay: 58.0
+        trend: if width >= 680.0 { std.f32.min(width * 0.15, 200.0) } else { 0.0 }
+        rate: if width >= 416.0 { 80.0 } else { 0.0 }
+    }
+    for cell in [c.icon, c.path, c.endpoint, c.delay, c.trend, c.rate, c.rate] {
+        if cell > 0.0 { c.name -= cell + grayscale.GAP }
+    }
+    c
+}
+
+pub fn labels<Msg>(cells: Columns, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    v.row("labels", ui.Box { h: .Fixed(26.0), align: .Center, gap: grayscale.GAP, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+        if cells.icon > 0.0 { v.spacer("icon", .Fixed(cells.icon), .Fixed(1.0)) }
+        t.cell(mut v, "name", cells.name, "Device", .Caption, .Muted)
+        t.cell(mut v, "path", cells.path, "Connection", .Caption, .Muted)
+        t.cell(mut v, "endpoint", cells.endpoint, "Endpoint", .Caption, .Muted)
+        t.cell(mut v, "delay", cells.delay, "Delay", .Caption, .Muted, true)
+        t.cell(mut v, "trend", cells.trend, "Traffic", .Caption, .Muted)
+        t.cell(mut v, "down", cells.rate, "Download", .Caption, .Muted, true)
+        t.cell(mut v, "up", cells.rate, "Upload", .Caption, .Muted, true)
+    }
+}
+
+priv fn draw_table(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, span: grayscale.TimeSpan, rows: [u64], quiet: u64, mut v: ui.View<Msg>) {
+    let more = rows.len() > FEW + 2
+    let shown = if s.every || !more { rows.len() } else { FEW }
+    v.col("connections", ui.Box {}) { mut v =>
+        if rows.is_empty() {
+            t.remark(mut v, "none", match s.filter { .Active => "No connections in use right now.", .Direct => "No direct connections.", .Relayed => "No relayed connections." })
+        } else {
+            let cells = columns(width)
+            labels(cells, t, mut v)
+            for i in 0..shown {
+                let peer = w.devices()[rows[i]]
+                connection_row(peer, w, t, cells, span, peer.id == s.pointed, .Connection(i), mut v)
+            }
+        }
+        if quiet > 0 || more {
+            v.row("rest", ui.Box { h: .Fixed(grayscale.TABLE_ROW), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
+                if more { t.act(mut v, "more", if s.every { "Show fewer" } else { "Show ${rows.len() - FEW} more" }, .Part, .ToggleEvery) }
+                v.space()
+                if quiet > 0 { t.act(mut v, "quiet", "${grayscale.amount(quiet, "quiet device", "quiet devices")}", .Part, .Ask(.Devices(.Quiet))) }
+            }
+        }
+    }
+}
+
+pub fn connection_row<Msg: grayscale.Asks>(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: Columns, span: grayscale.TimeSpan, pointed: bool, from: grayscale.Origin, mut v: ui.View<Msg>) {
+    let path = w.path_of(peer)
+    let now = w.traffic.now(peer.id)
+    let down = if now is .Some(sample) { grayscale.speed_words(sample.down) } else { "" }
+    let up = if now is .Some(sample) { grayscale.speed_words(sample.up) } else { "" }
     let endpoint = match peer.route { .Direct(address) | .PeerRelay(address) => address.clone(), .Derp(_) | .Idle => "" }
-    t.table_row(mut v, peer.id, "${peer.name}, ${w.link(peer)}, $down from it, $up to it", false, .Ask(.Reveal(peer.id.clone()))) { mut v =>
-        t.icon(mut v, "icon", grayscale.system_icon(peer), 18.0, t.c.muted)
-        t.cell(mut v, "name", cells[1], peer.name, .Label, .Text)
-        t.cell(mut v, "endpoint", cells[2], endpoint, .Code, .Muted)
-        t.cell(mut v, "path", cells[3], path, .Fact, ink)
-        t.cell(mut v, "delay", cells[4], w.delay(peer), .Fact, .Secondary, true)
-        if cells[5] > 0.0 { v.row("trend", ui.Box { w: .Fixed(cells[5]), pad: ui.Insets.xy(12.0, 0.0) }) { mut v => t.trend(mut v, "line", ui.Size { w: std.f32.max(cells[5] - 24.0, 1.0), h: 24.0 }, w.traffic, peer.id, span, grayscale.Trend { ink: if ink is .Warning { .Warning } else { .Accent } }) } }
-        t.cell(mut v, "down", cells[6], down, .Fact, .Secondary, true)
-        t.cell(mut v, "up", cells[7], up, .Fact, .Muted, true)
+    let delay = w.delay(peer)
+    let spoken = "${peer.name}, ${w.link(peer)}${if now.is_some() { ", $down from it, $up to it" } else { "" }}"
+    t.table_row(mut v, peer.id, spoken, pointed, Msg.asking(.Inspect { device: peer.id.clone(), from })) { mut v =>
+        if cells.icon > 0.0 { t.icon(mut v, "icon", grayscale.system_icon(peer), cells.icon, t.c.muted) }
+        v.col("name", ui.Box { w: .Fixed(cells.name), min_h: cells.height(), justify: .Center }) { mut v =>
+            t.short_name(mut v, "text", peer.name, .Label, .Text, cells.name)
+            if cells.path == 0.0 {
+                let words = if cells.delay > 0.0 || delay.is_empty() { path.clone() }
+                    else if path.is_empty() { delay.clone() }
+                    else { "$path, $delay" }
+                t.line(mut v, "detail", words, .Note, if peer.route is .Derp(_) | .PeerRelay(_) { .Warning } else { .Muted })
+            }
+        }
+        t.path_cell(mut v, peer, cells.path, path, "")
+        t.cell(mut v, "endpoint", cells.endpoint, endpoint, .Code, .Muted)
+        t.cell(mut v, "delay", cells.delay, delay, .Fact, .Secondary, true)
+        if cells.trend > 0.0 {
+            v.row("trend", ui.Box { w: .Fixed(cells.trend) }) { mut v =>
+                if now.is_some() { t.trend(mut v, "line", ui.Size { w: cells.trend, h: 24.0 }, w.traffic, peer.id, span, grayscale.Trend { both: true }) }
+            }
+        }
+        t.cell(mut v, "down", cells.rate, down, .Fact, .Secondary, true)
+        t.cell(mut v, "up", cells.rate, up, .Fact, .Muted, true)
     }
 }

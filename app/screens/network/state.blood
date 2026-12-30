@@ -2,6 +2,15 @@ namespace grayscale.network
 
 pub const BUILT: bool = true
 
+@derive(Copy, Eq)
+pub enum Filter { Active, Direct, Relayed }
+
+const FILTERS: [Filter; 3] = [.Active, .Direct, .Relayed]
+
+fn Filter.index(f: Filter) -> u64 { FILTERS.find_index({ filter => f == filter }) ?? 0 }
+
+fn filter_menu(width: f32, active: u64) -> bool { width < 416.0 && active >= 100 }
+
 pub enum Check { Never, Running, Done, Failed { why: str } }
 
 pub enum LockState { Unread, Known { lock: tailscale.Lock }, Failed { why: str } }
@@ -14,16 +23,23 @@ pub struct State {
     pub lock: LockState = .Unread
     pub all: bool = false
     pub every: bool = false
+    pub filter: Filter = .Active
+    pub map: bool = false
     pub spots: Vec<Spot> = []
     pub pointed: str = ""
+    pub mark: str = ""
+    pub kept: Option<(str, u64)> = .None
 }
 
 @derive(Eq)
-pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll, ToggleEvery, Point { device: str } }
+pub enum Msg { Ask { ask: grayscale.Ask }, Check, ToggleAll, ToggleEvery, ShowAll, Show { filter: Filter }, Map { shown: bool }, Point { device: str }, Mark { device: str } }
 
 pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
     match move msg {
-        .Ask(ask) => [move ask]
+        .Ask(ask) => {
+            if ask is .Release { s.kept = .None }
+            [move ask]
+        }
         .Check => {
             if s.check is .Running { return [.Go(.Network)] }
             s.check = .Running
@@ -31,7 +47,17 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
         }
         .ToggleAll => { s.all = !s.all; [] }
         .ToggleEvery => { s.every = !s.every; [] }
+        .ShowAll => {
+            s.filter = .Active
+            s.every = true
+            s.map = false
+            s.pointed = ""
+            [.Go(.Network)]
+        }
+        .Show(filter) => { s.filter = filter; s.every = false; s.pointed = ""; [] }
+        .Map(shown) => { s.map = shown; s.pointed = ""; [] }
         .Point(device) => { s.pointed = move device; [] }
+        .Mark(device) => { s.mark = device.clone(); s.pointed = move device; [] }
     }
 }
 
@@ -39,8 +65,9 @@ pub fn update(mut s: State, move msg: Msg) -> Vec<grayscale.Ask> {
 pub enum Sight { Away, Glance, Open }
 
 pub fn State.look(mut s: State, w: grayscale.World, sight: Sight) -> Vec<grayscale.Ask> {
+    if !(sight is .Open) { s.pointed = ""; s.mark = ""; s.kept = .None }
     if sight is .Away || !(w.journey() is .Connected) { return [] }
-    if sight is .Open { s.place(w) } else { s.pointed = "" }
+    if sight is .Open { s.place(w) }
     let asks: Vec<grayscale.Ask> = []
     if s.check is .Never {
         s.check = .Running
@@ -48,6 +75,23 @@ pub fn State.look(mut s: State, w: grayscale.World, sight: Sight) -> Vec<graysca
     }
     if sight is .Open && !(s.lock is .Known(_)) { asks.push(.Run(.Network(.ReadLock))) }
     move asks
+}
+
+pub fn State.resume(mut s: State, device: str, from: grayscale.Origin, w: grayscale.World) -> ui.Id {
+    let page = grayscale.content_id("network")
+    s.map = from is .Map && !s.spots.is_empty()
+    if s.map {
+        s.mark = device.clone()
+        return page.child("main").child("map")
+    }
+    if from is .Connection(row) && w.device(device) is .Some(peer) && grayscale.talking(peer) && s.filter.keeps(peer) {
+        if row >= FEW { s.every = true }
+        s.kept = .Some((device.clone(), row))
+        return page.child("connections").child(device)
+    }
+    let tools = page.child("tools")
+    if filter_menu(w.room_width(), [spot.index for spot in s.spots if spot.talks].len()) { return tools.child("filter").child("button") }
+    tools.child("tabs").index(s.filter.index())
 }
 
 pub fn State.settle(mut s: State, move answer: Answer, now: std.time.Timestamp) {

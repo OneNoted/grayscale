@@ -16,7 +16,7 @@ fn ticked(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) -> ui.engine.F
 }
 
 fn live_graph() -> ui.Id {
-    grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("body").child("traffic").child("chart").child("graph").child("live")
+    content("overview").child("body").child("current").child("busy").child("traffic").child("chart").child("graph").child("live")
 }
 
 fn live_block() -> ui.Id { live_graph().child("strip").child("block-1") }
@@ -66,4 +66,497 @@ test "the slide ends once nobody can see it move" {
     let rest = (w.rect_of(live_block()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)).x
     assert start > late && late >= rest && late - rest < 0.07
     assert ticked(mut w, mut s) is .Idle
+}
+
+fn content(screen: str) -> ui.Id { grayscale.content_id(screen) }
+
+test "Overview shows one urgent row per badge and keeps routine counts out of the notices" {
+    let s = looked_after([found("key", .KeyExpires(ago(-12)), .SignInAgain), found("idle", .DeadShares(["a"]), .ShowShares), found("gone", .SignedOut(["b"]), .ShowSignedOut)])
+    let w = opened(mut s)
+    let notices = content("overview").child("body").child("findings")
+    assert s.world.watch.pressing() == 1
+    assert w.rect_of(notices.child("key")) is .Some(_)
+    assert w.rect_of(notices.child("gone")) is .None && w.rect_of(notices.child("idle")) is .None
+}
+
+test "at minimum height Overview shows a peer and the local address before scrolling" {
+    let s = grayscale.State {}
+    s.world.window = grayscale.Viewport { w: 720.0, h: 480.0 }
+    sampled(mut s, 2)
+    let w = opened(mut s)
+    let body = content("overview").child("body")
+    let .Some(peer) = w.rect_of(body.child("current").child("busy").child("n2")) else { assert false; return }
+    assert peer.y + peer.h <= 480.0
+    assert w.rect_of(live_graph()) is .None
+    let .Some(ip) = w.rect_of(content("overview").child("header").child("title").child("ip")) else { assert false; return }
+    assert ip.y + ip.h <= 480.0
+    let (x, y) = middle(w, content("overview").child("header").child("title").child("ip"))
+    click(mut w, mut s, x, y)
+    assert s.world.copied == "100.64.0.2"
+}
+
+test "a small quiet tailnet shows the devices without a blank graph or another directory" {
+    let s = connected()
+    let w = opened(mut s)
+    let body = content("overview").child("body")
+    assert w.rect_of(live_graph()) is .None
+    assert w.rect_of(body.child("current").child("busy").child("n2")) is .Some(_)
+    assert w.rect_of(body.child("directory")) is .None
+}
+
+test "a quiet tailnet reports the lack of traffic once and keeps the network checks" {
+    let status = network(.Running)
+    for i in 0..5u64 { status.peers.push(device("p$i", "studio-$i", true)) }
+    let s = grayscale.State {}
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1390.0 }
+    synced(mut s, move status)
+    s.network.report = .Some(report())
+    let w = opened(mut s)
+    let current = content("overview").child("body").child("current")
+    let checks = current.child("summaries").child("network")
+    assert w.rect_of(current.child("busy").child("quiet")) is .Some(_)
+    assert w.rect_of(checks.child("router")) is .Some(_)
+    assert w.rect_of(checks.child("none")) is .None
+}
+
+test "the first graph label has room before the next one at the smallest width" {
+    let s = grayscale.State {}
+    s.world.window = grayscale.Viewport { w: 360.0, h: 800.0 }
+    s.world.traffic.every_ns = 2_000_000_000
+    for at in 1..130u64 { sampled(mut s, at * 2) }
+    let w = opened(mut s)
+    let marks = content("overview").child("body").child("current").child("busy").child("traffic").child("time")
+    let .Some(first) = w.rect_of(marks.index(0).child("words")) else { assert false; return }
+    let .Some(last) = w.rect_of(marks.index(5).child("words")) else { assert false; return }
+    assert first.x + first.w < last.x
+    for i in 1..5u64 {
+        if w.rect_of(marks.index(i).child("words")) is .Some(label) { assert first.x + first.w + 8.0 <= label.x }
+    }
+}
+
+test "Network compares the slowest connection first and returns from its details" {
+    let s = grayscale.State {}
+    s.world.window = grayscale.Viewport { w: 720.0, h: 480.0 }
+    let status = network(.Running)
+    status.peers[0].route = .Direct("192.0.2.1:41641")
+    status.peers[2].route = .Derp("hel")
+    synced(mut s, move status)
+    measured(mut s, "n2", 4.0)
+    measured(mut s, "n4", 55.0)
+    told(mut s, .Ask(.Go(.Network)))
+    let w = opened(mut s)
+    let rows = content("network").child("connections")
+    let .Some(fast) = w.rect_of(rows.child("n2")) else { assert false; return }
+    let .Some(slow) = w.rect_of(rows.child("n4")) else { assert false; return }
+    assert slow.y < fast.y && fast.y + fast.h < 480.0
+    focused(mut w, mut s, rows.child("n4"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("n4")
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.screen is .Network && w.focused() == rows.child("n4")
+}
+
+test "the Network tabs compare active paths and Quiet opens only the other online devices" {
+    let s = grayscale.State {}
+    s.world.window = grayscale.Viewport { w: 640.0, h: 900.0 }
+    let status = network(.Running)
+    status.peers[0].route = .Direct("192.0.2.1:41641")
+    status.peers.push(tailscale.Peer { route: .PeerRelay("192.0.2.2:41641"), ..device("n6", "studio", true) })
+    status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("n7", "lantern", true) })
+    status.peers.push(device("n8", "quiet-laptop", false))
+    synced(mut s, move status)
+    told(mut s, .Ask(.Go(.Network)))
+    let w = opened(mut s)
+    let page = content("network")
+    let rows = page.child("connections")
+    let tabs = page.child("tools").child("tabs")
+    focused(mut w, mut s, tabs.index(1))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert w.rect_of(rows.child("n2")) is .Some(_) && w.rect_of(rows.child("n6")) is .None
+    focused(mut w, mut s, tabs.index(2))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert w.rect_of(rows.child("n2")) is .None
+    assert w.rect_of(rows.child("n6")) is .Some(_) && w.rect_of(rows.child("n7")) is .Some(_)
+    let view = page.child("tools").child("view")
+    focused(mut w, mut s, view)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert w.rect_of(page.child("main").child("map")) is .Some(_) && w.rect_of(rows) is .None
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert w.rect_of(rows.child("n2")) is .None && w.rect_of(rows.child("n7")) is .Some(_)
+    focused(mut w, mut s, rows.child("rest").child("quiet"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.screen is .Devices && names(s) == ["amsterdam-exit"]
+}
+
+test "the graph can be read one sample at a time with the keyboard" {
+    let s = grayscale.State {}
+    s.world.traffic.every_ns = 2_000_000_000
+    for at in 1..13u64 { sampled(mut s, at * 2) }
+    let w = opened(mut s)
+    let graph = content("overview").child("body").child("current").child("busy").child("traffic").child("chart").child("graph")
+    focused(mut w, mut s, graph)
+    press(mut w, mut s, .Left, ui.Mods {})
+    let .Some(at) = s.overview.scrub else { assert false; return }
+    let series = s.world.traffic
+    let span = grayscale.TimeSpan { whole: series.span(), samples: series.span().to_f32() }
+    assert span.sample(series.total, at) == .Some(series.total[series.total.len() - 2])
+    press(mut w, mut s, .Right, ui.Mods {})
+    assert s.overview.scrub == .Some(1.0)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.overview.scrub is .None
+}
+
+test "a notice holds its action in place on hover and That’s fine is reachable from the keyboard" {
+    let s = looked_after([found("key", .KeyExpires(ago(-12)), .SignInAgain)])
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let actions = content("overview").child("body").child("findings").child("key").child("actions")
+    let button = actions.child("line").child("go")
+    let .Some(before) = w.rect_of(button) else { assert false; return }
+    feed(mut w, mut s, .Move { x: before.x + 3.0, y: before.y + 12.0 })
+    assert w.rect_of(button) == .Some(before)
+    feed(mut w, mut s, .Move { x: 2.0, y: 2.0 })
+    focused(mut w, mut s, button)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == actions.child("fine")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.world.watch.pressing() == 0
+}
+
+test "a network row keeps its rightmost value inside the window at each column change" {
+    for width in [360.0f32, 447.0, 448.0, 480.0, 552.0, 615.0, 616.0, 640.0, 679.0, 680.0, 719.0, 720.0, 800.0, 1111.0, 1112.0, 1300.0] {
+        let s = grayscale.State { screen: .Network }
+        s.world.window = grayscale.Viewport { w: width, h: 720.0 }
+        let status = network(.Running)
+        status.peers[0].route = .Direct("192.0.2.1:41641")
+        synced(mut s, move status)
+        let w = opened(mut s)
+        let row = content("network").child("connections").child("n2")
+        let .Some(name) = w.rect_of(row.child("name")) else { assert false; return }
+        assert name.w >= 128.0
+        let rates = w.rect_of(row.child("down")).is_some()
+        if width == 480.0 || width == 640.0 {
+            assert rates && name.w >= 160.0
+            let .Some(delay) = w.rect_of(row.child("delay")) else { assert false; return }
+            let .Some(down) = w.rect_of(row.child("down")) else { assert false; return }
+            assert name.x + name.w < delay.x && delay.x + delay.w < down.x
+            assert w.rect_of(row.child("path")).is_some() || w.rect_of(row.child("name").child("detail")).is_some()
+        }
+        assert rates == w.rect_of(row.child("up")).is_some()
+        let .Some(last) = w.rect_of(row.child(if rates { "up" } else { "delay" })) else { assert false; return }
+        assert last.x + last.w <= width - s.world.page_pad() + 0.1
+    }
+}
+
+test "Tab reaches the small map and the arrows inspect quiet devices by name" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Network)))
+    let w = opened(mut s)
+    let page = content("network")
+    let map = page.child("main").child("map")
+    focused(mut w, mut s, page.child("tools").child("view"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == map
+    assert s.network.pointed == "n4" && w.rect_of(map.child("card-place")) is .Some(_)
+    press(mut w, mut s, .Left, ui.Mods {})
+    assert s.network.pointed == "n2"
+    press(mut w, mut s, .Right, ui.Mods {})
+    assert s.network.pointed == "n4"
+    press(mut w, mut s, .Right, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("n2")
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == map && s.network.pointed == "n2"
+    press(mut w, mut s, .Tab, ui.Mods { shift: true })
+    assert s.network.pointed.is_empty()
+}
+
+test "the small Overview count and Devices link share one keyboard stop" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    let header = content("overview").child("header")
+    let count = header.child("title").child("devices")
+    focused(mut w, mut s, count)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == header.child("ip")
+    press(mut w, mut s, .Tab, ui.Mods { shift: true })
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.screen is .Devices && s.devices.filter is .All
+}
+
+test "Show all opens every active connection even after comparing relays on the map" {
+    let s = grayscale.State {}
+    let status = network(.Running)
+    for i in 1..16u64 {
+        status.peers.push(tailscale.Peer { route: .Direct("192.0.2.1:41641"), ..device("runner-$i", "ci-runner-$i", true) })
+    }
+    synced(mut s, move status)
+    told(mut s, .Network(.Show(.Relayed)))
+    told(mut s, .Network(.Map(true)))
+    let w = opened(mut s)
+    let top = content("overview").child("body").child("current").child("busy")
+    focused(mut w, mut s, top.child("head").child("all"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.screen is .Network
+    let list = content("network").child("connections")
+    for i in 1..16u64 { assert w.rect_of(list.child("runner-$i")) is .Some(_) }
+}
+
+test "a short tile returns to live traffic after hiding the graph" {
+    let s = connected()
+    told(mut s, .Overview(.Scrub(0.5)))
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 900.0, ..ui.WindowInfo {} }))
+    assert s.overview.scrub is .None
+}
+
+test "the map follows an inspected device into a narrower window" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 960.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Network)))
+    let w = opened(mut s)
+    let map = content("network").child("main").child("map")
+    focused(mut w, mut s, map)
+    press(mut w, mut s, .Right, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("n2")
+    feed(mut w, mut s, .Resize { width: 720.0, height: 480.0 })
+    told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 480.0, ..ui.WindowInfo {} }))
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == map && w.rect_of(map.child("card-place")).is_some()
+    assert s.network.pointed == "n2"
+}
+
+test "moving off the map keeps the keyboard selection until focus leaves" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Network)))
+    told(mut s, .Network(.Map(true)))
+    let w = opened(mut s)
+    let map = content("network").child("main").child("map")
+    focused(mut w, mut s, map)
+    press(mut w, mut s, .Right, ui.Mods {})
+    assert s.network.pointed == "n2"
+    let (x, y) = middle(w, map)
+    feed(mut w, mut s, .Move { x, y })
+    feed(mut w, mut s, .Move { x: 2.0, y: 2.0 })
+    assert w.focused() == map && w.rect_of(map.child("card-place")).is_some()
+    press(mut w, mut s, .Space, ui.Mods {})
+    assert s.devices.chosen == .Some("n2")
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    feed(mut w, mut s, .Move { x, y })
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("n2")
+}
+
+test "Network reveals the inspected connection when it gets faster and drops below the first twelve" {
+    let s = grayscale.State { screen: .Network }
+    s.world.window = grayscale.Viewport { w: 720.0, h: 480.0 }
+    let status = network(.Running)
+    for i in 1..16u64 {
+        status.peers.push(tailscale.Peer { route: .Direct("192.0.2.1:41641"), ..device("runner-$i", "ci-runner-$i", true) })
+    }
+    synced(mut s, move status)
+    for i in 1..16u64 { measured(mut s, "runner-$i", i.to_f64()) }
+    let w = opened(mut s)
+    let rows = content("network").child("connections")
+    let last = rows.child("runner-15")
+    assert w.rect_of(rows.child("runner-1")).is_none()
+    focused(mut w, mut s, last)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("runner-15")
+    measured(mut s, "runner-15", 0.1)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    let .Some(box) = w.rect_of(last) else { assert false; return }
+    assert w.focused() == last
+    assert box.y + box.h <= 480.0
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == rows.child("runner-14") && w.rect_of(last).is_none()
+}
+
+test "the selected filter takes focus when a connection stops using a relay" {
+    for others in [0u64, 99] {
+        let s = grayscale.State { screen: .Network }
+        s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+        let status = network(.Running)
+        for i in 0..others { status.peers.push(tailscale.Peer { active: true, ..device("runner-$i", "ci-runner-$i", true) }) }
+        status.peers[0].route = .Derp("hel")
+        synced(mut s, status.clone())
+        told(mut s, .Network(.Show(.Relayed)))
+        let w = opened(mut s)
+        let page = content("network")
+        focused(mut w, mut s, page.child("connections").child("n2"))
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert s.devices.chosen == .Some("n2")
+        status.peers[0].route = .Direct("192.0.2.1:41641")
+        synced(mut s, move status)
+        press(mut w, mut s, .Escape, ui.Mods {})
+        wait(mut w, mut s)
+        let tools = page.child("tools")
+        assert w.focused() == if others == 0 { tools.child("tabs").index(2) } else { tools.child("filter").child("button") }
+    }
+}
+
+test "the last visible connection stays in reach when a new one makes the list fold" {
+    let s = grayscale.State { screen: .Network }
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1390.0 }
+    let status = network(.Running)
+    for i in 0..13u64 { status.peers.push(tailscale.Peer { active: true, ..device("runner-$i", "ci-runner-$i", true) }) }
+    status.peers[0].active = true
+    synced(mut s, status.clone())
+    let w = opened(mut s)
+    let last = content("network").child("connections").child("n2")
+    focused(mut w, mut s, last)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("n2")
+    status.peers[2].active = true
+    synced(mut s, move status)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == last
+    press(mut w, mut s, .Tab, ui.Mods {})
+    let next = content("network").child("connections").child("runner-9")
+    assert w.focused() == next && w.rect_of(next).is_some()
+}
+
+test "an offline exit node comes before the next key expiry and offers another server in the city" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    for server in mut s.world.known.servers { if server.id == "se-got-wg-002" { server.online = false } }
+    s.world.watch.findings = [found("key", .KeyExpires(ago(-12)), .SignInAgain)]
+    told(mut s, .Ask(.Go(.Overview)))
+    let w = opened(mut s)
+    let body = content("overview").child("body")
+    let .Some(trouble) = w.rect_of(body.child("exit")) else { assert false; return }
+    let .Some(key) = w.rect_of(body.child("findings").child("key")) else { assert false; return }
+    assert trouble.y + trouble.h < key.y
+    focused(mut w, mut s, body.child("exit").child("fix"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.world.picked() == .Device("se-got-wg-001")
+}
+
+test "a missing exit node can be turned off from Overview" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { exit: .Device("gone") })
+    let w = opened(mut s)
+    let fix = content("overview").child("body").child("exit").child("fix")
+    let .Some(button) = w.rect_of(fix) else { assert false; return }
+    click(mut w, mut s, button.x + button.w * 0.5, button.y + button.h * 0.5)
+    assert s.world.picked() is .Direct
+}
+
+test "the exit warning stays until Tailscale confirms the device has stopped using the node" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
+    for peer in mut s.world.known.peers { if peer.id == "n4" { peer.online = false } }
+    told(mut s, .Ask(.Leave(.Straight)))
+    let w = opened(mut s)
+    let exit = content("overview").child("body").child("exit")
+    assert w.rect_of(exit.child("words").child("about")).is_some()
+    assert w.rect_of(exit.child("fix")).is_none()
+    finished(mut s, .UseExit { choice: .Direct, before: .Device("n4") }, .Changed(tailscale.Prefs {}))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(exit).is_none()
+}
+
+test "a tall Overview uses the spare height for history and just the other online devices" {
+    let s = grayscale.State {}
+    let status = network(.Running)
+    status.peers[0].active = true
+    status.peers.push(tailscale.Peer { expired: true, ..device("gone", "old", true) })
+    for i in 0..100u64 { status.peers.push(device("ci-$i", "ci-runner-$i", true)) }
+    synced(mut s, move status)
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 960.0 }
+    let w = opened(mut s)
+    let busy = content("overview").child("body").child("current").child("busy")
+    let other = busy.child("other")
+    let .Some(short) = w.rect_of(live_graph()) else { assert false; return }
+    assert w.rect_of(other).is_none()
+    feed(mut w, mut s, .Resize { width: 1400.0, height: 1390.0 })
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 1390.0, ..ui.WindowInfo {} }))
+    w.invalidate()
+    wait(mut w, mut s)
+    let .Some(tall) = w.rect_of(live_graph()) else { assert false; return }
+    assert tall.h > short.h + 80.0
+    let .Some(grid) = w.rect_of(other) else { assert false; return }
+    assert grid.h > 100.0 && grid.y + grid.h <= 1390.0 - s.world.page_pad()
+    for id in ["n1", "n2", "n3", "gone"] { assert w.rect_of(other.child(id)).is_none() }
+    let quiet = other.child("n4")
+    focused(mut w, mut s, quiet)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("n4")
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == quiet
+    focused(mut w, mut s, busy.child("online").child("all"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.screen is .Devices && s.devices.whose is .Quiet && s.devices.rows.len() == 101
+}
+
+test "two lines get room on Overview and Network while short windows offer the rest" {
+    let s = grayscale.State {}
+    let status = network(.Running)
+    for i in 0..6u64 { status.peers.push(tailscale.Peer { route: .Derp("hel"), ..device("ci-$i", "ci-runner-$i", true) }) }
+    synced(mut s, move status)
+    s.world.window = grayscale.Viewport { w: 1100.0, h: 720.0 }
+    let w = opened(mut s)
+    let busy = content("overview").child("body").child("current").child("busy")
+    let .Some(row) = w.rect_of(busy.child("ci-0")) else { assert false; return }
+    assert row.h >= 44.0 && w.rect_of(busy.child("head").child("all")).is_some()
+    told(mut s, .Ask(.Go(.Network)))
+    s.world.window = grayscale.Viewport { w: 480.0, h: 800.0 }
+    let narrow = opened(mut s)
+    let .Some(peer) = narrow.rect_of(content("network").child("connections").child("ci-0")) else { assert false; return }
+    assert peer.h >= 44.0
+}
+
+test "the signed out notice is separate from the last connection" {
+    let s = grayscale.State {}
+    sampled(mut s, 2)
+    s.world.watch.findings = [found("gone", .SignedOut(["ipad"]), .ShowSignedOut)]
+    let w = opened(mut s)
+    let busy = content("overview").child("body").child("current").child("busy")
+    let .Some(row) = w.rect_of(busy.child("n2")) else { assert false; return }
+    let .Some(notice) = w.rect_of(busy.child("gone")) else { assert false; return }
+    assert notice.y >= row.y + row.h + 10.0
+}
+
+test "a blocking warning lines up with its explanation" {
+    let s = connected()
+    s.world.window = grayscale.Viewport { w: 1100.0, h: 720.0 }
+    told(mut s, .Arrived(.Warned([tailscale.Warning { code: "relay", title: "Relay server unavailable", text: "Tailscale could not connect.", blocks_traffic: true }])))
+    let w = opened(mut s)
+    let page = content("overview")
+    let .Some(title) = w.rect_of(page.child("header").child("title").child("warning")) else { assert false; return }
+    let .Some(words) = w.rect_of(page.child("body").child("health").child("first").child("words")) else { assert false; return }
+    assert title.x == words.x
+}
+
+test "the other online grid fits above the bottom margin with or without active connections" {
+    let page = content("overview").child("body").child("current").child("busy")
+    for active in [0u64, 12] {
+        let s = grayscale.State {}
+        let status = network(.Running)
+        for i in 0..110u64 { status.peers.push(tailscale.Peer { active: i < active, ..device("runner-$i", "ci-runner-$i", true) }) }
+        synced(mut s, move status)
+        s.world.watch.findings = [found("key", .KeyExpires(ago(-12)), .SignInAgain), found("gone", .SignedOut(["ipad"]), .ShowSignedOut)]
+        s.world.traffic.every_ns = 2_000_000_000
+        for width in [360.0f32, 720.0, 1100.0, 1400.0] {
+            for height in [1000.0f32, 1100.0, 1390.0] {
+                s.world.window = grayscale.Viewport { w: width, h: height }
+                let w = opened(mut s)
+                let .Some(end) = w.rect_of(page.child("gone")) else { assert false; return }
+                assert end.y + end.h <= height - s.world.page_pad()
+                if width >= 1100.0 { assert w.rect_of(page.child("other")).is_some() }
+            }
+        }
+    }
 }

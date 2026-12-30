@@ -874,6 +874,7 @@ test "movement comes back once the size of the window is steady" {
 test "a check explains itself under the pointer, and a problem without being asked" {
     let s = connected()
     told(mut s, .Ask(.Go(.Network)))
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 960.0 }
     s.network.report = .Some(tailscale.NetworkReport { udp: true, ipv4: "203.0.113.9", hard_nat: .Yes, port_mapping: .No, captive_portal: .No })
     s.network.check = .Done
     let w = opened(mut s)
@@ -1054,14 +1055,13 @@ test "Overview can stop an exit node that is still being turned on" {
     let s = vpn()
     prefer(mut s, tailscale.Prefs {})
     s.screen = .Overview
-    let menu = grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("header").child("title").child("exit")
+    let menu = grayscale.via_menu()
     let w = opened(mut s)
-    focused(mut w, mut s, menu.child("button"))
     told(mut s, .Ask(.Leave(.Country("SE"))))
     s.jobs.clear()
     w.invalidate()
     wait(mut w, mut s)
-    press(mut w, mut s, .Enter, ui.Mods {})
+    press(mut w, mut s, .Char { ch: 'e' }, ui.Mods { cmd: true })
     assert s.theme.open == menu
     for _ in 0..3 { wait(mut w, mut s) }
     assert w.focused() == grayscale.menu_item_id(menu, 1)
@@ -1345,14 +1345,12 @@ test "the tailnet name opens Accounts and the route below it opens the exit menu
     assert s.theme.open == grayscale.via_menu()
 }
 
-test "Overview offers Tailscale’s pick in the same position as Ctrl E" {
+test "Ctrl E offers Tailscale’s pick from Overview" {
     let s = vpn()
     s.screen = .Overview
     s.world.suggested = "fi-hel-wg-001"
     let w = opened(mut s)
-    let menu = grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("header").child("title").child("exit")
-    focused(mut w, mut s, menu.child("button"))
-    press(mut w, mut s, .Enter, ui.Mods {})
+    press(mut w, mut s, .Char { ch: 'e' }, ui.Mods { cmd: true })
     wait(mut w, mut s)
     press(mut w, mut s, .Down, ui.Mods {})
     press(mut w, mut s, .Enter, ui.Mods {})

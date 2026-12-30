@@ -1,53 +1,63 @@
 namespace grayscale.overview
 
-priv const MOST_ROWS: u64 = 9
-priv const LEAST: f32 = 154.0
-priv const APART: f32 = 22.0
+priv const ROW: f32 = 34.0
 
-priv fn rank(peer: tailscale.Peer) -> u64 { if peer.expired { 3 } else if !peer.online { 2 } else if grayscale.talking(peer) { 0 } else { 1 } }
-
-priv fn in_order(busy: Vec<str>, w: grayscale.World) -> Vec<u64> {
-    let peers = w.devices()
-    let order = [i for i in 0..peers.len() if !w.is_this(peers[i])]
-    let positions: Map<str, u64> = Map.new()
-    for i in 0..busy.len() { positions.insert(busy[i].clone(), i) }
-    let ranks = [rank(peer) for peer in peers]
-    let places = [positions.lookup(peer.id) ?? busy.len() for peer in peers]
-    order.sort_by { (a: u64, b: u64) -> Ordering =>
-        if ranks[a] != ranks[b] { return ranks[a].cmp(ranks[b]) }
-        if ranks[a] == 0 { places[a].cmp(places[b]) } else { peers[a].name.cmp(peers[b].name) }
-    }
-    move order
+struct Plan {
+    split: bool
+    width: f32
+    side: f32
+    gap: f32
+    few: bool
+    cells: grayscale.network.Columns
+    shown: u64
+    columns: u64 = 0
+    other: u64 = 0
 }
 
-priv fn directory(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
-    let peers = w.devices()
-    let order = s.order
-    let n = grayscale.columns(room.width, LEAST, APART, 8)
-    let width = grayscale.column_width(room.width, n, APART)
-    let shown = std.num.min(order.len(), n * MOST_ROWS)
-    v.col("directory", ui.Box {}) { mut v =>
-        t.heading(mut v, "head", "Every device", if order.len() > shown { "${order.len() - shown} more in the list" } else { "" }) { mut v =>
-            t.act(mut v, "open", "Open the list", .Part, .Ask(.Devices(.Browse(.All))))
-        }
-        for r in 0..(shown + n - 1) / n {
-            v.row_ix(r, ui.Box { gap: APART - grayscale.REACH * 2.0, pad: ui.Insets { left: grayscale.REACH } }) { mut v =>
-                for j in r * n..std.num.min(shown, (r + 1) * n) { if order[j] < peers.len() { entry(peers[order[j]], w, t, width, mut v) } }
+fn State.plan(s: State, w: grayscale.World, room: grayscale.Room) -> Plan {
+    let split = room.width >= 940.0
+    let side = if split { std.f32.min(380.0, room.width * 0.34) } else { room.width }
+    let width = if split { room.width - side - 40.0 } else { room.width }
+    let gap: f32 = if w.is_short() { 10.0 } else { 18.0 }
+    let limit = std.num.clamp(((room.height - 300.0) / 100.0).to_u64(), 2, 10)
+    let rate: f32 = 76.0
+    let cells = if width >= 640.0 { grayscale.network.columns(width) }
+        else { grayscale.network.Columns { name: width - 2.0 * (rate + grayscale.GAP), rate } }
+    let plan = Plan { split, side, width, gap, cells, shown: std.num.min(limit, s.busy.len()), few: s.busy.is_empty() && w.devices().len() <= 7 }
+    if w.window.h < 1000.0 || plan.few || s.other.is_empty() || !(w.journey() is .Connected) { return plan }
+    let title: f32 = if room.width < 536.0 { 68.0 } else { 36.0 }
+    let graph = 32.0 + LIFT + plot_height(room.height, width) + 24.0
+    let rows = if plan.shown == 0 { 44.0 } else { 26.0 + plan.shown.to_f32() * cells.height() }
+    let left = room.height - room.pad * 2.0 - title - graph - rows - 2.0 * 30.0 - 3.0 * gap
+    let warnings = if w.warnings.is_empty() { w.known.health.len() } else { w.warnings.len() }
+    if warnings > 0 { left -= warnings.to_f32() * 86.0 + gap }
+    if w.trouble().is_some() { left -= 80.0 + gap }
+    let notices = w.watch.pressing()
+    if notices > 0 { left -= notices.to_f32() * 52.0 + gap }
+    if !split { left -= 52.0 + gap }
+    if w.watch.findings.any({ finding => finding.fact is .SignedOut(_) }) { left -= 52.0 + gap }
+    plan.columns = grayscale.columns(width, 170.0, 2.0 * grayscale.EDGE, 8)
+    plan.other = std.num.min(s.other.len(), plan.columns * (std.f32.max(left, 0.0) / ROW).to_u64())
+    move plan
+}
+
+priv fn other_online(s: State, w: grayscale.World, t: grayscale.Theme, plan: Plan, mut v: ui.View<Msg>) {
+    v.spacer("before-online", .Fixed(1.0), .Fixed(plan.gap))
+    t.heading(mut v, "online", "Other online", "${s.other.len()}") { mut v =>
+        if plan.other < s.other.len() { t.act(mut v, "all", "Show all", .Part, .Ask(.Devices(.Quiet))) }
+    }
+    let width = grayscale.column_width(plan.width, plan.columns, grayscale.EDGE * 2.0)
+    v.grid("other", ui.Box {}, Vec.filled(plan.columns, ui.GridTrack.fr(1.0))) { mut v =>
+        for i in 0..plan.other {
+            let peer = w.devices()[s.other[i]]
+            let id = v.scope_id().child(peer.id)
+            v.row(peer.id, ui.Box { h: .Fixed(ROW), gap: 6.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style: v.style(t.pressable(id)) }) { mut v =>
+                v.on_click(.Ask(.Inspect { device: peer.id.clone(), from: .Overview }))
+                v.describe(0, "${peer.name}, online")
+                t.status(mut v, "status", .On)
+                t.short_name(mut v, "name", peer.name, .Small, .Secondary, width - 20.0)
             }
+            grayscale.holds(mut v, id)
         }
     }
-}
-
-priv fn entry(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child(peer.id)
-    let at = rank(peer)
-    let words = if at == 3 { "signed out" } else if at == 0 { std.text.lower(w.link(peer)) } else { std.text.lower(grayscale.seen(w.now, peer)) }
-    v.row(peer.id, ui.Box { w: .Fixed(width + grayscale.REACH * 2.0), h: .Fixed(28.0), gap: 6.0, align: .Center, pad: ui.Insets { left: grayscale.REACH - 3.0, right: grayscale.REACH }, style: v.style(t.pressable(id)) }) { mut v =>
-        v.on_click(.Ask(.Reveal(peer.id.clone())))
-        v.describe(0, "${peer.name}, $words")
-        let (_, ink) = grayscale.connection(peer)
-        t.status(mut v, "status", match at { 0 => .Talking(if ink is .Warning { .Warning } else { .Success }), 1 => .On, 2 => .Off, _ => .Gone })
-        t.line(mut v, "name", peer.name, .Small, match at { 0 => .Text, 1 => .Secondary, _ => .Muted })
-    }
-    grayscale.holds(mut v, id)
 }

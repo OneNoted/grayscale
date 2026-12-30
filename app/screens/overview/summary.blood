@@ -3,7 +3,6 @@ namespace grayscale.overview
 struct Share { name: str, port: u64, public: bool, life: exposure.Life }
 struct Shared { entries: Vec<Share> = [], empty: u64 = 0, running: u64 = 0, known: bool = false }
 
-priv const BETWEEN: f32 = 44.0
 priv const MOST_SHARES: u64 = 5
 
 fn shared(w: grayscale.World) -> Shared {
@@ -20,44 +19,44 @@ fn shared(w: grayscale.World) -> Shared {
     move list
 }
 
-priv fn summaries(w: grayscale.World, network: grayscale.network.State, update: grayscale.settings.Check, t: grayscale.Theme, room: grayscale.Room, shares: Shared, mut v: ui.View<Msg>) {
-    let n = grayscale.columns(room.width, 300.0, BETWEEN, 3)
-    let width = grayscale.column_width(room.width, n, BETWEEN)
-    let cell = ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 28.0 }
-    v.row("summaries", ui.Box { gap: BETWEEN - grayscale.EDGE * 2.0, align: .Start }) { mut v =>
-        v.col("first", cell) { mut v =>
-            if w.known.this is .Some(this) { v.col("this", ui.Box {}) { mut v => computer(this, w, update, t, width, mut v) } }
-            if n == 1 { v.col("shares", ui.Box {}) { mut v => services(shares, t, width, mut v) } }
-            if n < 3 { v.col("network", ui.Box {}) { mut v => connections(network, w, t, width, mut v) } }
+priv fn summaries(w: grayscale.World, network: grayscale.network.State, update: grayscale.settings.Check, t: grayscale.Theme, width: f32, shares: Shared, split: bool, mut v: ui.View<Msg>) {
+    v.col("summaries", ui.Box { w: .Fixed(width + 2.0 * grayscale.EDGE), gap: 22.0 }) { mut v =>
+        if w.known.this is .Some(this) { v.col("this", ui.Box {}) { mut v => computer(this, w, update, t, width, mut v) } }
+        if w.link is .Lost { return }
+        v.col("shares", ui.Box {}) { mut v =>
+            services(shares, t, width, mut v)
+            if split { inactive(w, shares, t, mut v) }
         }
-        if n > 1 { v.col("second", cell) { mut v => v.col("shares", ui.Box {}) { mut v => services(shares, t, width, mut v) } } }
-        if n > 2 { v.col("third", cell) { mut v => v.col("network", ui.Box {}) { mut v => connections(network, w, t, width, mut v) } } }
+        v.col("network", ui.Box {}) { mut v => connections(network, w, t, width, mut v) }
     }
 }
 
 priv fn computer(peer: tailscale.Peer, w: grayscale.World, update: grayscale.settings.Check, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     t.heading(mut v, "head", "This computer", peer.name) { _v => () }
-    if !peer.ips.is_empty() { t.copy_fact(mut v, "Address", peer.ips[0], w.copied, width) }
     if !peer.dns_name.is_empty() { t.copy_fact(mut v, "Name", grayscale.without_dot(peer.dns_name), w.copied, width) }
-    let exit = grayscale.exits.now(w)
-    t.fact_line(mut v, "exit", "Internet", if exit.choice { "Through ${exit.title}" } else { "Straight out, no exit node" })
     if w.prefs() is .Some(p) {
         t.fact_line(mut v, "reach", "Reachable by", if p.shields_up { "Nobody, incoming is blocked" } else if p.ssh { "Your tailnet, also over SSH" } else { "Your tailnet" })
     }
-    t.fact_line(mut v, "version", "Tailscale", "${w.known.version}${newer(update)}")
+    t.fact_line(mut v, "version", "Tailscale", "${w.known.version}${newer(w, update)}")
 }
 
-pub fn newer(update: grayscale.settings.Check) -> str {
+pub fn newer(w: grayscale.World, update: grayscale.settings.Check) -> str {
     let .Answered(.Checked(news)) = update else { return "" }
-    match news { .NoneKnown => ", up to date", .Available { version, .. } => ", $version is out" }
+    let .Available { version, .. } = news else { return ", up to date" }
+    if w.warnings.any({ warning => warning.code == "update-available" }) { return "" }
+    if w.watch.findings.any({ finding => finding.fact is .UrgentUpdate(v) && v == version }) { return "" }
+    ", $version is out"
 }
 
 priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let count = shares.entries.len()
     let shown = if count > MOST_SHARES { MOST_SHARES - 1 } else { count }
-    t.heading(mut v, "head", "Shared from here", if shares.running > 0 { "${shares.running} running" } else { "" }) { mut v =>
-        if count > shown { t.act(mut v, "all", "See all", .Part, .Ask(.Go(.Serve))) }
+    let local = count > 0 && shares.known && !shares.entries.any({ share => share.public })
+    let how_many = if shares.running > 0 { "${shares.running} running${if local { " on your tailnet" } else { "" }}" } else if local { "Your tailnet" } else { "" }
+    t.heading(mut v, "head", "Shares", how_many) { mut v =>
+        t.act(mut v, "all", "Services", .Part, .Ask(.Go(.Serve)))
     }
+    if !shares.known { t.remark(mut v, "unknown", "Couldn’t check all shares.") }
     if count == 0 && shares.empty == 0 && shares.known {
         t.remark(mut v, "empty", "Nothing here is open to your other devices.")
         v.row("add", ui.Box { pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.act(mut v, "share", "Share something", .Part, .Ask(.Serve(.Add))) }
@@ -65,7 +64,7 @@ priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<
     for i in 0..shown {
         let share = shares.entries[i]
         let id = v.scope_id().index(i)
-        let who = if share.public { "Anyone" } else { "Your tailnet" }
+        let who = if local { "" } else if share.public { "Anyone" } else { "Your tailnet" }
         let port = if share.port == 0 || share.name.ends_with(":${share.port}") { "" } else { ":${share.port}" }
         let left = width - 14.0 - 24.0 - v.measure_text(port, grayscale.Type.Code.font()) - v.measure_text(who, grayscale.Type.Fact.font()) - 8.0
         let name = grayscale.shortened(mut v, share.name, grayscale.Type.Part.font(), left)
@@ -74,15 +73,12 @@ priv fn services(shares: Shared, t: grayscale.Theme, width: f32, mut v: ui.View<
             t.status(mut v, "state", if share.life is .Running { .On } else { .Plain })
             t.word(mut v, "name", name, .Part, .Text)
             if !port.is_empty() { t.word(mut v, "port", port, .Code, .Muted) }
-            v.space()
-            t.word(mut v, "who", who, .Fact, if share.public { .Warning } else { .Muted })
+            if !local {
+                v.space()
+                t.word(mut v, "who", who, .Fact, if share.public { .Warning } else { .Muted })
+            }
         }
         grayscale.holds(mut v, id)
-    }
-    if shares.empty > 0 {
-        v.row("dead", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
-            t.quiet_act(mut v, "empty", "${if count == 0 { "" } else { "and " }}${shares.empty} with nothing running", .Fact, .Ask(.Serve(.ShowEmpty)))
-        }
     }
 }
 
@@ -91,8 +87,8 @@ priv fn connections(s: grayscale.network.State, w: grayscale.World, t: grayscale
     let other = tally.through + tally.relayed
     let total = tally.direct + other
     let good = s.report is .Some(r) && grayscale.network.verdict(r).level is .Good
-    t.heading(mut v, "head", "Network", if good { "works well" } else { "" }) { mut v =>
-        if s.report is .Some(_) && !good { t.act(mut v, "checks", "See why", .Part, .Ask(.Go(.Network))) }
+    t.heading(mut v, "head", "Connections", "") { mut v =>
+        t.act(mut v, "checks", "Network", .Part, .Ask(.Go(.Network)))
     }
     if s.report is .Some(r) && !good { v.row("trouble", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 5.0) }) { mut v => t.prose(mut v, "words", grayscale.network.verdict(r).title, .Small, .Warning) } }
     if total > 0 {
@@ -109,7 +105,7 @@ priv fn connections(s: grayscale.network.State, w: grayscale.World, t: grayscale
                 t.word(mut v, "relay", " through a relay", .Small, .Secondary)
             }
         }
-    } else { t.fact_line(mut v, "none", "In use", "No connections right now") }
+    }
     let .Some(report) = s.report else { return }
     if report.nearest is .Some(home) {
         for relay in report.latencies {

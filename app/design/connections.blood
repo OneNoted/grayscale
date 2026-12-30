@@ -11,6 +11,29 @@ pub fn connection(peer: tailscale.Peer) -> (str, Ink) {
     }
 }
 
+pub fn World.path_of(w: World, peer: tailscale.Peer) -> str {
+    if w.is_this(peer) { return "This computer" }
+    if peer.expired || !peer.online { return ago(w.now, peer) }
+    match peer.route {
+        .Derp(code) => if code.is_empty() { "Relayed" } else { place(code) }
+        .PeerRelay(_) => "Peer relay"
+        .Direct(_) => "Direct"
+        .Idle => ""
+    }
+}
+
+pub fn Theme.path_cell<Msg>(t: Theme, mut v: ui.View<Msg>, peer: tailscale.Peer, width: f32, path: str, delay: str) {
+    if width == 0.0 { return }
+    v.row("path", ui.Box { w: .Fixed(width), align: .Center, gap: 6.0 }) { mut v =>
+        if path.is_empty() && !delay.is_empty() { t.line(mut v, "delay", delay, .Fact, .Muted); return }
+        if !talking(peer) || path.is_empty() { t.line(mut v, "status", path, .Fact, .Muted); return }
+        let direct = peer.route is .Direct(_)
+        t.icon(mut v, "icon", if direct { .Direct } else { .Relay }, 17.0, if direct { t.c.success } else { t.c.warning })
+        let words = if direct && !delay.is_empty() { delay.clone() } else { path.clone() }
+        t.line(mut v, "words", words, .Fact, if direct { .Secondary } else { .Warning })
+    }
+}
+
 pub fn World.delay(w: World, peer: tailscale.Peer) -> str {
     if peer.online && w.delays.get_view(peer.id) is .Some(.Took(ms)) { delay_words(ms) } else { "" }
 }

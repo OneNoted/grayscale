@@ -3,7 +3,7 @@ namespace grayscale.overview
 pub struct State {
     pub scrub: Option<f32> = .None
     pub busy: Vec<str> = []
-    pub order: Vec<u64> = []
+    pub other: Vec<u64> = []
 }
 
 pub enum Msg {
@@ -21,13 +21,25 @@ pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
     .None
 }
 
-pub const MOST_BUSY: u64 = 6
+pub fn State.resume(s: State, device: str, w: grayscale.World) -> ui.Id {
+    let page = grayscale.content_id("overview")
+    let list = page.child("body").child("current").child("busy")
+    let plan = s.plan(w, w.room_at_rest())
+    if plan.few || s.busy.find_index({ id => id == device }) is .Some(at) && at < plan.shown { return list.child(device) }
+    for i in 0..plan.other {
+        if w.devices()[s.other[i]].id == device { return list.child("other").child(device) }
+    }
+    page.child("header").child("title").child("devices")
+}
 
 pub fn State.refresh(mut s: State, w: grayscale.World) {
     let busy = [(peer.id.clone(), flow(w.traffic.of(peer.id))) for peer in w.devices() if grayscale.talking(peer) && !w.is_this(peer)]
     busy.sort_by { a, b => b.1.cmp(a.1) }
     s.busy = [one.0.clone() for one in busy]
-    s.order = in_order(s.busy, w)
+    let peers = w.devices()
+    let other = [i for i in 0..peers.len() if grayscale.devices.Whose.Quiet.keeps(w, peers[i])]
+    other.sort_by { (a: u64, b: u64) -> Ordering => peers[a].name.cmp(peers[b].name) }
+    s.other = move other
 }
 
 priv fn flow(samples: Vec<grayscale.Sample>) -> f64 {

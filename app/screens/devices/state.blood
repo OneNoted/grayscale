@@ -10,7 +10,7 @@ pub fn Filter.title(f: Filter) -> str {
 }
 
 @derive(Eq, Show)
-pub enum Whose { Anyone, Mine, Tagged, Owner { id: u64 }, Tag { tag: str }, Ssh, Subnets, Exit }
+pub enum Whose { Anyone, Mine, Tagged, Owner { id: u64 }, Tag { tag: str }, Ssh, Subnets, Exit, Quiet }
 
 pub fn Whose.title(o: Whose, w: grayscale.World) -> str {
     match o {
@@ -22,6 +22,7 @@ pub fn Whose.title(o: Whose, w: grayscale.World) -> str {
         .Ssh => "Tailscale SSH"
         .Subnets => "Subnet routers"
         .Exit => "Exit nodes"
+        .Quiet => "Quiet devices"
     }
 }
 
@@ -67,6 +68,7 @@ pub struct State {
     pub preview: ui.Id = ui.Id.none()
     pub unfolded: bool = false
     pub chosen: Option<str> = .None
+    pub back: Option<grayscale.Origin> = .None
     pub cursor: Option<str> = .None
     pub tags: Vec<(str, u64)> = []
     pub owners: Vec<(u64, str)> = []
@@ -82,7 +84,7 @@ pub enum Msg {
     Ask { ask: grayscale.Ask }
     Search { query: str }
     Type { text: str }
-    Find { query: str }
+    Quiet
     Seek
     EndSearch
     Enter

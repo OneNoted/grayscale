@@ -21,10 +21,12 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - At 1300 px and up the sidebar is 220 px wide. From 800 to 1299 it becomes a 64 px rail. Below 800 put navigation across the top, 46 px high or 52 px below 600. Leave out the mark below 420.
 - Use 32 px margins beside the sidebar, 24 beside the rail in smaller windows and 20 below the top bar. Narrow them to 16 below 600 and 12 below 420. Centre the page when its content reaches 1600 px.
 - Lead with the answer someone came for. A warning that needs action comes before a graph or a map. Add a second line only if it says something useful.
+- In Overview, put a failed exit node and its remedy before other notices. Each item in the badge has one notice. Keep inactive shares and signed-out devices separate. Keep the online count, local address and both rates in view on a short screen. From 1,000 px tall, let the graph grow and fill the space below the active connections with other online devices.
+- In Network, show active connections in order of delay before the checks. Keep the delay in its own column. From 416 to 575 points of table width, put the path under the name to fit both rates. Below 416, drop the two rates together.
 - Count columns from the space left on the page. Devices needs 900 px for the list and details together. When only the details fit, Back returns to the same search, filters and row.
 - Two or three columns when the window allows, one when it doesn't. Everything lines up on the same few edges, also between sections.
 - Most things sit directly on the canvas. One or two soft panels on a page hold what belongs beside the rest, such as the details of a device. A panel has a fill and round corners, never an outline, and never holds another panel.
-- A list where things are compared is a table: names line up, numbers line up on their right edge, and columns that don't fit leave in a fixed order. Table rows are 38 px high, other rows 44 or 48.
+- Use a table to compare things. Line up names on the left and numbers on the right. Drop columns in a fixed order as the window narrows. Single-line table rows are 38 px high. Give two-line connection rows 48 px and other rows 44 or 48.
 - Keep names and addresses together in Directory, with space to show Copy and the check in the same place. At 1,000 points of list width show the graph and both rates for active devices. Put offers back at 1,280. Use Traffic to compare rates or totals. Sort by the numbers on screen and leave the rows still while someone uses them.
 
 ## Say what it is
@@ -44,7 +46,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 ## Connection
 
 - Keep the switch, exit choices and search in reach at every width. Only the switch changes the connection. The mark has no action. The tailnet name opens Accounts. Ctrl E opens the exit choices.
-- A map dot shows where to look. Clicking one brings the city into view. Choosing its row changes the route.
+- On the exit node map, clicking a dot brings the city into view. Choosing its row changes the route. On the network map, pointing at a device highlights its row. Use Left and Right to move through devices by name and Enter to open details. Escape returns to the same device.
 - Show the route Tailscale has confirmed while a new one connects. Keep Local network access above the results, even during a search.
 - Fold the sidebar with its bottom control or Ctrl B. Remember that choice at full width. Ctrl B or the menu button adds labels beside the rail icons. With a top bar, the menu opens under its leftmost button. Escape returns focus to the menu button.
 - A number appears only when something waits for you.

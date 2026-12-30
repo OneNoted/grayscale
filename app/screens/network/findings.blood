@@ -65,8 +65,8 @@ pub struct Tally { pub direct: u64 = 0, pub through: u64 = 0, pub relayed: u64 =
 pub fn tally(w: grayscale.World) -> Tally {
     let count = Tally {}
     for peer in w.devices() {
-        if w.is_this(peer) || !peer.online { continue }
-        match peer.route { .Direct(_) => count.direct += 1, .PeerRelay(_) => count.through += 1, .Derp(_) => count.relayed += 1, .Idle => count.quiet += 1 }
+        if w.is_this(peer) || !peer.online || peer.expired { continue }
+        match peer.route { .Direct(_) => count.direct += 1, .PeerRelay(_) => count.through += 1, .Derp(_) => count.relayed += 1, .Idle => if !peer.active { count.quiet += 1 } }
     }
     count
 }

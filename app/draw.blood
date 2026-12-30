@@ -25,7 +25,7 @@ priv fn draw_window(s: State, mut v: ui.View<Msg>) {
         if top > 0.0 { draw_bar(s, ways, t, top, mut v) } else { draw_sidebar(s, ways, t, mut v) }
         v.col("page", ui.Box.fill()) { mut v =>
             if s.world.link is .Lost { draw_banner(s, t, mut v) }
-            draw_page(s, ways, t, mut v)
+            draw_page(s, t, mut v)
         }
         v.end(move body)
         draw_overlay(s, ways, t, mut v)
@@ -45,14 +45,14 @@ priv fn shortcuts(ways: Vec<Item>, mut v: ui.View<Msg>) {
     for i in 0..screens.len() { either_way(mut v, '1' + i.to_u32(), ctrl, .Ask(.Go(screens[i]))) }
 }
 
-priv fn draw_page(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
+priv fn draw_page(s: State, t: Theme, mut v: ui.View<Msg>) {
     let journey = s.world.journey()
     if journey.has_page() && !s.screen.works_during(journey) {
         v.scope("journey", { move ask => Msg.Ask(move ask) }) { mut v => draw_journey(s.world, journey, t, mut v) }
         return
     }
     match s.screen {
-        .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, ways, s.network, s.settings.update, t, mut v) }
+        .Overview => v.scope("overview", { move msg => Msg.Overview(move msg) }) { mut v => overview.draw(s.overview, s.world, s.network, s.settings.update, t, mut v) }
         .Devices => v.scope("devices", { move msg => Msg.Devices(move msg) }) { mut v => devices.draw(s.devices, s.world, s.folders, t, mut v) }
         .Exits => v.scope("exits", { move msg => Msg.Exits(move msg) }) { mut v => exits.draw(s.exits, s.world, t, mut v) }
         .Files => draw_files(s, t, mut v)

@@ -62,17 +62,6 @@ priv fn offers(peer: tailscale.Peer, w: grayscale.World) -> str {
     std.text.join(words, ", ")
 }
 
-priv fn path_of(peer: tailscale.Peer, w: grayscale.World) -> str {
-    if w.is_this(peer) { return "This computer" }
-    if peer.expired || !peer.online { return grayscale.ago(w.now, peer) }
-    match peer.route {
-        .Derp(code) => if code.is_empty() { "Relayed" } else { grayscale.place(code) }
-        .PeerRelay(_) => "Peer relay"
-        .Direct(_) => "Direct"
-        .Idle => ""
-    }
-}
-
 priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, c: Columns, span: grayscale.TimeSpan, above: bool, mut v: ui.View<Msg>) {
     let id = v.scope_id().child(peer.id)
     let side = id.child("main").child("side")
@@ -80,7 +69,7 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
     let pointed = v.hover_within(id)
     let focused = here || t.held == side || t.held == side.child("buttons")
     let picked = s.chosen is .Some(chosen) && chosen == peer.id
-    let path = path_of(peer, w)
+    let path = w.path_of(peer)
     let delay = w.delay(peer)
     let offer = offers(peer, w)
     let by = owner(peer, w)
@@ -114,16 +103,7 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
             if !ip.is_empty() { row_input(id, side, address, s.pointed, mut v) }
             v.spacer("gutter", .Fixed(8.0), .Fixed(1.0))
         }
-        if c.path > 0.0 {
-            v.row("path", ui.Box { w: .Fixed(c.path), align: .Center, gap: 6.0 }) { mut v =>
-                if c.delay == 0.0 && path.is_empty() && !delay.is_empty() { t.line(mut v, "delay", delay, .Fact, .Muted); return }
-                if !grayscale.talking(peer) || path.is_empty() { t.line(mut v, "status", path, .Fact, .Muted); return }
-                let direct = peer.route is .Direct(_)
-                t.icon(mut v, "icon", if direct { .Direct } else { .Relay }, 17.0, if direct { t.c.success } else { t.c.warning })
-                let words = if c.delay == 0.0 && direct && !delay.is_empty() { delay.clone() } else { path.clone() }
-                t.line(mut v, "words", words, .Fact, if direct { .Secondary } else { .Warning })
-            }
-        }
+        t.path_cell(mut v, peer, c.path, path, if c.delay == 0.0 { delay.clone() } else { "" })
         if c.delay > 0.0 {
             t.cell(mut v, "delay", 56.0, delay, .Fact, .Secondary, true)
             v.spacer("air", .Fixed(c.delay - 56.0), .Fixed(1.0))

@@ -1,9 +1,16 @@
 namespace grayscale
 
+@derive(Copy, Eq)
+pub enum Origin { Overview, Map, Connection { row: u64 } }
+
+pub fn Origin.screen(place: Origin) -> Screen { if place is .Overview { .Overview } else { .Network } }
+
 @derive(Eq)
 pub enum Ask {
     Go { screen: Screen }
     Reveal { device: str }
+    Inspect { device: str, from: Origin }
+    ReturnTo { from: Origin, device: str }
     Connect { on: bool }
     SignIn
     StartService

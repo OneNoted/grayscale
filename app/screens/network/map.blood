@@ -8,17 +8,30 @@ priv const NEAR: f32 = 16.0
 @derive(Copy)
 struct Dot { spot: u64, at: ui.canvas.Pt, hang: Hang, width: f32 }
 
-priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, mut v: ui.View<Msg>) {
+priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, over: str, mut v: ui.View<Msg>) {
     let depths = [spot.at ?? 0.0 for spot in s.spots]
     let edge = farthest(depths)
     let goal = Dial { w: size.w, h: size.h, far: depth(edge) }
     let dial = Dial { far: v.spring("far", goal.far, GLIDES), ..goal }
     let marks = rings(edge)
     let dots = dots_of(s, w, goal, dial, marks, mut v)
+    let back = v.scope_id().child("map")
+    let target = if s.pointed.is_empty() { s.mark.clone() } else { s.pointed.clone() }
+    let at = if target.is_empty() { 0 } else { s.spots.find_index({ spot => spot.device == target }) ?? 0 }
+    let current = s.spots[at].device
+    let count = s.spots.len()
     v.stack("map", ui.Box.fixed(size.w, size.h)) { mut v =>
+        v.on_click(.Ask(.Focus(back)))
+        let words = if current == s.pointed && s.spots[at].peer(w) is .Some(peer) { "${peer.name}, ${w.link(peer)}" } else { "Connection map" }
+        v.describe(0, "$words, use the left and right arrow keys to select a device")
+        v.on_key(.Left, ui.Mods {}, .Mark(s.spots[(at + count - 1) % count].device.clone()))
+        v.on_key(.Right, ui.Mods {}, .Mark(s.spots[(at + 1) % count].device.clone()))
+        if current == s.pointed {
+            for key in [ui.KeyIn.Enter, .Space] { v.on_key(key, ui.Mods {}, .Ask(.Inspect { device: current.clone(), from: .Map })) }
+        }
         draw_rings(t, dial, marks, mut v)
-        draw_lines(s, w, t, dial, dots, mut v)
-        draw_dots(s, w, t, size, dots, mut v)
+        draw_lines(s, w, t, dial, dots, over, mut v)
+        draw_dots(s, w, t, size, dots, over, mut v)
         let centre = dial.centre()
         v.col("here", ui.Box { pad: ui.Insets { left: centre.x - 25.0, top: centre.y - 25.0 } }) { mut v =>
             let disc = v.style(ui.Style { bg: .Some(t.c.solid), corners: .Circle })
@@ -26,16 +39,20 @@ priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size
                 t.icon(mut v, "icon", match w.known.this { .Some(this) => grayscale.system_icon(this), .None => .Desktop }, 22.0, t.c.on_solid)
             }
         }
-        for dot in dots { draw_name(s, w, t, dot, mut v) }
-        for dot in dots { if s.spots[dot.spot].device == s.pointed { draw_card(s, w, t, size, dot, mut v) } }
+        for dot in dots { draw_name(s, w, t, dot, over, mut v) }
+        if current == s.pointed { draw_card(s, w, t, size, dots[at], mut v) }
     }
     v.on_input { move e => match e.kind {
-        .Move => { let under = device_under(s, dots, e.x, e.y); if under == s.pointed { .Pass } else { .Send(.Point(under)) } }
-        .Leave => if s.pointed.is_empty() { .Pass } else { .Send(.Point("")) }
-        .Down { button: .Left, .. } => { let under = device_under(s, dots, e.x, e.y); if under.is_empty() { .Pass } else { .Send(.Ask(.Reveal(under))) } }
+        .Focus => .Send(.Mark(current.clone()))
+        .Blur => .Send(.Mark(""))
+        .Move | .Leave => {
+            let under = if e.kind is .Move { device_under(s, dots, e.x, e.y) } else { "" }
+            let target = if under.is_empty() { s.mark.clone() } else { under }
+            if target == s.pointed { .Pass } else { .Send(.Point(target)) }
+        }
+        .Down { button: .Left, .. } => { let under = device_under(s, dots, e.x, e.y); if under.is_empty() { .Pass } else { .Send(.Ask(.Inspect { device: under, from: .Map })) } }
         _ => .Pass
     } }
-    v.decorative()
 }
 
 priv fn dots_of(s: State, w: grayscale.World, goal: Dial, dial: Dial, marks: [f32], mut v: ui.View<Msg>) -> Vec<Dot> {
@@ -98,12 +115,7 @@ pub fn thickness(samples: [grayscale.Sample]) -> f32 {
     std.f32.min((wide * 4.0 + 0.5).to_u64().to_f32() / 4.0, 6.0)
 }
 
-priv fn path_ink(peer: tailscale.Peer, t: grayscale.Theme) -> ui.Color {
-    let (_, ink) = grayscale.connection(peer)
-    t.ink(ink)
-}
-
-priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, dial: Dial, dots: [Dot], mut v: ui.View<Msg>) {
+priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, dial: Dial, dots: [Dot], over: str, mut v: ui.View<Msg>) {
     let centre = dial.centre()
     for part in 0..(dots.len() + A_CANVAS - 1) / A_CANVAS {
         v.canvas_static("lines-$part", ui.Size { w: dial.w, h: dial.h }) { mut c =>
@@ -114,27 +126,27 @@ priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, dial: Dial,
                 let (_, ink) = grayscale.connection(peer)
                 let relayed = ink is .Warning
                 let width = thickness(w.traffic.of(spot.device))
-                let line = ui.canvas.StrokeStyle { width: if relayed { std.f32.min(width, 2.5) } else { width }, ink: path_ink(peer, t).with_alpha(if spot.device == s.pointed { 1.0 } else if t.scheme is .Light { 0.8 } else { 0.6 }), caps: ui.CAP_ROUND }
+                let line = ui.canvas.StrokeStyle { width: if relayed { std.f32.min(width, 2.5) } else { width }, ink: t.ink(ink).with_alpha(if spot.device == over { 1.0 } else if t.scheme is .Light { 0.8 } else { 0.6 }), caps: ui.CAP_ROUND }
                 c.line(centre, dots[i].at, if relayed { ui.canvas.StrokeStyle { dash_period: 9.0, dash_duty: 0.45, caps: ui.CAP_DASH, ..line } } else { line })
             }
         }
     }
 }
 
-priv fn draw_dots(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, dots: [Dot], mut v: ui.View<Msg>) {
+priv fn draw_dots(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size, dots: [Dot], over: str, mut v: ui.View<Msg>) {
     let small: f32 = if dots.len() > 200 { 5.0 } else if dots.len() > 90 { 6.0 } else { 8.0 }
     for part in 0..(dots.len() + A_CANVAS - 1) / A_CANVAS {
         v.canvas_static("dots-$part", size) { mut c =>
             for i in part * A_CANVAS..std.num.min(dots.len(), (part + 1) * A_CANVAS) {
-                draw_dot(s.spots[dots[i].spot], dots[i].at, small, w, t, s.pointed, mut c)
+                draw_dot(s.spots[dots[i].spot], dots[i].at, small, w, t, over, mut c)
             }
         }
     }
 }
 
 priv fn draw_dot(spot: Spot, at: ui.canvas.Pt, small: f32, w: grayscale.World, t: grayscale.Theme, pointed: str, mut c: ui.canvas.Ctx) {
-    let ink = if spot.talks && spot.peer(w) is .Some(peer) { path_ink(peer, t) } else { t.c.edge }
-    if spot.device == pointed { c.line(at, at, ui.canvas.StrokeStyle { width: 24.0, ink: ink.with_alpha(0.16), caps: ui.CAP_ROUND }) }
+    let ink = if spot.talks && spot.peer(w) is .Some(peer) { t.ink(grayscale.connection(peer).1) } else { t.c.edge }
+    if spot.device == pointed { c.arc(at, 10.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.75, ink: t.c.focus }) }
     if spot.at is .None && !spot.talks {
         c.arc(at, small * 0.5 - 0.75, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5, ink: t.c.edge.with_alpha(0.6) })
         return
@@ -143,12 +155,12 @@ priv fn draw_dot(spot: Spot, at: ui.canvas.Pt, small: f32, w: grayscale.World, t
     c.line(at, at, ui.canvas.StrokeStyle { width: if spot.talks { 12.0 } else { small }, ink, caps: ui.CAP_ROUND })
 }
 
-priv fn draw_name(s: State, w: grayscale.World, t: grayscale.Theme, dot: Dot, mut v: ui.View<Msg>) {
+priv fn draw_name(s: State, w: grayscale.World, t: grayscale.Theme, dot: Dot, over: str, mut v: ui.View<Msg>) {
     if dot.hang is .Hidden { return }
     let spot = s.spots[dot.spot]
     let .Some(peer) = spot.peer(w) else { return }
     let r = dot.hang.rect(dot.at, dot.width)
-    let ink: grayscale.Ink = if spot.talks || spot.device == s.pointed { .Text } else { .Muted }
+    let ink: grayscale.Ink = if spot.talks || spot.device == over { .Text } else { .Muted }
     v.col("name-${spot.device}", ui.Box { pad: ui.Insets { left: std.f32.max(r.x, 0.0), top: std.f32.max(r.y - 1.0, 0.0) } }) { mut v =>
         let align: ui.TextAlign = match dot.hang { .Left => .Right, .Above | .Below => .Center, _ => .Left }
         let ground: Option<ui.Color> = if s.spots.len() > NAMED_UP_TO { .Some(t.c.canvas.with_alpha(0.8)) } else { .None }
@@ -164,11 +176,11 @@ priv fn draw_card(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Siz
     if spot.talks && w.traffic.now(spot.device) is .Some(now) { lines.push("${grayscale.speed_words(now.down)} from it, ${grayscale.speed_words(now.up)} to it") }
     lines.push(grayscale.devices.system(peer, w))
     let height = 44.0 + 18.0 * lines.len().to_f32()
-    let left = std.f32.clamp(dot.at.x - CARD * 0.5, 0.0, size.w - CARD)
+    let left = std.f32.clamp(dot.at.x - CARD * 0.5, grayscale.EDGE, size.w - CARD - grayscale.EDGE)
     let top = if dot.at.y + 18.0 + height <= size.h { dot.at.y + 18.0 } else { dot.at.y - 18.0 - height }
-    let style = v.style(ui.Style { fade_enter: true, transition: .Curve(grayscale.ENTER), ..t.raised_style() })
+    let style = v.style(ui.Style { blocks_input: false, fade_enter: true, transition: .Curve(grayscale.ENTER), ..t.raised_style() })
     v.col("card-place", ui.Box { pad: ui.Insets { left, top } }) { mut v =>
-        v.col("card", ui.Box { w: .Fixed(CARD), h: .Fixed(height), pad: ui.Insets.xy(14.0, 11.0), style: v.style(ui.Style { blocks_input: false, ..v.lookup_style(style) }) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(CARD), h: .Fixed(height), pad: ui.Insets.xy(14.0, 11.0), style }) { mut v =>
             t.short_name(mut v, "name", peer.name, .Label, .Text, CARD - 28.0)
             for i in 0..lines.len() { v.row_ix(i, ui.Box { h: .Fixed(18.0) }) { mut v => t.line(mut v, "words", lines[i], .Fact, if i == 0 { .Secondary } else { .Muted }) } }
         }

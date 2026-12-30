@@ -5,7 +5,7 @@ priv const DELAY: f32 = 56.0
 priv const RELAY_ROW: f32 = 30.0
 priv const FAR_MS: f64 = 100.0
 
-priv fn draw_relays(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, few: u64, mut v: ui.View<Msg>) {
+priv fn draw_relays(s: State, t: grayscale.Theme, width: f32, few: u64, mut v: ui.View<Msg>) {
     let .Some(report) = s.report else { return }
     let count = report.latencies.len()
     if count == 0 { return }
@@ -18,21 +18,7 @@ priv fn draw_relays(s: State, w: grayscale.World, t: grayscale.Theme, width: f32
             if count > usual { t.act(mut v, "all", if s.all { "Fewer" } else { "All $count" }, .Part, .ToggleAll) }
         }
         for i in 0..shown { draw_relay(report.latencies[i], report.nearest, longest, width - 40.0, t, mut v) }
-        let words = relayed_words(w)
-        if !words.is_empty() { v.row("now", ui.Box { pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE, top: 8.0 } }) { mut v => t.prose(mut v, "words", words, .Fact, .Muted) } }
     }
-}
-
-pub fn relayed_words(w: grayscale.World) -> str {
-    let names: Vec<str> = []
-    let through = ""
-    for peer in w.devices() {
-        if !peer.online || w.is_this(peer) { continue }
-        if peer.route is .Derp(code) { names.push(peer.name.clone()); through = code.clone() }
-    }
-    if names.is_empty() { return "" }
-    if names.len() > 1 { return "${grayscale.overview.listed(names)} go through relays right now." }
-    if through.is_empty() { "${names[0]} goes through a relay right now." } else { "${names[0]} goes through ${grayscale.place(through)} right now." }
 }
 
 priv fn draw_relay(relay: tailscale.RegionLatency, nearest: Option<tailscale.Region>, longest: f64, width: f32, t: grayscale.Theme, mut v: ui.View<Msg>) {

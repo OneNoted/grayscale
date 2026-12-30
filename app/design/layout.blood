@@ -25,15 +25,24 @@ pub fn column_width(width: f32, count: u64, gap: f32) -> f32 { (width + gap) / c
 
 @inline
 pub fn Theme.wide_page<Msg>(t: Theme, mut v: ui.View<Msg>, room: Room, title: str, lead: str, gap: f32, aside: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+    wide_content(mut v, room, gap) { mut v =>
+        v.col("header", ui.Box { gap: 4.0 }) { mut v =>
+            t.page_head(mut v, title) { mut v => aside(mut v) }
+            if !lead.is_empty() {
+                v.row("lead", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) }
+            }
+        }
+        body(mut v)
+    }
+}
+
+pub fn content_id(screen: str) -> ui.Id { page_id().child(screen).child("scroll").child("page").child("content") }
+
+@inline
+pub fn wide_content<Msg>(mut v: ui.View<Msg>, room: Room, gap: f32, body: |mut ui.View<Msg>| -> ()) {
     v.scroll("scroll", ui.Box.fill()) { mut v =>
         v.col("page", ui.Box { align: .Center, pad: ui.Insets.xy(0.0, room.pad) }) { mut v =>
             v.col("content", ui.Box { w: .Fixed(room.width + EDGE * 2.0), gap }) { mut v =>
-                v.col("header", ui.Box { gap: 4.0 }) { mut v =>
-                    t.page_head(mut v, title) { mut v => aside(mut v) }
-                    if !lead.is_empty() {
-                        v.row("lead", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v => t.prose(mut v, "words", lead, .Small, .Muted) }
-                    }
-                }
                 body(mut v)
             }
         }
@@ -119,7 +128,7 @@ pub fn Theme.table_entry<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, ent
         bg: .Some(if entry.picked { t.c.selected } else if entry.here || t.held == side || t.held == side.child("buttons") || t.open == side { t.c.hover } else { ui.Color.clear() })
         hover_bg: .Some(if entry.picked { t.c.selected } else if entry.off && !entry.here { ui.Color.clear() } else { t.c.hover }), pressed_bg: .Some(if entry.picked { t.c.selected } else if entry.off { ui.Color.clear() } else { t.c.pressed })
     })
-    v.row(key, ui.Box { h: .Fixed(TABLE_ROW), align: .Center, gap: entry.gap, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>
+    v.row(key, ui.Box { min_h: TABLE_ROW, align: .Center, gap: entry.gap, pad: ui.Insets.xy(EDGE, 0.0), style }) { mut v =>
         if !entry.off { v.on_click(move press) }
         v.describe(ui.SELECTABLE | (if entry.picked { ui.SELECTED } else { 0 }) | (if entry.off { ui.DISABLED } else { 0 }), entry.spoken)
         cells(mut v)

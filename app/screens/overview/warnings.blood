@@ -14,6 +14,12 @@ pub fn title(w: grayscale.World) -> str {
 }
 
 priv fn draw_warnings(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    if w.trouble() is .Some(exit) {
+        t.trouble(mut v, "exit", .Warning, .Warning, "", exit.words) { mut v =>
+            if w.exit_phase() is .Busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
+            else { t.act(mut v, "fix", exit.verb, .Label, .Ask(.Leave(exit.way.clone()))) }
+        }
+    }
     if w.warnings.is_empty() && w.known.health.is_empty() { return }
     v.col("health", ui.Box {}) { mut v =>
         let first = blocking(w)
