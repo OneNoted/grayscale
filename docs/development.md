@@ -13,6 +13,8 @@ sudo pacman -S --needed clang lld mise unzip wayland libxcb libxkbcommon freetyp
 | Command | What it does |
 | --- | --- |
 | `mise run check` | Type check and lint |
+| `mise run test:files [FILES...]` | Test just the named files, or test files changed since the last commit |
+| `mise run shot [SCREEN] [SIZE] [THEME] [SCENE] [STEPS...]` | Build and draw one screen in `.shots/` without opening a window |
 | `mise run test` | Run every test |
 | `mise run dev` | Build `dist/grayscale-dev` in about six seconds |
 | `mise run build` | Build the optimised `dist/grayscale`, about thirty seconds from cold |
@@ -20,7 +22,10 @@ sudo pacman -S --needed clang lld mise unzip wayland libxcb libxkbcommon freetyp
 | `scripts/pictures.sh [FOLDER]` | Draw every screen from the pretend daemon in about two minutes |
 | `mise run package` | Pack `dist` into the archive a release offers |
 | `mise run install` | Build and install for this user, with a launcher entry. `PREFIX` changes the place |
-| `env -u DISPLAY dist/grayscale-dev --screen overview --headless-render out.png --frames 90` | Draw the app to a picture without opening a window |
+
+For a quick edit, run `mise run test:files app/native/keys_tests.blood` or leave the name out to pick up staged, unstaged and new test files. It stops if there are none. Run `mise run check` before pushing. CI runs all tests in parallel with checking and building the app.
+
+`mise run shot` draws Overview at 1100×720 in the dark theme using `homelab`. Try `mise run shot settings 720x480 light guest key:ctrl+f type:dns wait:350` to see the search results in `.shots/settings.png`. Use `scripts/pictures.sh --one` with the same arguments to reuse the last build. Each picture has its own pretend daemon and home folder. The script replaces the desktop launchers with harmless programs.
 
 Name test files when you run `blood test` by hand, such as `blood test tailscale/*_tests.blood`. A folder target gives the same result but rescans the whole workspace, which takes about 22 seconds after an edit instead of 2.
 
@@ -111,7 +116,7 @@ curl --unix-socket /tmp/grayscale.sock http://local-tailscaled.sock/localapi/v0/
 
 The scenes are `home`, `large`, `crowded` with 40 shares, 30 folders, 60 waiting files and long names, `signed-out`, `needs-approval`, `stopped`, `unhealthy`, `guest` for someone who isn’t the operator, `stalled` for a daemon that never answers, `old` for one that can’t choose an exit node by itself, and `mullvad` for a tailnet with about 500 VPN servers. `POST pretend/operator` and `POST pretend/stall` change that while it runs, and `POST pretend/sleep?name=se-got` takes every device whose name starts that way offline. It remembers every change until it exits. Signing in finishes by itself after three seconds, and a photo arrives ten seconds after something first watches the bus. `eventful` is `home` with a public page, a key that expires in five days, an urgent update and a device that joins six ticks after something first watches the bus. `POST pretend/join`, `pretend/urgent`, `pretend/key?days=N` and `pretend/doze?device=NAME` cause the same things one at a time. In `home`, the first account may share folders and the second may not.
 
-`--folders PORT` also answers for the folders on other devices, on that loopback port. Give the app the same place with `--folders 127.0.0.1:PORT`. Without it, an app with a pretend socket has no folders to open. In `homelab` the same port answers for the four pages behind its shares, by the port in the `Host` header, so add `--pages 127.0.0.1:PORT` to see their titles. Every picture in them is drawn by `scenery.blood`. `archive` has 240 pictures to scroll through, and `photos/Odd ones` has one on its side, a slow one, one of 31 MB, one that is cut short, one that promises impossible dimensions and files that aren’t what their names say. `Odd ones/Traps` holds small files that would take 400 MB each if they were decoded. `dist/faked proc FOLDER` writes a pretend `/proc` for `exposure.scan`.
+`--folders PORT` also answers for the folders on other devices, on that loopback port. With `--folders auto` the operating system picks a free port and `faked` prints its number once both listeners are ready. Give the app the same place with `--folders 127.0.0.1:PORT`. Without it, an app with a pretend socket has no folders to open. In `homelab` the same port answers for the four pages behind its shares, by the port in the `Host` header, so add `--pages 127.0.0.1:PORT` to see their titles. Every picture in them is drawn by `scenery.blood`. `archive` has 240 pictures to scroll through, and `photos/Odd ones` has one on its side, a slow one, one of 31 MB, one that is cut short, one that promises impossible dimensions and files that aren’t what their names say. `Odd ones/Traps` holds small files that would take 400 MB each if they were decoded. `dist/faked proc FOLDER` writes a pretend `/proc` for `exposure.scan`.
 
 `dist/faked netcheck` prints a network report, so `--netcheck dist/faked` checks a pretend network without the real command. `--proc FOLDER` makes the app look for open ports and tunnels in a pretend `/proc`. Give it for every picture, or the picture shows what is open on your computer. A `State` made in a test has no `/proc` at all.
 

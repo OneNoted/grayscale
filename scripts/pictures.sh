@@ -1,33 +1,64 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 app="${APP:-$root/dist/grayscale-dev}"
 faked="$root/dist/faked"
-out="${1:-$root/.shots}"
-work=$(mktemp -d)
-unset DISPLAY WAYLAND_DISPLAY
-mkdir -p "$out"
-trap 'kill $(cat "$work"/*/daemon 2>/dev/null) 2>/dev/null; rm -rf "$work"' EXIT
+out="$root/.shots"
 
-shoot() {
-  name=$1 screen=$2 theme=$3 size=$4 play=$5 port=$6
-  room="$work/$name"
-  export HOME="$room/home" XDG_CONFIG_HOME="$room/config"
-  mkdir -p "$HOME/Downloads" "$HOME/Documents"
-  "$faked" proc "$room/proc" --scene homelab
-  "$faked" --socket "$room/t.sock" --scene homelab --folders "$port" >/dev/null 2>&1 &
-  echo $! > "$room/daemon"
-  while [ ! -S "$room/t.sock" ]; do sleep 0.05; done
-  timeout 200 "$app" --socket "$room/t.sock" --netcheck "$faked" --proc "$room/proc" --folders "127.0.0.1:$port" --pages "127.0.0.1:$port" \
+shoot() (
+  screen=$1 size=$2 theme=$3 scene=$4 play=$5 file=$6
+  daemon=
+  room=$(mktemp -d)
+  trap '
+    if [[ -n ${daemon:-} ]]; then
+      kill "$daemon" 2>/dev/null || true
+      wait "$daemon" 2>/dev/null || true
+    fi
+    rm -rf "$room"
+  ' EXIT
+  unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS TERMINAL
+  export USER="" HOME="$room/home" XDG_CONFIG_HOME="$room/config" XDG_DATA_HOME="$room/data"
+  mkdir -p "$HOME/Downloads" "$HOME/Documents" "$room/bin" "$out"
+  for program in xdg-terminal-exec gio xdg-open busctl systemctl; do
+    ln -s /usr/bin/true "$room/bin/$program"
+  done
+  export PATH="$room/bin:$PATH"
+  "$faked" proc "$room/proc" --scene "$scene"
+  coproc { exec "$faked" --socket "$room/t.sock" --scene "$scene" --folders auto; }
+  daemon=$COPROC_PID
+  if ! read -r -t 10 port <&"${COPROC[0]}"; then
+    echo "$screen: faked did not start" >&2
+    exit 1
+  fi
+  if ! timeout 200 "$app" --socket "$room/t.sock" --netcheck "$faked" --proc "$room/proc" \
+    --folders "127.0.0.1:$port" --pages "127.0.0.1:$port" \
     --screen "$screen" --theme "$theme" --size "$size" \
-    --headless-render "$out/$name.png" --frames 100000 --play "$play" >/dev/null 2>&1 || true
-}
+    --headless-render "$room/out.png" --frames 100000 --play "$play" >"$room/log" 2>&1 || [[ ! -s $room/out.png ]]; then
+    echo "$screen: could not draw $size" >&2
+    cat "$room/log" >&2
+    exit 1
+  fi
+  mv "$room/out.png" "$out/$file.png"
+  echo "$out/$file.png"
+)
 
-port=$((20000 + $$ % 20000))
+if [[ ${1:-} == --one ]]; then
+  screen=${2:-overview} size=${3:-1100x720} theme=${4:-dark} scene=${5:-homelab}
+  play="${*:6}"
+  shoot "$screen" "$size" "$theme" "$scene" "${play:-move:4,4}" "${screen//\//-}"
+  exit
+fi
+
+out=${1:-$out}
+running=0 failed=0
 while read -r name screen theme size play; do
-  port=$((port + 1))
-  shoot "$name" "$screen" "$theme" "$size" "$play" "$port" &
+  shoot "$screen" "$size" "$theme" homelab "$play" "$name" &
+  running=$((running + 1))
+  if ((running == 8)); then
+    wait -n || failed=1
+    running=$((running - 1))
+  fi
 done <<LIST
 overview overview dark 1400x1230 move:4,4 wait:112000
 overview-light overview light 1400x1230 move:4,4 wait:112000
@@ -42,5 +73,8 @@ accounts accounts light 1400x960 move:4,4 wait:900
 palette palette dark 1400x960 move:4,4 wait:900
 small network light 720x480 move:4,4 wait:900
 LIST
-wait
-ls "$out"
+while ((running)); do
+  wait -n || failed=1
+  running=$((running - 1))
+done
+exit "$failed"
