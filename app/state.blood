@@ -131,7 +131,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Files(inner) => s.grant_all(files.update(mut s.files, move inner, s.world), mut cmds)
         .Folders(inner) => s.grant_all(folders.update(mut s.folders, move inner, s.world), mut cmds)
         .Peeked(news) => s.grant_all(s.folders.hear(move news, s.world), mut cmds)
-        .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world), mut cmds)
+        .Serve(inner) => s.grant_all(serve.update(mut s.serve, move inner, s.world, s.proc), mut cmds)
         .Network(inner) => s.grant_all(network.update(mut s.network, move inner), mut cmds)
         .Accounts(inner) => if accounts.update(mut s.accounts, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -495,6 +495,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             if s.overlay is .Navigation { s.grant(.Dismiss, mut cmds) }
             if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) }
             else if s.screen is .Exits && !s.world.journey().has_page() { cmds.send(.Exits(.Seek)) }
+            else if s.screen is .Serve { cmds.send(.Serve(.Seek)) }
             else if s.screen is .Settings && (!s.world.journey().has_page() || s.screen.works_during(s.world.journey())) { cmds.send(.Settings(.Seek)) }
             else { s.grant(.Devices(.Seek), mut cmds) }
         }
@@ -565,7 +566,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
         }
         .Later { ms, ask: next } => cmds.after(std.time.millis(ms), .Ask(next.get()))
-        .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world), mut cmds)
+        .Serve(msg) => s.grant_all(serve.update(mut s.serve, move msg, s.world, s.proc), mut cmds)
         .Network(msg) => s.grant_all(network.update(mut s.network, move msg), mut cmds)
         .Places(msg) => s.grant_all(exits.update(mut s.exits, move msg, s.world), mut cmds)
         .Fine(finding) => {

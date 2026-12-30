@@ -80,7 +80,7 @@ priv fn draw_banner(s: State, t: Theme, mut v: ui.View<Msg>) {
     v.col("banner", ui.Box { h: .Fixed(BANNER), align: .Center, justify: .End }) { mut v =>
         v.row("line", ui.Box { w: .Fixed(room.width + EDGE * 2.0), h: .Fixed(32.0), gap: GAP, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE - REACH } }) { mut v =>
             t.icon(mut v, "icon", .Warning, 20.0, t.c.warning)
-            t.line(mut v, "words", "Lost contact with Tailscale. Last update ${since(s.world.now, s.world.known_at)}.", .Small, .Text)
+            t.prose(mut v, "words", "Lost contact with Tailscale. Last update ${since(s.world.now, s.world.known_at)}.", if room.width < 480.0 { .Note } else { .Small }, .Text)
             if s.world.is_running(.StartService) { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.act(mut v, "start", "Start Tailscale", .Label, .Ask(.StartService)) }
         }
     }

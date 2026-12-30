@@ -1,0 +1,95 @@
+namespace grayscale.serve
+
+fn content() -> ui.Id { grayscale.content_id("serve") }
+
+fn search_field() -> ui.Id { content().child("find").child("search").child("field") }
+
+fn State.review_action(s: State, w: grayscale.World) -> ui.Id {
+    if s.shares is .Failed(_) {
+        if together(w) { return content().child("main").child("side").child("reach").child(std.text.show(exposure.Reach.Tailnet)) }
+        return content().child("tools").child("tabs").index(0)
+    }
+    let group = content().child("main").child("left").child("lists").child("empty")
+    if s.eligible(w).is_empty() { return group.child("title").child("done") }
+    group.child("head").child(if s.selected.is_empty() { "all" } else { "stop" })
+}
+
+fn State.show(mut s: State, tab: Tab) {
+    s.tab = tab
+    s.within = .Everything
+    s.reviewing = false
+    s.selected = []
+    s.searching = false
+    s.query = ""
+    if s.dialog is .Stop(_) { s.dialog = .None }
+}
+
+fn State.matches(s: State, share: Share, w: grayscale.World) -> bool {
+    if s.within is .Step(reach) {
+        let fits = match reach {
+            .Internet => share.entry.funnel
+            .Tailnet => !share.entry.funnel
+            .Networks => share.everywhere
+            .ThisComputer | .Unknown => false
+        }
+        if !fits { return false }
+    }
+    if s.query.is_empty() { return true }
+    let entry = share.entry
+    let target = match entry.target { .Folder(path) => path.clone(), _ => named(entry.target) }
+    let words = "${shared_name(share)} ${url(entry, w)} $target ${share.about.program} ${share.about.folder} ${who_can(share)}"
+    std.text.lower(words).contains(std.text.lower(s.query.trim()))
+}
+
+fn Groups.filter(mut g: Groups, s: State, w: grayscale.World) {
+    if s.within is .Everything && s.query.is_empty() { return }
+    g.tall.retain { share => s.matches(share, w) }
+    g.empty.retain { share => s.matches(share, w) }
+    let all = s.within is .Everything
+    let query = std.text.lower(s.query.trim())
+    g.tunnels.retain { name => (all || s.within is .Step(.Internet)) && std.text.lower(name).contains(query) }
+    g.facing.retain { name => (all || s.within is .Step(.Internet)) && std.text.lower(name).contains(query) }
+    g.also.retain { thing => (all || s.within is .Step(.Tailnet)) && matches_port(thing, query) }
+    g.gone.retain { thing => (all || s.within is .Step(.Tailnet)) && matches_port(thing, query) }
+    g.near.retain { thing => (all || s.within is .Step(.Networks)) && matches_port(thing, query) }
+    g.here.retain { thing => (all || s.within is .Step(.ThisComputer)) && matches_port(thing, query) }
+}
+
+fn State.find_tab(mut s: State, w: grayscale.World) {
+    if s.reviewing || s.query.is_empty() || !(s.within is .Everything) || !together(w) { return }
+    let g = s.groups(w)
+    g.filter(s, w)
+    if s.tab is .Local && g.local() > 0 { return }
+    if s.tab is .Tailnet && !s.others().is_empty() { return }
+    if g.open() > 0 { s.tab = .Shares }
+    else if g.local() > 0 || !g.facing.is_empty() { s.tab = .Local }
+    else if !s.others().is_empty() { s.tab = .Tailnet }
+}
+
+fn State.others(s: State) -> Vec<tailscale.Service> {
+    if !(s.within is .Everything | .Step(.Tailnet)) { return [] }
+    let query = std.text.lower(s.query.trim())
+    [service.clone() for service in s.services if query.is_empty() || std.text.lower("${service.name} ${service.host} ${doors(service)}").contains(query)]
+}
+
+priv fn matches_port(thing: exposure.Thing, query: str) -> bool {
+    query.is_empty() || std.text.lower("${called(thing)} ${thing.key()} ${thing.about.folder}").contains(query)
+}
+
+fn Groups.local(g: Groups) -> u64 { g.also.len() + g.gone.len() + g.near.len() + g.here.len() + g.tunnels.len() }
+
+fn State.eligible(s: State, w: grayscale.World) -> Vec<tailscale.Served> {
+    if !s.reviewing || !(w.journey() is .Connected) || w.watch.failed { return [] }
+    let idle = s.groups(w).empty
+    s.stops([share.clone() for share in idle if s.matches(share, w)])
+}
+
+pub fn State.check_selection(mut s: State, w: grayscale.World) -> bool {
+    if s.selected.is_empty() || s.changing { return false }
+    let allowed = s.eligible(w)
+    let before = s.selected.len()
+    s.selected.retain { entry => allowed.contains(entry) }
+    if s.selected.len() == before { return false }
+    if s.dialog is .Stop(_) { s.shown = s.entries(); s.dialog = .Stop(true) }
+    true
+}

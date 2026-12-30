@@ -40,7 +40,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
                 t.word(mut v, "guide", "Shorter lines mean less delay", .Fact, .Muted)
             } else if filter_menu(room.width, busy.len()) {
                 t.value(mut v, "filter", grayscale.Value { words: "${labels[at]} ${counts[at]}", name: "Connections" }, .Left, 180.0, [grayscale.Item { words: labels[i].clone(), note: "${counts[i]}", chosen: i == at, ask: .Network(.Show(FILTERS[i])) } for i in 0..FILTERS.len()])
-            } else { t.counted_tabs(mut v, "tabs", labels, counts, at) { i => .Show(FILTERS[i]) } }
+            } else { t.counted_tabs(mut v, "tabs", labels, { i => .Some(counts[i]) }, at) { i => .Show(FILTERS[i]) } }
             v.space()
             if !together && !s.spots.is_empty() { t.act(mut v, "view", if mapped { "List" } else { "Map" }, .Label, .Map(!mapped)) }
         }

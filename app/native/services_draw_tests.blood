@@ -1,43 +1,384 @@
 namespace grayscale.tests
 
-fn top_of(w: ui.Scene<grayscale.Msg>, group: str) -> f32 {
-    let lists = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists")
-    (w.rect_of(lists.child(group)) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y
-}
-
 fn redrawn(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, entries: Vec<tailscale.Served>) {
     s.serve.shares = .Ready(entries.clone())
     w.invalidate()
     let _ = ticked(mut w, mut s)
 }
 
-test "groups rise after a share has left, and make room for a new one at once" {
+test "the following share rises into an empty slot and makes room for a new one at once" {
     let all: Vec<tailscale.Served> = [shared(443, "/", false), shared(8443, "/", false), shared(10_000, "/", false)]
-    let s = showing(all, report_of([listening(22, "sshd", .Networks)]))
+    let s = showing(all, report_of([]))
     let w = opened(mut s)
     wait(mut w, mut s)
-    let low = top_of(w, "near")
-    assert low > 0.0
-    redrawn(mut w, mut s, [all[0].clone(), all[1].clone()])
-    let first = top_of(w, "near")
+    let id = share_row(all[2])
+    let .Some(before) = w.rect_of(id) else { assert false; return }
+    let .Some(slot) = w.rect_of(share_row(all[1])) else { assert false; return }
+    redrawn(mut w, mut s, [all[0].clone(), all[2].clone()])
+    let .Some(first) = w.rect_of(id) else { assert false; return }
     for _ in 0..200 { let _ = ticked(mut w, mut s) }
-    let high = top_of(w, "near")
-    assert std.f32.abs(low - high - 70.0) < 0.5
-    assert first > high + 20.0 && first <= low + 0.5
+    let .Some(after) = w.rect_of(id) else { assert false; return }
+    assert std.f32.abs(after.y - slot.y) < 0.5
+    assert first.y > after.y + 20.0 && first.y <= before.y + 0.5
     redrawn(mut w, mut s, all)
-    assert std.f32.abs(top_of(w, "near") - low) < 0.5
+    assert w.rect_of(id) == .Some(before)
 }
 
-test "another step of the reach shows its list at once" {
+test "choosing a local audience brings its ports into view at once" {
     let s = showing([shared(443, "/", false)], report_of([listening(22, "sshd", .Networks), listening(5432, "postgres", .ThisComputer)]))
     let w = opened(mut s)
     wait(mut w, mut s)
+    let groups = content("serve").child("main").child("left").child("lists")
+    assert w.rect_of(groups.child("near")) is .None
     told(mut s, .Serve(.Within(.Step(.Networks))))
     w.invalidate()
     let _ = ticked(mut w, mut s)
-    assert top_of(w, "near") < 0.0
-    let page = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists Reach.Networks").child("near")
-    let first = (w.rect_of(page) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y
-    for _ in 0..200 { let _ = ticked(mut w, mut s) }
-    assert first > 0.0 && (w.rect_of(page) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y == first
+    assert w.rect_of(groups.child("here")) is .None
+    let .Some(first) = w.rect_of(groups.child("near")) else { assert false; return }
+    wait(mut w, mut s)
+    assert w.rect_of(groups.child("near")) == .Some(first)
+}
+
+fn share_row(entry: tailscale.Served) -> ui.Id {
+    content("serve").child("main").child("left").child("lists").child("shares").child("share ${entry.url()}")
+}
+
+test "a share keeps its target in place while the pointer reveals More" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    let w = opened(mut s)
+    let row = share_row(entry)
+    let target = row.child("main").child("target")
+    let .Some(before) = w.rect_of(target) else { assert false; return }
+    let (x, y) = middle(w, row)
+    feed(mut w, mut s, .Move { x, y })
+    assert w.rect_of(target) == .Some(before)
+    assert w.rect_of(row.child("main").child("actions").child("more").child("button")) is .Some(_)
+}
+
+test "there is room to read a share name at the smallest size" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let row = share_row(entry)
+    let .Some(name) = w.rect_of(row.child("main").child("words").child("name")) else { assert false; return }
+    assert name.w >= 118.0 && name.x + name.w <= 348.0
+}
+
+test "the small Services filter can reach local ports by name with the keyboard" {
+    let s = showing([], report_of([listening(22, "sshd", .Networks)]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let filter = content("serve").child("tools").child("filter")
+    focused(mut w, mut s, filter.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open == filter
+    for _ in 0..3 { press(mut w, mut s, .Down, ui.Mods {}) }
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.serve.within is .Step(.Networks)
+}
+
+test "the inactive summary offers review without a way to remove folded addresses" {
+    let entries = [shared(8000 + i, "/", false) for i in 0..36u64]
+    let s = looked_at(entries, [])
+    let w = opened(mut s)
+    let group = content("serve").child("main").child("left").child("lists").child("empty")
+    assert s.serve.groups(s.world).empty.len() == 36
+    assert w.rect_of(group.child("head").child("stop")) is .None
+    let review = group.child("head").child("review")
+    focused(mut w, mut s, review)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert changes(s).is_empty()
+    assert w.rect_of(group.child("head").child("all")) is .Some(_)
+}
+
+test "Space checks one address and cancelling the review keeps it checked" {
+    let entry = shared(8443, "/app", false)
+    let s = looked_at([entry.clone(), shared(10000, "/", false)], [])
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    told(mut s, .Serve(.ShowEmpty))
+    let w = opened(mut s)
+    let group = content("serve").child("main").child("left").child("lists").child("empty")
+    focused(mut w, mut s, group.child("empty ${entry.url()}"))
+    press(mut w, mut s, .Space, ui.Mods {})
+    assert s.serve.selected == [entry.clone()]
+    let stop = group.child("head").child("stop")
+    focused(mut w, mut s, stop)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.serve.dialog is .Stop(false) && changes(s).is_empty()
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.serve.dialog is .None && s.serve.selected == [entry.clone()]
+    assert w.focused() == stop
+}
+
+test "the address field and Done fit together at the smallest size" {
+    let s = showing([], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    told(mut s, .Serve(.Type("6007")))
+    told(mut s, .Serve(.ChangePlace))
+    let w = opened(mut s)
+    let address = content("serve").child("main").child("left").child("share").child("said").child("where")
+    let .Some(done) = w.rect_of(address.child("done")) else { assert false; return }
+    let .Some(input) = w.rect_of(grayscale.serve.place_field()) else { assert false; return }
+    assert done.x + done.w <= 360.0 && input.w >= 120.0 && input.x + input.w <= done.x
+}
+
+test "keyboard users can reach a share’s menu from its row at 360 points" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let row = share_row(entry)
+    focused(mut w, mut s, row)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == row.child("main").child("actions").child("more")
+}
+
+test "the missing shared folder stays in reach while searching a different tab" {
+    let folder = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "recipes", path: "/home/maya/recipes" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } }
+    let s = showing([shared(443, "/", false)], report_of([folder]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let page = content("serve")
+    for tab in [grayscale.serve.Tab.Shares, .Local, .Tailnet] {
+        told(mut s, .Serve(.Show(tab)))
+        told(mut s, .Serve(.Seek))
+        told(mut s, .Serve(.Search("grafana")))
+        let w = opened(mut s)
+        let show = page.child("missing").child("show")
+        let .Some(button) = w.rect_of(show) else { assert false; return }
+        assert button.y + button.h < 480.0 && button.x + button.w <= 360.0
+        focused(mut w, mut s, show)
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert w.rect_of(page.child("main").child("left").child("lists").child("gone")).is_some()
+        assert w.rect_of(show).is_none()
+    }
+}
+
+test "an unreadable list is never presented as zero shares or as unshared apps" {
+    let s = showing([], report_of([listening(6007, "storybook", .ThisComputer)]))
+    s.serve.shares = .Failed("Tailscale took too long to answer.")
+    let page = content("serve")
+    let w = opened(mut s)
+    assert w.rect_of(page.child("main").child("left").child("lists").child("none")).is_none()
+    assert w.rect_of(page.child("tools").child("tabs").index(0).child("count")).is_none()
+    assert w.rect_of(page.child("main").child("side").child("apps")).is_none()
+    assert w.rect_of(page.child("header").child("add")).is_none()
+}
+
+test "a public share does not hide an incomplete port check on any tab" {
+    let s = showing([shared(443, "/", true)], exposure.Report { things: [tunnelling()], unseen: [.OpenPorts] })
+    for scope in [grayscale.serve.Within.Everything, .Step(.Networks), .Step(.ThisComputer), .Step(.Internet), .Step(.Tailnet)] {
+        told(mut s, .Serve(.Within(scope)))
+        told(mut s, .Serve(.Search("no match")))
+        assert headed(s) == "localhost:3000 is public"
+        assert led(s).contains("Cloudflare Tunnel") && led(s).contains("open port")
+        let w = opened(mut s)
+        assert w.rect_of(content("serve").child("about")).is_some()
+    }
+    told(mut s, .Serve(.Show(.Tailnet)))
+    let w = opened(mut s)
+    assert w.rect_of(content("serve").child("about")).is_some()
+}
+
+test "the connection warning and last update fit above Services on a narrow window" {
+    let s = showing([shared(443, "/", false)], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    lost(mut s, .Offline)
+    let w = opened(mut s)
+    let line = grayscale.page_id().child("banner").child("line")
+    let .Some(words) = w.rect_of(line.child("words")) else { assert false; return }
+    let .Some(start) = w.rect_of(line.child("start")) else { assert false; return }
+    let .Some(title) = w.rect_of(content("serve").child("header")) else { assert false; return }
+    assert words.h >= 32.0 && words.y + words.h <= title.y && words.x + words.w <= start.x
+}
+
+test "when Tailscale is off the main list shows local programs without offering to share them" {
+    let app = listening(6007, "storybook", .ThisComputer)
+    app.tcp = true
+    let s = showing([], report_of([app.clone()]))
+    turned_to(mut s, .Stopped)
+    s.world.window = grayscale.Viewport { w: 1100.0, h: 720.0 }
+    let w = opened(mut s)
+    let main = content("serve").child("main")
+    let apps = main.child("left").child("lists").child("apps")
+    assert w.rect_of(apps).is_some() && w.rect_of(main.child("side").child("apps")).is_none()
+    let row = apps.child("grid").index(0).child(app.key()).child("main")
+    assert w.rect_of(row.child("name")).is_some() && w.rect_of(row.child("actions").child("share")).is_none()
+}
+
+test "the full path distinguishes two served folders with the same name" {
+    let a = tailscale.Served { target: .Folder("/srv/public/docs"), ..shared(443, "/", false) }
+    let b = tailscale.Served { target: .Folder("/srv/team/docs"), ..shared(8443, "/", false) }
+    let s = showing([a.clone(), b.clone()], report_of([]))
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("/srv/public/docs")))
+    let w = opened(mut s)
+    assert w.rect_of(share_row(a)).is_some() && w.rect_of(share_row(b)).is_none()
+    told(mut s, .Serve(.Search("docs")))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(share_row(a)).is_some() && w.rect_of(share_row(b)).is_some()
+}
+
+test "an incomplete port check hides only the port count and never claims the list is empty" {
+    let page = content("serve")
+    let tabs = page.child("tools").child("tabs")
+    let left = page.child("main").child("left")
+    let none = left.child("lists").child("none")
+    for failed in [false, true] {
+        let s = showing([shared(443, "/", false)], exposure.Report { things: [], unseen: [.OpenPorts] })
+        if failed { s.world.watch.failed = true; s.world.watch.exposed = .None }
+        told(mut s, .Serve(.Show(.Local)))
+        let w = opened(mut s)
+        assert w.rect_of(tabs.index(0).child("count")).is_some()
+        assert w.rect_of(tabs.index(1).child("count")).is_none()
+        assert w.rect_of(tabs.index(2).child("count")).is_some()
+        let warning = if failed { left.child("unread") } else { left.child("lists").child("partial") }
+        assert w.rect_of(none).is_none() && w.rect_of(warning).is_some()
+        s.world.watch.failed = false
+        s.world.watch.exposed = .Some(report_of([]))
+        w.invalidate()
+        wait(mut w, mut s)
+        assert w.rect_of(tabs.index(1).child("count")).is_some() && w.rect_of(none).is_some()
+        assert w.rect_of(warning).is_none()
+    }
+}
+
+test "closing Stop keeps focus in Services when the checked address can no longer be stopped" {
+    let group = content("serve").child("main").child("left").child("lists").child("empty")
+    for cause in ["removed", "offline", "unreadable"] {
+        let s = looked_at([shared(8443, "/", false)], [])
+        told(mut s, .Serve(.ShowEmpty))
+        told(mut s, .Serve(.SelectAll))
+        let w = opened(mut s)
+        focused(mut w, mut s, group.child("head").child("stop"))
+        press(mut w, mut s, .Enter, ui.Mods {})
+        wait(mut w, mut s)
+        assert s.serve.dialog is .Stop(false)
+        if cause == "removed" { finished(mut s, .Serve(.Read), .Serve(.Shares([]))) }
+        else if cause == "offline" { lost(mut s, .Offline) }
+        else { finished(mut s, .Serve(.Read), .Serve(.Unread("Tailscale took too long to answer."))) }
+        w.invalidate()
+        wait(mut w, mut s)
+        press(mut w, mut s, .Escape, ui.Mods {})
+        wait(mut w, mut s)
+        let back = if cause == "unreadable" { content("serve").child("tools").child("tabs").index(0) } else { group.child("title").child("done") }
+        assert s.serve.dialog is .None && w.rect_of(back).is_some()
+        assert w.focused() == back
+    }
+}
+
+test "the first right click can open a share menu without a previous hover" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    let w = opened(mut s)
+    let row = share_row(entry)
+    let menu = row.child("main").child("actions").child("more")
+    assert w.rect_of(menu.child("button")).is_none()
+    told(mut s, .Ask(.Unfold { menu, first: 0, back: row }))
+    if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(grayscale.menu_item_id(menu, 0)).is_some()
+}
+
+test "an inactive address offers Copy first and no browser button" {
+    let entry = shared(8443, "/app", false)
+    let s = looked_at([entry.clone()], [])
+    told(mut s, .Serve(.ShowEmpty))
+    let w = opened(mut s)
+    let row = content("serve").child("main").child("left").child("lists").child("empty").child("empty ${entry.url()}")
+    let actions = row.child("main").child("actions")
+    focused(mut w, mut s, row)
+    assert w.rect_of(actions.child("open")).is_none()
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open == actions.child("more")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.world.copied == entry.url()
+}
+
+test "a tall Services window searches shares, ports and tailnet services together" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([listening(22, "sshd", .Networks), listening(443, "books", .Tailnet), listening(5432, "postgres", .ThisComputer)]))
+    s.serve.services = [tailscale.Service { id: "svc:recipes", name: "recipes", host: "recipes.example.com" }]
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1000.0 }
+    let page = content("serve")
+    let lists = page.child("main").child("left").child("lists")
+    let others = page.child("main").child("side").child("others")
+    let w = opened(mut s)
+    assert w.rect_of(page.child("tools").child("tabs")).is_none()
+    assert w.rect_of(share_row(entry)).is_some()
+    assert w.rect_of(lists.child("also")).is_some() && w.rect_of(lists.child("near")).is_some()
+    assert w.rect_of(lists.child("here")).is_none() && w.rect_of(others).is_some()
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("recipes")))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("near")).is_none() && w.rect_of(share_row(entry)).is_none()
+    assert w.rect_of(lists.child("others")).is_some()
+    feed(mut w, mut s, .Resize { width: 1400.0, height: 960.0 })
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 960.0, ..ui.WindowInfo {} }))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("others")).is_some() && s.serve.query == "recipes"
+    feed(mut w, mut s, .Resize { width: 1400.0, height: 1000.0 })
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 1000.0, ..ui.WindowInfo {} }))
+    told(mut s, .Serve(.Within(.Step(.Networks))))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("others")).is_none() && w.rect_of(others).is_none()
+    told(mut s, .Serve(.Search("postgres")))
+    told(mut s, .Serve(.Within(.Everything)))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("here")).is_some()
+}
+
+test "the same checked row keeps focus when the Services tabs come and go" {
+    let entry = shared(8443, "/app", false)
+    let s = looked_at([entry.clone(), shared(10000, "/", false)], [])
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 960.0 }
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.Within(.Step(.Tailnet))))
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("app")))
+    let w = opened(mut s)
+    let page = content("serve")
+    let row = page.child("main").child("left").child("lists").child("empty").child("empty ${entry.url()}")
+    focused(mut w, mut s, row)
+    press(mut w, mut s, .Space, ui.Mods {})
+    for height in [1000.0f32, 999.0, 1390.0, 720.0] {
+        feed(mut w, mut s, .Resize { width: 1400.0, height })
+        told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: height, ..ui.WindowInfo {} }))
+        w.invalidate()
+        wait(mut w, mut s)
+        assert w.rect_of(page.child("tools").child("tabs")).is_some() == (height < 1000.0)
+        assert w.focused() == row && w.rect_of(row).is_some()
+        assert s.serve.selected == [entry.clone()]
+        assert s.serve.within is .Step(.Tailnet) && s.serve.query == "app"
+    }
+}
+
+test "Show folders clears the search and focuses the missing folder on the combined page" {
+    let folder = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "recipes", path: "/home/maya/recipes" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } }
+    let s = showing([shared(443, "/", false)], report_of([folder.clone()]))
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1000.0 }
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("grafana")))
+    let w = opened(mut s)
+    let page = content("serve")
+    focused(mut w, mut s, page.child("missing").child("show"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    let row = page.child("main").child("left").child("lists").child("gone").child("grid").index(0).child(folder.key())
+    assert w.focused() == row && w.rect_of(row).is_some()
+    assert !s.serve.searching && w.rect_of(page.child("missing")).is_none()
 }

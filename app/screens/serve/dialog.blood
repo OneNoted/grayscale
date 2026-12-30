@@ -3,6 +3,7 @@ namespace grayscale.serve
 pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     match s.dialog {
         .None => {}
+        .Stop(changed) => t.dialog(mut v, "stop", width(w), .None, .Close) { mut v => draw_review(s, w, t, changed, mut v) }
         .Share(entry) => t.dialog(mut v, "share", width(w), .None, .Close) { mut v =>
             let beside = [url(other, w) for other in neighbours(entry, s.shown) if !other.funnel]
             beside.insert(0, url(entry, w)) ?? ()
@@ -37,6 +38,33 @@ priv fn draw_warning(title: str, verb: str, addresses: Vec<str>, busy: bool, mov
         v.row("actions", ui.Box { gap: 8.0, justify: .End, pad: ui.Insets { top: 14.0 } }) { mut v =>
             t.button(mut v, "back", "Cancel", grayscale.Button { tone: .Plain }, .Close)
             t.button(mut v, "go", verb, grayscale.Button { tone: .Danger, phase: if busy { .Busy } else { .Ready } }, move go)
+        }
+    }
+}
+
+priv fn draw_review(s: State, w: grayscale.World, t: grayscale.Theme, changed: bool, mut v: ui.View<Msg>) {
+    let count = s.selected.len()
+    let title = if count == 0 { "No shares to stop" } else { "Stop sharing ${grayscale.amount(count, "address", "addresses")}?" }
+    v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.xy(20.0, 20.0) }) { mut v =>
+        t.prose(mut v, "title", title, .Title, .Text)
+        if changed { t.prose(mut v, "changed", "The list changed. Only addresses that are still inactive are shown.", .Small, .Warning) }
+        if count > 0 {
+            v.scroll("addresses", ui.Box { h: .Hug, max_h: std.f32.max(w.window.h - 296.0, 90.0) }) { mut v =>
+                v.col("list", ui.Box { gap: 10.0 }) { mut v =>
+                    for i in 0..count {
+                        let entry = s.selected[i]
+                        v.col_ix(i, ui.Box {}) { mut v =>
+                            t.prose(mut v, "address", shown(url(entry, w)), .Code, .Text)
+                            t.prose(mut v, "target", named(entry.target), .Code, .Muted)
+                            if entry.funnel { t.word(mut v, "public", "Public", .Fact, PUBLIC) }
+                        }
+                    }
+                }
+            }
+        }
+        v.row("actions", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+            t.button(mut v, "back", if count == 0 { "Close" } else { "Cancel" }, grayscale.Button { tone: .Plain }, .Close)
+            if count > 0 { t.button(mut v, "stop", "Stop sharing", grayscale.Button { tone: .Danger, phase: if s.changing { .Busy } else { .Ready } }, .StopDead(s.selected.clone())) }
         }
     }
 }

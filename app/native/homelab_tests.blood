@@ -105,6 +105,13 @@ fn undo_last(mut s: State) {
     if move undo is .Some(ask) { grayscale.tests.told(mut s, .Ask(move ask)) }
 }
 
+fn stop_inactive(mut s: State) {
+    grayscale.tests.told(mut s, .Serve(.ShowEmpty))
+    grayscale.tests.told(mut s, .Serve(.SelectAll))
+    grayscale.tests.told(mut s, .Serve(.AskStop))
+    grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
+}
+
 test "all dead shares stop in one change, and one Undo brings every one back" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("grayscale")?
@@ -123,19 +130,19 @@ test "all dead shares stop in one change, and one Undo brings every one back" {
                 let before = tailscale.serve_config()?.entries
                 assert before.len() == 12 && s.serve.stops(s.serve.groups(s.world).empty).len() == 8
 
-                grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.stops(s.serve.groups(s.world).empty))))
+                stop_inactive(mut s)
                 assert [job.clone() for job in grayscale.tests.asked(s) if job is .Serve(.Change { .. })].len() == 1
                 provide { grayscale.tests.Meddler(served_page(9443, "/", "http://127.0.0.1:3000", false)) } { grayscale.tests.carry_on(mut s, settings) }
                 assert s.toast is .Some(toast) && toast.words == serve.MOVED
                 assert tailscale.serve_config()?.entries.len() == 13
 
-                grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.stops(s.serve.groups(s.world).empty))))
+                stop_inactive(mut s)
                 grayscale.tests.carry_on(mut s, settings)
                 assert s.toast is .Some(toast) && toast.words == "Stopped sharing 8 addresses"
                 let left = tailscale.serve_config()?.entries
                 assert left.len() == 5 && left.any({ entry => entry.listener.port() == 8443 }) && !left.any({ entry => entry.url().ends_with("/api") })
                 assert s.serve.groups(s.world).empty.is_empty() && !s.world.watch.findings.any({ finding => finding.fact is .DeadShares(_) })
-                grayscale.tests.told(mut s, .Serve(.StopDead(s.serve.stops(s.serve.groups(s.world).empty))))
+                stop_inactive(mut s)
                 assert !grayscale.tests.asked(s).any({ job => job is .Serve(.Change { .. }) })
 
                 undo_last(mut s)
@@ -143,6 +150,29 @@ test "all dead shares stop in one change, and one Undo brings every one back" {
                 assert s.toast is .Some(toast) && toast.words == "Sharing 8 addresses again."
                 let after = [entry.clone() for entry in tailscale.serve_config()?.entries if entry.listener.port() != 9443]
                 assert in_words(after) == in_words(before)
+
+                let all = tailscale.serve_config()?.entries
+                grayscale.tests.told(mut s, .Serve(.ShowEmpty))
+                let chosen = [entry.clone() for entry in all if entry.listener.port() == 3001 || entry.url().ends_with("/api")]
+                assert chosen.len() == 2
+                for entry in chosen { grayscale.tests.told(mut s, .Serve(.Select(entry.clone()))) }
+                grayscale.tests.told(mut s, .Serve(.AskStop))
+                grayscale.tests.told(mut s, .Serve(.StopDead(chosen.clone())))
+                grayscale.tests.carry_on(mut s, settings)
+                let kept = [entry.clone() for entry in all if !chosen.contains(entry)]
+                assert in_words(tailscale.serve_config()?.entries) == in_words(kept)
+                undo_last(mut s)
+                grayscale.tests.carry_on(mut s, settings)
+                assert in_words(tailscale.serve_config()?.entries) == in_words(all)
+
+                stop_inactive(mut s)
+                let tcp = den.path("proc/net/tcp")
+                let table = std.sys.Fs.read_text(tcp)?
+                std.sys.write_text(tcp, table.replace(":0BB8 ", ":0BB9 "))?
+                grayscale.tests.carry_on(mut s, settings)
+                assert tailscale.serve_config()?.entries.len() == 13
+                assert s.serve.dialog is .Stop(true) && s.serve.selected.len() == 7
+                assert !s.serve.selected.any({ entry => entry.listener.port() == 3001 })
             }
         }
     }

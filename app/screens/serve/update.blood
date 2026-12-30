@@ -1,10 +1,46 @@
 namespace grayscale.serve
 
-pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
+pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec<grayscale.Ask> {
     match move msg {
         .Ask(ask) => return [move ask]
-        .Add => return [.Go(.Serve), .Focus(field())]
+        .Add => {
+            s.show(.Shares)
+            s.editing = true
+            return [.Go(.Serve), .FocusSoon(field())]
+        }
+        .Cancel => { s.editing = false; s.draft = Draft {} }
+        .Show(tab) => {
+            s.show(tab)
+            if tab is .Local && together(w) {
+                let missing = s.groups(w).gone
+                if missing.is_empty() { return [] }
+                let rows = content().child("main").child("left").child("lists").child("gone").child("grid")
+                return [.FocusSoon(rows.index(0).child(missing[0].key()))]
+            }
+        }
+        .Seek => { s.searching = true; return [.FocusSoon(search_field())] }
+        .Search(query) => { s.selected = []; s.query = move query; s.find_tab(w) }
+        .EndSearch => { s.selected = []; s.query = ""; s.searching = false }
+        .Review => {
+            s.tab = .Shares
+            s.selected = []
+            s.reviewing = !s.reviewing
+            if s.reviewing { return [.FocusSoon(s.review_action(w))] }
+        }
+        .Select(entry) => {
+            if s.selected.contains(entry) { s.selected.retain { other => other != entry } }
+            else if s.eligible(w).contains(entry) { s.selected.push(move entry) }
+        }
+        .SelectAll => {
+            let all = s.eligible(w)
+            s.selected = if all.len() == s.selected.len() { [] } else { move all }
+        }
+        .AskStop => {
+            let _ = s.check_selection(w)
+            if !s.selected.is_empty() { return s.ask_first(.Stop(false), "stop") }
+        }
         .Type(words) => {
+            s.editing = true
             s.draft.words = move words
             s.draft.trouble = .None
             s.draft.tried = false
@@ -38,9 +74,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Confirm => if s.dialog is .Share(entry) { return s.change(.Add(entry.clone())) }
         .Remove(entry) => return s.change(.Remove([entry]))
         .StopDead(entries) => {
-            let still = s.stops(s.groups(w).empty)
-            let dead = [entry.clone() for entry in entries if still.contains(entry)]
-            if !dead.is_empty() { return s.change(.Remove(dead)) }
+            if !(s.dialog is .Stop(_)) || s.check_selection(w) || entries != s.selected || entries.is_empty() { return [] }
+            return s.change(.StopIdle { entries: move entries, proc: proc.clone() })
         }
         .Restore(removed) => if removed.any({ gone => s.is_public_port(gone.entry) }) { return s.ask_first(.Restore(move removed), "restore") } else { return s.change(.Restore(move removed)) }
         .RestorePublic(removed) => return s.change(.Restore(move removed))
@@ -48,9 +83,24 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Publish(entry) => return s.change(.Publish { entry: at_home(move entry, w), public: true })
         .Unpublish(entry) => return s.change(.Publish { entry: move entry, public: false })
         .Republish { entry, beside } => if s.beside(entry) == beside { return s.change(.Publish { entry: move entry, public: true }) } else { return s.ask_first(.Publish(move entry), "publish") }
-        .Close => s.dialog = .None
-        .Within(within) => s.within = within
-        .ShowEmpty => { s.within = .Empty; return [.Go(.Serve)] }
+        .Close => {
+            let review = s.dialog is .Stop(_)
+            s.dialog = .None
+            if review { return [.FocusSoon(s.review_action(w))] }
+        }
+        .Within(within) => {
+            s.selected = []
+            s.within = within
+            if s.tab is .Tailnet { s.tab = .Shares }
+            if within is .Step(.Networks) | .Step(.ThisComputer) { s.tab = .Local; s.reviewing = false }
+            if within is .Step(.Internet) | .Step(.Tailnet) { s.tab = .Shares }
+            s.find_tab(w)
+        }
+        .ShowEmpty => {
+            s.show(.Shares)
+            s.reviewing = true
+            return [.Go(.Serve), .FocusSoon(s.review_action(w))]
+        }
         .ShareApp { number, program } => {
             if s.changing { return [] }
             s.from_list = true
@@ -63,7 +113,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
 priv fn State.ask_first(mut s: State, move dialog: Dialog, name: str) -> Vec<grayscale.Ask> {
     s.shown = s.entries()
     s.dialog = move dialog
-    [.Focus(cancel_id(name))]
+    [.FocusSoon(cancel_id(name))]
 }
 
 priv fn at_home(move entry: tailscale.Served, w: grayscale.World) -> tailscale.Served {
@@ -123,7 +173,8 @@ priv fn State.change(mut s: State, move change: Change) -> Vec<grayscale.Ask> {
 priv const APART_NS: i64 = 20_000_000_000
 
 pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscale.Ask> {
-    if !shown { s.within = .Everything }
+    if !shown { s.show(.Shares) }
+    if !(w.journey() is .Connected) { let _ = s.check_selection(w) }
     if !(w.journey() is .Connected) || !shown { return [] }
     let asks: Vec<grayscale.Ask> = []
     if !s.changing { asks.push(.Run(.Serve(.Read))) }
@@ -136,15 +187,22 @@ pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscal
 
 pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move answer {
-        .Shares(entries) => s.shares = .Ready(move entries)
+        .Shares(entries) => { s.shares = .Ready(move entries); let _ = s.check_selection(w) }
+        .StillIdle(entries) => {
+            s.changing = false
+            s.selected.retain { entry => entries.contains(entry) }
+            if s.dialog is .Stop(_) { s.dialog = .Stop(true) }
+        }
         .Looked(look) => if typed_path(s.draft.words, s.home) is .Some(path) && path == look.path { s.draft.look = move look }
         .Services(all) => s.services = move all
-        .Unread(why) => if !(s.shares is .Ready(_)) { s.shares = .Failed(move why) }
+        .Unread(why) => { s.shares = .Failed(move why); let _ = s.check_selection(w) }
         .Changed { change, entries, removed } => {
             s.changing = false
             s.shares = .Ready(move entries)
             s.dialog = .None
-            if change is .Add(_) && !std.mem.replace(mut s.from_list, false) { s.draft = Draft {} }
+            if change is .Add(_) && !std.mem.replace(mut s.from_list, false) { s.draft = Draft {}; s.editing = false }
+            s.selected = []
+            if change is .Remove(_) | .StopIdle { .. } && s.groups(w).empty.is_empty() { s.reviewing = false }
             return s.report(change, removed, w)
         }
         .Refused { change, refusal } => {
@@ -167,7 +225,7 @@ priv fn State.report(s: State, change: Change, removed: Vec<tailscale.Removed>, 
             let publish: Option<grayscale.Offer> = if back.len() == 1 { .Some(grayscale.Offer { label: "Make public", icon: .Globe, ask: .Serve(.AskPublish(private[0].clone())) }) } else { .None }
             [.Say { words: "Shared again, only with your tailnet.", ink: .Success, offer: move publish }]
         }
-        .Remove(entries) => {
+        .Remove(entries) | .StopIdle { entries, .. } => {
             let undo: Option<grayscale.Offer> = if removed.is_empty() { .None } else { .Some(grayscale.Offer { label: "Undo", icon: .Undo, ask: .Serve(.Restore(removed.clone())) }) }
             [.Say { words: "Stopped sharing ${addresses(entries, w)}", ink: .Success, offer: move undo }]
         }
@@ -189,6 +247,7 @@ priv fn State.refuse(mut s: State, change: Change, move refusal: Refusal) -> Vec
     let trouble: Trouble = match move refusal {
         .Moved(entries) => {
             s.shares = .Ready(move entries)
+            s.selected = []
             .Moved
         }
         .Administrator(command) => .Administrator(move command)

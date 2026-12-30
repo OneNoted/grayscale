@@ -119,7 +119,6 @@ pub struct Theme {
     pub mooring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     pub column: f32 = COLUMN
     pub grip: f32 = 0.0
-    pub colour: f32 = 1.0
     pub rolls: bool = false
     turns: u64 = 0
     worn: Vec<Palette> = []
@@ -160,7 +159,6 @@ pub fn Theme.shown(t: Theme, colour: f32, column: f32) -> Theme {
     let shown = t.clone()
     shown.c = t.c.tinted(colour)
     shown.column = column
-    shown.colour = ui.clamp01(colour)
     move shown
 }
 

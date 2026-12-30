@@ -71,7 +71,7 @@ priv fn Survey.is_still_here(s: Survey) -> bool needs { tailscale.Daemon } {
     match found { .Ok(.Some(account)) => account.id == s.account, .Ok(.None) | .Err(_) => s.account.is_empty() }
 }
 
-priv fn scan(proc: str, owners: Vec<exposure.Owner>) -> Option<exposure.Seen> needs { std.sys.Fs } {
+fn scan(proc: str, owners: Vec<exposure.Owner>) -> Option<exposure.Seen> needs { std.sys.Fs } {
     if proc.is_empty() { return .None }
     let never = std.sync.WaitFlag.new()
     defer never.close()
@@ -155,5 +155,6 @@ fn State.see(mut s: State, surveyed: Surveyed) {
         s.world.watch.entries = entries.clone()
         if !s.serve.changing { s.serve.shares = .Ready(entries.clone()) }
     }
+    let _ = s.serve.check_selection(s.world)
     for notice in s.bell.hear(surveyed.fresh, s.world) { s.issue(.Ring(notice.clone())) }
 }

@@ -25,7 +25,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 
 - **See who’s online.** Click the count in Overview to open Devices, or click your address to copy it. Move along the traffic graph with the pointer or the arrow keys to read earlier speeds.
 - **Choose an exit node** with <kbd>Ctrl</kbd> <kbd>E</kbd> from any screen. Set local network access before you connect. On the map, click a dot to find a Mullvad city, then choose its row to use it. If your exit node goes offline, Overview lets you switch servers or stop using the node.
-- **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. Shares with nothing behind them can be stopped all at once.
+- **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. In a tall, wide window, search shares, ports, folders and tailnet services together with Ctrl F. Open Review to choose inactive addresses. Check each address and its target before you stop sharing. Undo brings them back.
 - **Share an app, a folder or a note** by typing it, or a running app with one click. Making something public asks first and lists what else becomes public with it.
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.
 - **Send and receive files** with Taildrop. What arrives is shown as pictures before you save it, and saving never overwrites a file you already have.
@@ -41,7 +41,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
     <td width="50%"><img src="docs/pictures/devices.png" alt="Device names, owners, addresses and connections, with the addresses and actions for attic-nas beside the list"></td>
   </tr>
   <tr>
-    <td><img src="docs/pictures/services.png" alt="Services, with four running shares, eight that lead nowhere and who can reach this computer"></td>
+    <td><img src="docs/pictures/services.png" alt="Services with four running shares, eight inactive addresses to review and the audiences that can reach this computer"></td>
     <td><img src="docs/pictures/files.png" alt="Files, with pictures of what arrived, devices to send to and shared folders"></td>
   </tr>
   <tr>
