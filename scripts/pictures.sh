@@ -36,7 +36,7 @@ network network dark 1400x1230 move:4,4 wait:112000
 exit-nodes exit-nodes dark 1400x960 move:4,4 wait:3000
 services services dark 1400x960 move:4,4 wait:3000
 files files dark 1400x960 move:4,4 wait:3000
-folders files dark 1400x960 wait:1500 press:1100,265 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
+folders files dark 1400x960 wait:1500 press:1100,250 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
 settings settings light 1400x960 move:4,4 wait:900
 accounts accounts light 1400x960 move:4,4 wait:900
 palette palette dark 1400x960 move:4,4 wait:900

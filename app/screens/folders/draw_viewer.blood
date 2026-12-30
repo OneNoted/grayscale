@@ -15,10 +15,11 @@ priv fn tile_spot(s: State, subject: Subject, w: grayscale.World) -> Option<Spot
     if !(subject.source is .Shared(_)) { return .None }
     let .Some(choice) = room.choice_named(subject.name) else { return .None }
     if !room.is_picture(choice) { return .None }
-    let y = head_height(w) + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
-    if y + room.tile < head_height(w) || y > w.page_height() { return .None }
+    let y = room.head_height(w) + room.top_of(room.row_of(choice)) - ui.engine.points(room.list.offset())
+    if !room.grid { y += (grayscale.TABLE_ROW - room.image_height()) * 0.5 }
+    if y + room.image_height() < room.head_height(w) || y > w.page_height() { return .None }
     let column = ((choice - room.folders) % room.across).to_f32()
-    .Some(Spot { x: (w.resting_width() - w.room_width()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.tile })
+    .Some(Spot { x: (w.resting_width() - w.room_width()) * 0.5 + column * (room.tile + TILE_GAP), y, w: room.tile, h: room.image_height() })
 }
 
 pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
@@ -50,28 +51,33 @@ pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: gr
 priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
     let seen = v.style(ui.Style { opacity: ui.clamp01(grown) })
     let plain = !(subject.kind is .Picture | .Words) || viewer.fates.contains(key_of(subject.source))
-    v.row("bar", ui.Box { h: .Fixed(BAR), gap: 10.0, align: .Center, pad: ui.Insets { left: 14.0, right: 18.0 }, style: seen }) { mut v =>
+    let stack = !plain && w.page_width() < 660.0
+    let place = if plain || subject.kind is .Words { subject.place.clone() } else if viewer.subjects.len() > 1 { "${viewer.at + 1} of ${viewer.subjects.len()}" } else { "" }
+    let box = ui.Box { h: .Fixed(BAR), pad: ui.Insets { left: 14.0, right: 14.0 }, style: seen }
+    let bar = if stack { v.open_col("bar", box) } else { v.open_row("bar", ui.Box { align: .Center, gap: 16.0, ..box }) }
+    v.row("line", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
         t.sign(mut v, "back", .ChevronLeft, "Back", .Eye(.Close), .Below)
-        if !plain {
-            let room = std.f32.max(w.page_width() - 460.0, 120.0)
-            let name = grayscale.shortened(mut v, grayscale.files.plain_name(subject.name), grayscale.Type.Name.font(), room)
-            t.word(mut v, "name", name, .Name, .Text)
-            t.word(mut v, "where", if subject.kind is .Words { subject.place.clone() } else if viewer.subjects.len() > 1 { "${viewer.at + 1} of ${viewer.subjects.len()}" } else { "" }, .Fact, .Muted)
-        } else { t.word(mut v, "where", subject.place, .Fact, .Muted) }
-        v.space()
-        v.row("acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            if !plain {
-                v.row("weight", ui.Box { w: .Hug, pad: ui.Insets { right: 4.0 } }) { mut v => t.word(mut v, "size", grayscale.bytes(subject.size.to_f64()), .Fact, .Muted) }
-                if viewer.words is .Some(words) && subject.kind is .Words {
-                    if w.copied == words.text { v.row("done", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.word(mut v, "words", "Copied", .Label, .Success) } }
-                    else { t.quiet_act(mut v, "copy", "Copy", .Label, .Ask(.Copy(words.text.clone()))) }
-                }
-                draw_save(subject, s, f, t, mut v)
-            }
-            let items = more_items(subject, s, f)
-            if !items.is_empty() { t.more(mut v, "more", "More", 232.0, items, .BelowRight) }
+        if plain { t.line(mut v, "where", place, .Fact, .Muted) }
+        else {
+            let room = w.page_width() - (if stack { 68.0 } else { 460.0 })
+            t.short_name(mut v, "name", grayscale.files.plain_name(subject.name), .Name, .Text, room)
         }
     }
+    v.row("acts", ui.Box { w: if stack { .Fill } else { .Hug }, h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
+        if !plain {
+            if stack { t.line(mut v, "where", place, .Fact, .Muted) }
+            else if !place.is_empty() { let label = grayscale.shortened(mut v, place, grayscale.Type.Fact.font(), 140.0); t.word(mut v, "where", label, .Fact, .Muted) }
+            t.word(mut v, "weight", grayscale.bytes(subject.size.to_f64()), .Fact, .Muted)
+            if viewer.words is .Some(words) && subject.kind is .Words {
+                if w.copied == words.text { t.word(mut v, "done", "Copied", .Label, .Success) }
+                else { t.quiet_act(mut v, "copy", "Copy", .Label, .Ask(.Copy(words.text.clone()))) }
+            }
+            draw_save(subject, s, f, t, mut v)
+        }
+        let items = more_items(subject, s, f)
+        if !items.is_empty() { t.more(mut v, "more", "More", 232.0, items, .BelowRight) }
+    }
+    v.end(move bar)
 }
 
 priv fn more_items(subject: Subject, s: State, f: grayscale.files.State) -> Vec<grayscale.Item> {

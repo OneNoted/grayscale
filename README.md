@@ -28,8 +28,8 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 - **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. In a tall, wide window, search shares, ports, folders and tailnet services together with Ctrl F. Open Review to choose inactive addresses. Check each address and its target before you stop sharing. Undo brings them back.
 - **Share an app, a folder or a note** by typing it, or a running app with one click. Making something public asks first and lists what else becomes public with it.
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.
-- **Send and receive files** with Taildrop. What arrives is shown as pictures before you save it, and saving never overwrites a file you already have.
-- **Open the folders your devices share** with Taildrive, with a photo grid, a viewer and coloured code. Share one of yours, with a warning if it holds something private.
+- **Send and receive files** with Taildrop. Search for the recipient by device, owner or tag. Check the files you want to save or save them all. Saving never overwrites a file you already have.
+- **Open shared folders** with Taildrive. Switch between filenames and a photo grid without losing your place. Preview pictures, text and code. Share one of yours, with a warning if it holds something private.
 - **Find a device** by name, tag, owner or address. Click its address to copy it. Move with the arrow keys and press <kbd>Enter</kbd> for details. Right-click a row or use its menu to send a file, ping the device or open a terminal. Wide windows show live traffic in the directory. Switch to Traffic to compare rates or totals.
 - **Find slow connections.** Network shows the longest delays first. Choose Direct or Relayed to narrow the list. On the map, devices with less delay are closer to the centre.
 - **Set up Tailscale without commands:** DNS, shared networks, SSH, relaying, app connectors, or this computer as an exit node.
@@ -42,17 +42,23 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
   </tr>
   <tr>
     <td><img src="docs/pictures/services.png" alt="Services with four running shares, eight inactive addresses to review and the audiences that can reach this computer"></td>
-    <td><img src="docs/pictures/files.png" alt="Files, with pictures of what arrived, devices to send to and shared folders"></td>
+    <td><img src="docs/pictures/files.png" alt="Files with checkboxes for arrivals, devices to send to and shared folders"></td>
   </tr>
   <tr>
     <td><img src="docs/pictures/network.png" alt="Active connections in order of delay, with the network map, checks and relays"></td>
     <td><img src="docs/pictures/folders.png" alt="A shared folder on another device, with its photos in a grid"></td>
   </tr>
+  <tr>
+    <td><img src="docs/pictures/settings.png" alt="Settings with connection, exit nodes and sharing beside notifications and appearance"></td>
+    <td><img src="docs/pictures/accounts.png" alt="Accounts with the current profile, other accounts and this computer’s sign-out date"></td>
+  </tr>
 </table>
 
 The devices and people in these pictures are made up.
 
-In a narrow window the connection switch, exit node and search move to the top. Press <kbd>Ctrl</kbd> <kbd>B</kbd> to see all the screens, or to fold the sidebar in a wide window. If you have a device open, <kbd>Esc</kbd> takes you back to its row with your search and filters intact.
+Grayscale fits in a 360 × 480 window. In a narrow window the connection switch, exit node and search move to the top. Press <kbd>Ctrl</kbd> <kbd>B</kbd> to see all the screens, or to fold the sidebar in a wide window. If you have a device open, <kbd>Esc</kbd> takes you back to its row with your search and filters intact.
+
+In Settings, search for “printer” or “LAN” and press <kbd>Enter</kbd> to reach Local network access. Point at a setting or move to it with <kbd>Tab</kbd> to read its explanation. In Accounts, choose another profile to switch to it. Its menu lets you remove it from this computer.
 
 ### It wears your desktop
 

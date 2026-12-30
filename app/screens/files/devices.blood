@@ -37,10 +37,10 @@ pub fn Choice.update(mut c: Choice, move aim: Aim, w: grayscale.World, height: f
 
 pub fn Choice.arrange(mut c: Choice, w: grayscale.World, height: f32) {
     let query = std.text.lower(c.query.trim())
-    let (open, closed) = by_reach(w)
-    c.rows = [id.clone() for id in open if named(w, id).contains(query)]
+    let (open, closed) = by_reach(w, query)
+    c.rows = move open
     c.open = c.rows.len()
-    for id in closed { if named(w, id).contains(query) { c.rows.push(id.clone()) } }
+    c.rows.append_move(closed)
     c.roll.fit(c.rows.len(), height)
     if c.rows.find_index({ id => id == c.chosen }) is .Some(row) { c.roll.at = row } else { c.chosen = "" }
 }
@@ -56,14 +56,14 @@ pub fn Choice.current(c: Choice) -> Option<str> {
     if row < c.open { .Some(c.chosen.clone()) } else { .None }
 }
 
-priv fn named(w: grayscale.World, id: str) -> str { match w.device(id) { .Some(peer) => std.text.lower(peer.name), .None => "" } }
-
-priv fn by_reach(w: grayscale.World) -> (Vec<str>, Vec<str>) {
+priv fn by_reach(w: grayscale.World, query: str = "") -> (Vec<str>, Vec<str>) {
     let open: Vec<(str, str)> = []
     let closed: Vec<(str, str)> = []
     for peer in w.devices() {
         if w.is_this(peer) { continue }
-        let one = (std.text.lower(peer.name), peer.id.clone())
+        let name = std.text.lower(peer.name)
+        if !query.is_empty() && !name.contains(query) && !std.text.lower(whose(w, peer)).contains(query) { continue }
+        let one = (name, peer.id.clone())
         if reach(w, peer) is .Open { open.push(move one) } else { closed.push(move one) }
     }
     open.sort_by { (a: (str, str), b: (str, str)) -> Ordering => a.0.cmp(b.0) }

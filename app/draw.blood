@@ -94,47 +94,65 @@ priv fn draw_overlay(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
         .Palette(state) => palette.draw(state, s.world, t, mut v)
         .Navigation => draw_navigation(s, ways, t, mut v)
         .Operator => draw_operator(s, t, mut v)
-        .Shortcuts => draw_shortcuts(s, t, mut v)
+        .Shortcuts(offset) => draw_shortcuts(s.world, offset, t, mut v)
         .Confirm(question) => draw_question(question, s.world, t, mut v)
     }
 }
 
 priv fn draw_heading(title: str, t: Theme, mut v: ui.View<Msg>) {
     v.row("heading", ui.Box { align: .Center }) { mut v =>
-        t.line(mut v, "title", title, .Title, .Text)
-        t.sign(mut v, "close", .Close, "Close", .Ask(.Dismiss), .Below)
+        t.prose(mut v, "title", title, .Title, .Text)
+        t.sign(mut v, "close", .Close, "Close", .Ask(.Dismiss), .BelowRight)
     }
 }
 
 priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
-    t.dialog(mut v, "operator", 480.0, .None, .Ask(.Dismiss)) { mut v =>
+    t.dialog(mut v, "operator", std.f32.min(s.world.window.w - 24.0, 480.0), .None, .Ask(.Dismiss)) { mut v =>
         v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets.all(24.0) }) { mut v =>
-            draw_heading("Tailscale refused that change", t, mut v)
-            t.prose(mut v, "words", "Nothing changed. Only the operator of this computer can control Tailscale. Run this command once in a terminal to become the operator, then try again.", .Small, .Secondary)
+            draw_heading("Operator access required", t, mut v)
+            t.prose(mut v, "words", "Only the operator can control Tailscale on this computer. Run this command in a terminal to become the operator, then try again.", .Small, .Secondary)
             v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", OPERATOR, s.world.copied) }
         }
     }
 }
 
 priv const ANYWHERE: [(str, str); 8] = [
-    ("Search or run a command", "Ctrl K"), ("Find a device, place or setting", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
+    ("Search or run a command", "Ctrl K"), ("Search this screen", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
     ("Navigation or sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Shift W")
 ]
 
-priv const LISTS: [(str, str); 5] = [("Move through it", "Arrows"), ("Open a country", "Right"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Show hidden files to send", "Ctrl H")]
+priv const LISTS: [(str, str); 6] = [("Move through the list", "Arrows"), ("Open a country", "Right"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Select a received file", "Space"), ("Show hidden files to send", "Ctrl H")]
 
 priv const PICTURES: [(str, str); 2] = [("Next or previous", "Right or Left"), ("Zoom in or out", "+ or -")]
 
-priv fn draw_shortcuts(s: State, t: Theme, mut v: ui.View<Msg>) {
-    let wide = std.f32.min(680.0, s.world.window.w - 48.0)
+priv fn draw_shortcuts(w: World, offset: f32, t: Theme, mut v: ui.View<Msg>) {
+    let wide = std.f32.min(680.0, w.window.w - 24.0)
+    let stack = wide < 640.0
+    let left = 28.0 + ANYWHERE.len().to_f32() * 32.0
+    let right = 70.0 + (LISTS.len() + PICTURES.len()).to_f32() * 32.0
+    let total = if stack { left + 14.0 + right } else { std.f32.max(left, right) }
+    let height = std.f32.min(total, w.window.h - 108.0)
+    let end = total - height
+    let top = std.f32.clamp(offset, 0.0, end)
     t.dialog(mut v, "shortcuts", wide, .None, .Ask(.Dismiss)) { mut v =>
-        v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 20.0, bottom: 24.0 } }) { mut v =>
+        v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.all(18.0) }) { mut v =>
             draw_heading("Keyboard shortcuts", t, mut v)
-            v.row("columns", ui.Box { gap: 48.0 }) { mut v =>
-                v.col("left", ui.Box { w: .Fill }) { mut v => draw_keys("Anywhere", ANYWHERE, t, mut v) }
-                v.col("right", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
-                    draw_keys("In a list or a folder", LISTS, t, mut v)
-                    draw_keys("In a picture", PICTURES, t, mut v)
+            v.stack("body", ui.Box { h: .Fixed(height) }) { mut v =>
+                v.list("keys", ui.Box { h: .Fixed(height), pad: ui.Insets { right: if end > 0.0 { 14.0 } else { 0.0 } } }, ui.ListAt { first: 0, end: 1, anchor: 0, top: -top, sticky: .None, count: 1 }) { mut v =>
+                    let columns = if stack { v.open_col("columns", ui.Box { gap: 14.0 }) } else { v.open_row("columns", ui.Box { gap: 36.0 }) }
+                    v.col("left", ui.Box { w: .Fill }) { mut v => draw_keys("Anywhere", ANYWHERE, t, mut v) }
+                    v.col("right", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+                        draw_keys("In a list or a folder", LISTS, t, mut v)
+                        draw_keys("In a picture", PICTURES, t, mut v)
+                    }
+                    v.end(move columns)
+                }
+                t.scrollbar(mut v, height, total, top) { dy => .ReadKeys(std.f32.clamp(top + dy, 0.0, end)) }
+            }
+            if end > 0.0 {
+                v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.ReadKeys(std.f32.clamp(top + dy, 0.0, end))), _ => .Pass } }
+                for (key, step) in [(ui.KeyIn.Up, -32.0f32), (.Down, 32.0), (.PageDown, height - 32.0), (.PageUp, 32.0 - height), (.Home, -end), (.End, end)] {
+                    v.key(key, ui.Mods {}, .ReadKeys(std.f32.clamp(top + step, 0.0, end)))
                 }
             }
         }

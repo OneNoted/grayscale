@@ -1,19 +1,21 @@
 namespace grayscale.files
 
-priv const HEAD: f32 = 68.0
+priv const STACK: f32 = 600.0
 priv const TRAIL: f32 = 40.0
 priv const FOOT: f32 = 66.0
 priv const BRIEF: u64 = 6
 
 pub fn search_field() -> ui.Id { ui.key("root").child("files-dialog").child("files").child("place").child("panel").child("head").child("find").child("search").child("field") }
 
-priv fn dialog_width(w: grayscale.World) -> f32 { std.f32.min(720.0, w.window.w - 48.0) }
+priv fn dialog_width(w: grayscale.World) -> f32 { std.f32.min(720.0, w.window.w - 24.0) }
 
-priv fn dialog_height(w: grayscale.World) -> f32 { std.f32.min(560.0, w.window.h - 48.0) }
+priv fn dialog_height(w: grayscale.World) -> f32 { std.f32.min(560.0, w.window.h - 24.0) }
 
-pub fn aim_height(w: grayscale.World) -> f32 { dialog_height(w) - HEAD - 12.0 }
+priv fn head_height(w: grayscale.World) -> f32 { if dialog_width(w) < STACK { 104.0 } else { 68.0 } }
 
-pub fn pick_height(w: grayscale.World) -> f32 { dialog_height(w) - HEAD - TRAIL - FOOT }
+pub fn aim_height(w: grayscale.World) -> f32 { dialog_height(w) - head_height(w) - 12.0 }
+
+pub fn pick_height(w: grayscale.World) -> f32 { dialog_height(w) - head_height(w) - TRAIL - (if dialog_width(w) < STACK { 98.0 } else { FOOT }) }
 
 pub fn draw_dialog(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     match s.dialog {
@@ -40,29 +42,33 @@ priv fn draw_share(sharing: Sharing, s: State, w: grayscale.World, t: grayscale.
     let ready = sharing.picker.listing is .Ready(_) && sharing.is_checked()
     draw_picker(sharing.picker, s, w, t, mut v) { mut v => t.word(mut v, "title", "Share a folder", .Title, .Text) }
     let input = v.style(ui.Style { font: grayscale.Type.Name.font(), ..v.lookup_style(t.field_ink(mut v, sharing.name.is_empty())) })
-    v.row("foot", ui.Box { h: .Fixed(FOOT), gap: 12.0, align: .Center, pad: ui.Insets { left: 24.0, right: 16.0 } }) { mut v =>
-        t.word(mut v, "as", "Share as", .Small, .Muted)
-        v.col("name", ui.Box { w: .Fixed(170.0) }) { mut v =>
-            v.field("field", "Name", sharing.name, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move name => .NameShare(move name) }
-            v.on_key(.Enter, ui.Mods {}, .Share)
+    let small = dialog_width(w) < STACK
+    let (words, ink): (str, grayscale.Ink) = if !problem.is_empty() { (problem.clone(), .Danger) } else { (caution.clone(), .Warning) }
+    v.col("foot", ui.Box { min_h: if small { 98.0 } else { FOOT }, justify: .Center, pad: ui.Insets.xy(16.0, 6.0) }) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(40.0), gap: 8.0, align: .Center }) { mut v =>
+            t.word(mut v, "as", "Share as", .Small, .Muted)
+            v.col("name", ui.Box { w: if small { .Fill } else { .Fixed(150.0) } }) { mut v =>
+                v.field("field", "Name", sharing.name, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move name => .NameShare(move name) }
+                v.on_key(.Enter, ui.Mods {}, .Share)
+            }
+            if !small { t.prose(mut v, "words", words, .Fact, ink) }
+            if ready && problem.is_empty() { t.button(mut v, "share", if caution.is_empty() { "Share" } else { "Share anyway" }, grayscale.Button { compact: small, tone: if caution.is_empty() { .Primary } else { .Plain } }, .Share) }
         }
-        let (words, ink): (str, grayscale.Ink) = if !problem.is_empty() { (problem.clone(), .Danger) } else { (caution.clone(), .Warning) }
-        t.line(mut v, "words", words, .Fact, ink)
-        if ready && problem.is_empty() { t.button(mut v, "share", if caution.is_empty() { "Share" } else { "Share anyway" }, grayscale.Button { tone: if caution.is_empty() { .Primary } else { .Plain } }, .Share) }
+        if small && !words.is_empty() { t.prose(mut v, "words", words, .Fact, ink) }
     }
 }
 
 priv fn draw_files_step(sending: Sending, s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let picker = sending.picker
     let count = picker.chosen.len()
-    let to = match w.device(sending.to) { .Some(peer) => peer.name.clone(), .None => "a device" }
+    let to = match w.device(sending.to) { .Some(peer) => "${peer.name}, ${whose(w, peer)}", .None => "Device unavailable" }
     let devices = device_menu(sending.to, s, w)
     v.key(.Enter, ui.Mods { cmd: true }, .Go)
     draw_picker(picker, s, w, t, mut v) { mut v =>
-        t.word(mut v, "title", "Send to", .Title, .Text)
-        t.value(mut v, "device", grayscale.Value { words: to.clone(), name: "Device", kind: .Title, ink: .Accent }, .Left, 220.0, devices)
+        let name = grayscale.shortened(mut v, to, grayscale.Type.Label.font(), if dialog_width(w) < STACK { dialog_width(w) - 102.0 } else { dialog_width(w) - 322.0 })
+        t.value(mut v, "device", grayscale.Value { words: name, name: "Send to $to", kind: .Label, ink: .Accent }, .Left, 310.0, devices)
     }
-    let words = if count == 0 { "Choose one or more files" } else { "${grayscale.amount(count, "file", "files")}, ${grayscale.bytes(picker.weight().to_f64())}" }
+    let words = if count == 0 { "Choose files to send" } else { "${grayscale.amount(count, "file", "files")}, ${grayscale.bytes(picker.weight().to_f64())}" }
     draw_foot(t, mut v, words, { mut v => if count > 0 { t.act(mut v, "clear", "Clear", .Label, .Pick(.Clear)) } }) { mut v =>
         if count > 0 { t.button(mut v, "send", "Send", grayscale.Button { tone: .Primary }, .Go) }
     }
@@ -72,7 +78,7 @@ priv fn device_menu(to: str, s: State, w: grayscale.World) -> Vec<grayscale.Item
     let items: Vec<grayscale.Item> = []
     for id in s.receivers {
         if items.len() == BRIEF { break }
-        if w.device(id) is .Some(peer) { items.push(grayscale.Item { words: peer.name.clone(), chosen: id == to, ask: .Files(.Choose(id.clone())) }) }
+        if w.device(id) is .Some(peer) { items.push(grayscale.Item { words: peer.name.clone(), note: whose(w, peer), chosen: id == to, ask: .Files(.Choose(id.clone())) }) }
     }
     items.push(grayscale.Item { words: "Other devices…", ask: .Files(.Another) })
     move items
@@ -80,30 +86,34 @@ priv fn device_menu(to: str, s: State, w: grayscale.World) -> Vec<grayscale.Item
 
 @inline
 priv fn draw_foot(t: grayscale.Theme, mut v: ui.View<Msg>, words: str, more: |mut ui.View<Msg>| -> (), actions: |mut ui.View<Msg>| -> ()) {
-    v.row("foot", ui.Box { h: .Fixed(FOOT), gap: 4.0, align: .Center, pad: ui.Insets { left: 24.0, right: 16.0 } }) { mut v =>
-        t.word(mut v, "words", words, .Small, .Muted)
+    v.row("foot", ui.Box { h: .Fixed(FOOT), gap: 4.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0 } }) { mut v =>
+        t.line(mut v, "words", words, .Small, .Muted)
         more(mut v)
-        v.space()
         let arrives = v.style(ui.Style { fade_enter: true, transition: .Curve(grayscale.FEEDBACK) })
         v.row("actions", ui.Box { w: .Hug, h: .Fixed(34.0), style: arrives }) { mut v => actions(mut v) }
     }
 }
 
 @inline
-priv fn draw_head(t: grayscale.Theme, mut v: ui.View<Msg>, sample: str, query: str, keys: [(ui.KeyIn, ui.Mods, Msg)], move clear: Msg, move enter: Msg, title: |mut ui.View<Msg>| -> (), search: |move str| -> Msg) {
-    v.row("head", ui.Box { h: .Fixed(HEAD), gap: 2.0, align: .Center, pad: ui.Insets { left: 24.0, right: 16.0 } }) { mut v =>
+priv fn draw_head(w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>, sample: str, query: str, keys: [(ui.KeyIn, ui.Mods, Msg)], move clear: Msg, move enter: Msg, title: |mut ui.View<Msg>| -> (), search: |move str| -> Msg) {
+    let stack = dialog_width(w) < STACK
+    let box = ui.Box { h: .Fixed(head_height(w)), gap: 4.0, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0) }
+    let head = if stack { v.open_col("head", box) } else { v.open_row("head", box) }
+    v.row("line", ui.Box { w: .Fill, h: .Fixed(36.0), align: .Center }) { mut v =>
         title(mut v)
-        v.space()
-        v.col("find", ui.Box { w: .Fixed(210.0) }) { mut v => t.find(mut v, "search", sample, query, keys, move clear, move enter) { move words => search(move words) } }
-        v.spacer("air", .Fixed(8.0), .Fixed(1.0))
-        t.sign(mut v, "close", .Close, "Close", .Close, .Below)
+        if stack { v.space(); t.act(mut v, "close", "Close", .Label, .Close) }
     }
+    v.col("find", ui.Box { w: if stack { .Fill } else { .Fixed(220.0) }, h: .Fixed(36.0), justify: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { bg: .Some(t.c.panel), radius: 8.0 }) }) { mut v =>
+        t.find(mut v, "search", sample, query, keys, move clear, move enter) { move words => search(move words) }
+    }
+    if !stack { t.sign(mut v, "close", .Close, "Close", .Close, .BelowRight) }
+    v.end(move head)
 }
 
 priv fn draw_device_step(choice: Choice, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Aim(.Step(1)))
     v.key(.Up, ui.Mods {}, .Aim(.Step(-1)))
-    draw_head(t, mut v, "Find a device", choice.query, [], .Aim(.Search("")), .ChooseCurrent, { mut v => t.word(mut v, "title", "Send to", .Title, .Text) }) { move query => .Aim(.Search(move query)) }
+    draw_head(w, t, mut v, "Device, owner or tag", choice.query, [], .Aim(.Search("")), .ChooseCurrent, { mut v => t.word(mut v, "title", "Send to", .Title, .Text) }) { move query => .Aim(.Search(move query)) }
     let height = aim_height(w)
     v.col("body", ui.Box { h: .Fixed(height + 12.0), pad: ui.Insets { left: 8.0, right: 8.0, bottom: 12.0 } }) { mut v =>
         if choice.rows.is_empty() {
@@ -117,14 +127,19 @@ priv fn draw_device_step(choice: Choice, w: grayscale.World, t: grayscale.Theme,
 
 priv fn draw_device(choice: Choice, row: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(peer) = w.device(choice.rows[row]) else { return }
+    let other = !peer.accepts_files && !w.is_mine(peer) && peer.tags.is_empty()
     let why = if reach(w, peer) is .Closed(why) { why.clone() } else { "" }
+    let owner = whose(w, peer)
     let open = row < choice.open
     let ink: grayscale.Ink = if open { .Text } else { .Muted }
     v.row("device", ui.Box { h: .Fixed(42.0), gap: 14.0, align: .Center, style: v.style(t.picked(peer.id == choice.chosen)) }) { mut v =>
         v.on_click(.Choose(peer.id.clone()))
-        v.describe(if open { 0 } else { ui.DISABLED }, if open { peer.name.clone() } else { "${peer.name}, $why" })
+        v.describe(if open { 0 } else { ui.DISABLED }, if open { "${peer.name}, $owner" } else { "${peer.name}, $owner, $why" })
         t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, if open { t.c.secondary } else { t.c.muted })
-        t.line(mut v, "name", peer.name, .Label, ink)
-        t.word(mut v, "why", why, .Fact, .Muted)
+        v.col("who", ui.Box { w: .Fill }) { mut v =>
+            t.line(mut v, "name", peer.name, .Label, ink)
+            t.line(mut v, "owner", if open || other { owner } else { "$owner, $why" }, .Fact, .Muted)
+        }
+        if !open && other { t.word(mut v, "why", "Unavailable", .Note, .Muted) }
     }
 }

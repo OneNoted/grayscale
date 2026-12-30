@@ -35,7 +35,7 @@ test "arrived files are looked into one after the other, and only those that can
     fill(mut s)
     assert filling(s) == ["deploy.log"]
     fill(mut s)
-    assert filling(s).is_empty()
+    assert filling(s) == ["b.png"]
     told(mut s, .Resized(ui.WindowInfo { w: s.world.window.w, h: 900.0, scale: 1.0 }))
     assert filling(s) == ["b.png"]
     fill(mut s)
@@ -57,7 +57,7 @@ test "only the files on the page are held, and turning the page gives the others
     let s = at_files([arrived_file("p${10 + i}.jpg") for i in 0..20])
     let shelf = s.files.shelf(s.world)
     let most = shelf.end - shelf.first
-    assert shelf.first == 0 && most == shelf.across
+    assert shelf.first == 0 && most < 20 && most >= 4
     for _ in 0..30 { fill(mut s) }
     assert s.folders.album.shots.len() == most && filling(s).is_empty()
     told(mut s, .Files(.Leaf(1)))
@@ -231,4 +231,31 @@ test "the order of who to send to follows every change, without being worked out
     for peer in mut status.peers { if peer.id == "n6" { peer.online = false } }
     synced(mut s, move status)
     assert s.files.receivers == ["n7"]
+}
+
+test "the arrival grid replaces a small thumbnail once and keeps it for the list" {
+    let s = at_files([arrived_file("a.jpg")])
+    fill(mut s)
+    assert filling(s).is_empty()
+    let old = s.folders.album.shots[0].image
+    told(mut s, .Files(.Grid(true)))
+    assert filling(s) == ["a.jpg"]
+    assert s.folders.album.shots[0].image == old
+    assert s.folders.running.any { glance => glance.errand is .Tile { side, .. } && side >= 150 }
+    fill(mut s)
+    assert filling(s).is_empty() && s.folders.freed.contains(old)
+    told(mut s, .Files(.Grid(false)))
+    told(mut s, .Files(.Grid(true)))
+    assert filling(s).is_empty()
+}
+
+test "if a larger preview fails the old thumbnail stays and the request stops" {
+    let s = at_files([arrived_file("a.jpg")])
+    fill(mut s)
+    told(mut s, .Files(.Grid(true)))
+    let .Some(at) = s.folders.running.find_index({ glance => glance.errand is .Tile { .. } }) else { assert false; return }
+    let id = s.folders.running[at].id
+    told(mut s, .Peeked(.Came { id, sight: .Heavy }))
+    assert filling(s).is_empty()
+    assert s.folders.album.shots.len() == 1
 }

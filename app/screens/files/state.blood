@@ -37,6 +37,9 @@ pub struct State {
     pub receivers: Vec<str> = []
     groups: u64 = 0
     pub leaf: u64 = 0
+    pub grid: bool = false
+    pub folders: bool = false
+    pub selected: Vec<tailscale.WaitingFile> = []
     pub all_sent: bool = false
     pub all_folders: bool = false
     pub dialog: Dialog = .None
@@ -56,7 +59,10 @@ pub enum Msg {
     Pick { pick: Pick }
     Aim { aim: Aim }
     Save { name: str }
-    SaveAll
+    Select { file: tailscale.WaitingFile }
+    SaveBatch { files: Vec<tailscale.WaitingFile> }
+    Grid { on: bool }
+    Folders { show: bool }
     Look { name: str }
     Fetch { at: str, path: Vec<str>, size: u64 }
     ShareFolder { taken: Vec<str> }

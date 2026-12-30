@@ -125,10 +125,10 @@ pub fn find_field() -> ui.Id { content().child("header").child("title").child("p
 
 pub fn field_of(what: Typed) -> ui.Id {
     let row = match what {
-        .Name | .Nothing => section_of(.This).child("name")
-        .Operator => section_of(.Remote).child("operator")
+        .Name | .Nothing => section_of(.Connection).child("name")
+        .Operator => section_of(.Share).child("operator")
         .Route => section_of(.Share).child("new")
-        .Relay => section_of(.Connect).child("relay")
+        .Relay => section_of(.Share).child("relay")
     }
     row.child("edit").child("field")
 }

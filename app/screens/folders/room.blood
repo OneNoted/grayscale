@@ -10,7 +10,9 @@ priv const LEAST_ROOM: f32 = 1_000.0
 priv const FOLDER: f32 = 44.0
 priv const AIR: f32 = 16.0
 
-pub fn head_height(w: grayscale.World) -> f32 { w.page_pad() + 112.0 }
+pub fn Room.head_height(r: Room, w: grayscale.World) -> f32 {
+    w.page_pad() + (if w.page_height() < 600.0 { 68.0 } else { 84.0 }) + (if r.pictures == 0 || r.is_seeking() { 24.0 } else { 0.0 })
+}
 
 @derive(Copy, Eq, Show)
 pub enum Sort { Folders, Pictures, Files }
@@ -35,6 +37,7 @@ pub struct Room {
     pub rows: Vec<Row> = []
     pub at: str = ""
     pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    pub grid: bool = true
     pub tile: f32 = 170.0
     pub across: u64 = 4
     pub abreast: u64 = 3
@@ -71,7 +74,7 @@ pub fn Room.is_picture(r: Room, choice: u64) -> bool { choice >= r.folders && ch
 
 pub fn Room.is_seeking(r: Room) -> bool { r.searching || !r.query.is_empty() }
 
-pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - head_height(w), grayscale.ROW) }
+pub fn Room.list_height(r: Room, w: grayscale.World) -> f32 { std.f32.max(w.page_height() - r.head_height(w), grayscale.ROW) }
 
 pub fn Room.shown_beside(r: Room, w: grayscale.World) -> Option<view Item> {
     if r.pictures > 0 || w.room_width() < LEAST_ROOM { return .None }
@@ -81,11 +84,13 @@ pub fn Room.shown_beside(r: Room, w: grayscale.World) -> Option<view Item> {
 
 pub fn Room.has_beside(r: Room, w: grayscale.World) -> bool { r.pictures == 0 && w.room_width() >= LEAST_ROOM }
 
-pub fn Row.height(row: Row, tile: f32) -> f32 {
+pub fn Room.image_height(r: Room) -> f32 { if r.grid { std.f32.round(r.tile * 0.66) } else { 28.0 } }
+
+pub fn Row.height(row: Row, room: Room) -> f32 {
     match row {
         .Heading { .. } | .File(_) => grayscale.TABLE_ROW
         .Folders { .. } => FOLDER
-        .Pictures { .. } => tile + TILE_GAP
+        .Pictures { .. } => if room.grid { room.image_height() + 52.0 + TILE_GAP } else { grayscale.TABLE_ROW }
         .Gap(points) => points
         .Nothing => 200.0
         .End => 40.0
@@ -94,8 +99,8 @@ pub fn Row.height(row: Row, tile: f32) -> f32 {
 
 pub fn Room.arrange(mut r: Room, w: grayscale.World, odd: |str| -> bool) {
     let width = w.room_width()
-    r.across = std.num.max(grayscale.columns(width, LEAST_TILE, TILE_GAP, 12), 2)
-    r.tile = grayscale.column_width(width, r.across, TILE_GAP)
+    r.across = if r.grid { std.num.max(grayscale.columns(width, LEAST_TILE, TILE_GAP, 12), 2) } else { 1 }
+    r.tile = if r.grid { grayscale.column_width(width, r.across, TILE_GAP) } else { 42.0 }
     r.abreast = grayscale.columns(width, LEAST_FOLDER, FOLDER_GAP, 5)
     let folders: Vec<u64> = []
     let pictures: Vec<u64> = []
@@ -127,8 +132,8 @@ pub fn Room.arrange(mut r: Room, w: grayscale.World, odd: |str| -> bool) {
     }
     r.lay_rows()
     let offset = r.list.offset()
-    let heights = [ui.engine.units(row.height(r.tile)) for row in r.rows]
-    r.list = ui.VList.from(r.rows.len(), 0, heights, Vec.filled(r.rows.len(), false), list_height(w), grayscale.ROW)
+    let heights = [ui.engine.units(row.height(r)) for row in r.rows]
+    r.list = ui.VList.from(r.rows.len(), 0, heights, Vec.filled(r.rows.len(), false), r.list_height(w), grayscale.ROW)
     let _ = r.list.scroll_to(offset)
 }
 
@@ -139,8 +144,8 @@ priv fn Room.lay_rows(mut r: Room) {
     let many = [1u64 for group in groups if group.2 > group.1].len() > 1
     for (sort, from, end) in groups {
         if from == end { continue }
-        if !rows.is_empty() { rows.push(.Gap(if sort is .Files && rows[rows.len() - 1] is .Pictures { .. } { AIR - TILE_GAP } else { AIR })) }
-        if many { rows.push(.Heading { sort, count: end - from }) }
+        if !rows.is_empty() { rows.push(.Gap(if r.grid && sort is .Files && rows[rows.len() - 1] is .Pictures { .. } { AIR - TILE_GAP } else { AIR })) }
+        if sort is .Pictures || (many && !(sort is .Folders && r.folders == 1)) { rows.push(.Heading { sort, count: end - from }) }
         let step = match sort { .Folders => r.abreast, .Pictures => r.across, .Files => 1 }
         let at = from
         while at < end {
@@ -176,7 +181,7 @@ pub fn Room.row_of(r: Room, choice: u64) -> u64 {
 
 pub fn Room.top_of(r: Room, row: u64) -> f32 {
     let top: f32 = 0.0
-    for i in 0..row { top += r.rows[i].height(r.tile) }
+    for i in 0..row { top += r.rows[i].height(r) }
     top
 }
 
@@ -184,7 +189,7 @@ pub fn Room.show(mut r: Room, choice: u64) {
     let row = r.row_of(choice)
     let above = if row > 0 && r.rows[row - 1] is .Heading { .. } { row - 1 } else { row }
     let top = ui.engine.units(r.top_of(above))
-    let bottom = ui.engine.units(r.top_of(row) + r.rows[row].height(r.tile))
+    let bottom = ui.engine.units(r.top_of(row) + r.rows[row].height(r))
     let offset = r.list.offset()
     if above == 0 { let _ = r.list.scroll_to(0) }
     else if top < offset { let _ = r.list.scroll_to(top) }

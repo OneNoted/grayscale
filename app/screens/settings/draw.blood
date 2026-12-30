@@ -7,41 +7,69 @@ priv const FIND: f32 = 300.0
 pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Motion, deaf: bool, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
     let all = groups(s, w, deaf)
-    let count = grayscale.columns(w.steady_width(), LEAST, BETWEEN, 3)
+    let count = grayscale.columns(w.steady_width(), LEAST, BETWEEN, 2)
     let width = grayscale.column_width(room.width, count, BETWEEN)
     let narrow = t.clone()
     narrow.column = width
-    let left_empty = !all.any { group => group.part.is_left() }
+    let split = count == 2 && all.any({ group => group.part.is_left() })
     if !s.query.is_empty() { v.key(.Escape, ui.Mods {}, .EndSearch) }
-    t.wide_page(mut v, room, "Settings", "", 22.0, { mut v =>
-        v.row("place", ui.Box { w: .Hug, h: .Fixed(36.0), align: .Center, pad: ui.Insets { right: grayscale.REACH } }) { mut v =>
-            t.finder(mut v, "find", std.f32.min(FIND, room.width - 180.0), "Find a setting", s.query, [], .EndSearch, .Seek) { move query => .Search(move query) }
+    let stacked = room.width < 478.0
+    let enter = first_match(all, w, choice, split)
+    grayscale.wide_content(mut v, room, if w.page_height() < 600.0 { 10.0 } else { 18.0 }) { mut v =>
+        v.col("header", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+            let line = if stacked { v.open_col("title", ui.Box { gap: 8.0 }) } else { v.open_row("title", ui.Box { align: .Center }) }
+            t.line(mut v, "name", "Settings", if stacked { .Subject } else { .Heading }, .Text)
+            v.row("place", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center }) { mut v =>
+                t.finder(mut v, "find", if stacked { room.width } else { FIND }, "Find a setting", s.query, [(.Down, ui.Mods {}, enter.clone())], .EndSearch, enter.clone()) { move query => .Search(move query) }
+            }
+            v.end(move line)
         }
-    }) { mut v =>
         if all.is_empty() {
             v.col("none", ui.Box { h: .Fixed(240.0) }) { mut v => t.blank(mut v, "words", "No setting matches “${s.query}”", "Try another word, such as name, updates or dark.") { _v => () } }
             return
         }
         v.row("columns", ui.Box { gap: BETWEEN - grayscale.EDGE * 2.0, align: .Start }) { mut v =>
-            for column in 0..count {
-                v.col(["left", "right", "third"][column], ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 26.0 }) { mut v =>
-                    for group in all { if column_of(group.part, count, left_empty) == column { draw_group(s, group, w, choice, motion, narrow, mut v) } }
+            for column in 0..(if split { 2u64 } else { 1 }) {
+                v.col(["left", "right"][column], ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 18.0 }) { mut v =>
+                    for group in all { if group.part.column(split) == column { draw_group(s, group, w, choice, motion, narrow, mut v) } }
                 }
             }
         }
     }
 }
 
-pub fn column_of(part: Part, count: u64, left_empty: bool) -> u64 {
-    if part.is_left() || count == 1 { return 0 }
-    if left_empty { return 0 }
-    if count == 3 && part is .Notices { 2 } else { 1 }
+priv fn Part.column(part: Part, split: bool) -> u64 { if split && !part.is_left() { 1 } else { 0 } }
+
+priv fn first_match(all: Vec<Group>, w: grayscale.World, choice: grayscale.Choice, split: bool) -> Msg {
+    for group in all {
+        let section = section_of(group.part, ["left", "right"][group.part.column(split)])
+        for item in group.items {
+            if w.prefs() is .Some(prefs) && item.switch(prefs) is .Some(switch) {
+                if item is .Offer && !grayscale.exits.can_offer(prefs) { continue }
+                return .Ask(.Focus(section.child(switch.key)))
+            }
+            let key = match item {
+                .Name => "name"
+                .Networks => "networks"
+                .Operator => "operator"
+                .Relay => "relay"
+                .Topic(topic) => std.text.show(topic)
+                .Motion => "motion"
+                .Login => "login"
+                .Stay => "stay"
+                .Updates => "updates"
+                .Look => return .Ask(.Focus(section.child("looks").child(if choice is .Desktop { "desktop" } else if choice is .Dark { "dark" } else { "light" })))
+                _ => continue
+            }
+            return .Ask(.Focus(section.child(key)))
+        }
+    }
+    .Seek
 }
 
 priv fn draw_group(s: State, group: Group, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
     v.col(std.text.show(group.part), ui.Box {}) { mut v =>
         t.heading(mut v, "head", group.part.title(w), "") { mut v =>
-            if group.part is .Share && !(s.typing is .Route) && s.query.is_empty() { t.act(mut v, "add", "Add", .Part, .Type(.Route)) }
             if group.part is .Tailscale {
                 if s.update is .Asking { v.row("busy", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.spinner(mut v, "sign", 14.0, t.c.muted) } }
                 else if s.update is .Answered(.Checked(.Available { .. })) { t.act(mut v, "again", "See what’s new", .Part, .Ask(.OpenPage("https://tailscale.com/changelog"))) }
@@ -54,6 +82,7 @@ priv fn draw_group(s: State, group: Group, w: grayscale.World, choice: grayscale
 
 priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let (title, words) = (item.title(w), item.words(s, w))
+    let hint = if item is .Dns | .Routes | .Relay | .Operator | .Networks | .Stay || item is .Near && !w.uses_vpn() || item is .Topic(.Presence) && w.wishes.presence { std.mem.replace(mut words, "") } else { "" }
     match item {
         .Look => { draw_looks(s, choice, t, mut v); return }
         .Motion => {
@@ -61,36 +90,36 @@ priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Ch
             t.switch(mut v, "motion", title, if !calm && t.calm { "Your desktop already asks for less." } else { "" }, calm, .Ask(.Move(if calm { .Desktop } else { .Reduced })))
             return
         }
-        .Topic(topic) => { let on = w.wishes.wants(topic); t.switch(mut v, std.text.show(topic), title, words, on, .Ask(.Wish(.Topic { topic, on: !on }))); return }
+        .Topic(topic) => { let on = w.wishes.wants(topic); t.switch(mut v, std.text.show(topic), title, words, on, .Ask(.Wish(.Topic { topic, on: !on })), hint); return }
         .Deaf => { t.remark(mut v, "deaf", words); return }
-        .Stay => { let on = w.wishes.stay; t.switch(mut v, "stay", title, words, on, .Ask(.Wish(.Stay(!on)))); return }
+        .Stay => { let on = w.wishes.stay; t.switch(mut v, "stay", title, words, on, .Ask(.Wish(.Stay(!on))), hint); return }
         .Login => { t.switch(mut v, "login", title, words, w.at_login, .Ask(.Run(.StartAtLogin(!w.at_login)))); return }
         .Waiting => { draw_waiting(t, mut v); return }
         _ => {}
     }
     let .Some(prefs) = w.prefs() else { return }
     if item is .Offer { draw_offer(title, words, prefs, w, t, mut v); return }
-    if item.switch(prefs) is .Some(switch) { t.switch(mut v, switch.key, title, words, switch.on, .Ask(.Change(switch.edit.clone()))); return }
+    if item.switch(prefs) is .Some(switch) { t.switch(mut v, switch.key, title, words, switch.on, .Ask(.Change(switch.edit.clone())), hint); return }
     match item {
         .Name => if s.typing is .Name {
             let name = s.name.clone() ?? prefs.host_name.clone()
             let typing = grayscale.Typing { value: name, sample: "This computer’s own name", problem: s.name_error.clone(), changed: name.trim() != prefs.host_name, busy: w.is_changing(.HostName("")) }
-            t.typed_setting(mut v, "name", title, "A name an admin chose in the admin console stays.", typing, .SaveName, .Type(.Nothing)) { move text => .Name(move text) }
-        } else { draw_value("name", grayscale.Setting { name: title, words }, if prefs.host_name.is_empty() { "This computer’s own name" } else { prefs.host_name }, .Name, t, mut v) }
+            t.typed_setting(mut v, "name", title, "A name set in the admin console takes precedence.", typing, .SaveName, .Type(.Nothing)) { move text => .Name(move text) }
+        } else { draw_value("name", grayscale.Setting { name: title, words, hint }, if prefs.host_name.is_empty() { "This computer’s own name" } else { prefs.host_name }, .Name, t, mut v) }
         .Operator => if s.typing is .Operator {
             let user = s.operator.clone() ?? prefs.operator.clone()
             let typing = grayscale.Typing { value: user, sample: "User name on this computer", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
             t.typed_setting(mut v, "operator", title, words, typing, .SaveOperator, .Type(.Nothing)) { move text => .Operator(move text) }
-        } else { draw_value("operator", grayscale.Setting { name: title, words }, if prefs.operator.is_empty() { "Only root" } else { prefs.operator }, .Operator, t, mut v) }
+        } else { draw_value("operator", grayscale.Setting { name: title, words, hint }, if prefs.operator.is_empty() { "Only root" } else { prefs.operator }, .Operator, t, mut v) }
         .SignsOut => draw_signs_out(title, words, w, t, mut v)
         .Network(route) => draw_route(route, w, t, mut v)
         .NewNetwork => draw_new_route(s, w, t, mut v)
-        .NoNetworks => t.remark(mut v, "none", words)
+        .Networks => t.setting(mut v, "networks", grayscale.Setting { name: title, hint, tail: grayscale.EDGE - grayscale.REACH }, .Some(.Type(.Route))) { mut v => t.act(mut v, "add", "Add…", .Label, .Type(.Route)) }
         .Relay => if s.typing is .Relay {
             let port = s.relay.clone() ?? port_text(prefs.relay_port)
             let typing = grayscale.Typing { value: port, sample: "UDP port, such as 40000", problem: s.relay_error.clone(), changed: port.trim() != port_text(prefs.relay_port), busy: w.is_changing(.RelayPort(.None)) }
             t.typed_setting(mut v, "relay", title, "Leave it empty to turn it off.", typing, .SaveRelay, .Type(.Nothing)) { move text => .Relay(move text) }
-        } else { draw_value("relay", grayscale.Setting { name: title, words }, match prefs.relay_port { .Some(port) => if port == 0 { "Any port" } else { "Port $port" }, .None => "Off" }, .Relay, t, mut v) }
+        } else { draw_value("relay", grayscale.Setting { name: title, words, hint }, match prefs.relay_port { .Some(port) => if port == 0 { "Any port" } else { "Port $port" }, .None => "Off" }, .Relay, t, mut v) }
         .WebAddress => t.copyable(mut v, "address", title, w.copied)
         .Updates => t.choice(mut v, "updates", title, words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
         _ => {}

@@ -247,3 +247,11 @@ test "the time this computer signs out is a setting only when there is one" {
     assert settings_for(s, "expiry") == ["SignsOut"]
     assert grayscale.settings.Item.SignsOut.words(s.settings, s.world) == "On 4 January, in 12 days."
 }
+
+test "search by section includes both network switches and access settings" {
+    let s = configured()
+    let connection = settings_for(s, "connection")
+    assert connection.contains("Name") && connection.contains("Dns") && connection.contains("Routes")
+    let sharing = settings_for(s, "sharing")
+    assert sharing.contains("Networks") && sharing.contains("Ssh") && sharing.contains("Operator")
+}

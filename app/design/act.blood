@@ -12,7 +12,7 @@ pub fn Theme.act<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str,
 
 pub fn Theme.quiet_act<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, move msg: Msg) { t.act_in(mut v, key, words, kind, .Secondary, move msg) }
 
-priv fn Theme.act_in<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, resting: Ink, move msg: Msg) {
+pub fn Theme.act_in<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, words: str, kind: Type, resting: Ink, move msg: Msg) {
     let style = v.style(t.bare(v.scope_id().child(key)))
     let ink = v.style(ui.Style { hover_color: .Some(if resting is .Accent { ui.Color.mix_srgb(t.c.accent, t.c.text, 0.45) } else { t.c.text }), inherit_hover: true, ..t.type_style(kind, resting) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style }) { mut v =>
@@ -133,15 +133,20 @@ priv fn Theme.bubble<Msg>(t: Theme, mut v: ui.View<Msg>, words: str) {
     }
 }
 
-pub fn Theme.over_sign<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, icon: Icon, name: str, move msg: Msg) {
-    let id = v.scope_id().child(key)
-    let ground = t.c.raised.with_alpha(0.92)
-    let ink = if v.is_hovered(id) { t.c.text } else { t.c.secondary }
-    let style = v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(t.c.raised), pressed_bg: .Some(t.c.pressed), radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id })
-    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style }) { mut v =>
-        v.on_click(move msg)
-        v.describe(0, name)
-        t.icon(mut v, "icon", icon, 16.0, ink)
+@inline
+pub fn Theme.layout_buttons<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, grid: bool, pick: |bool| -> Msg) {
+    for (key, icon, name, tiles) in [("list", Icon.List, "List view", false), ("grid", .Grid, "Grid view", true)] {
+        let id = v.scope_id().child(key)
+        let button = id.child("choice")
+        let over = v.is_hovered(button) || t.held == id
+        v.stack(key, ui.Box.fixed(SIGN, SIGN)) { mut v =>
+            v.row("choice", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(t.bare(button)) }) { mut v =>
+                v.on_click(pick(tiles))
+                v.describe(ui.SELECTABLE | (if grid == tiles { ui.SELECTED } else { 0 }), name)
+                t.icon(mut v, "icon", icon, 18.0, if over { t.c.text } else if grid == tiles { t.c.accent } else { t.c.muted })
+            }
+            takes_ring(mut v, t.rolls)
+            if over && t.open.is_none() { t.tip(mut v, name, .AboveRight, SIGN, SIGN) }
+        }
     }
-    takes_ring(mut v)
 }

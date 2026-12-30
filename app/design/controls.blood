@@ -114,3 +114,10 @@ pub fn Theme.copy_icon<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, done: bool
         if v.is_hovered(id) || t.held == id { t.tip(mut v, if done { "Copied" } else { "Copy" }, .AboveRight, 16.0, 16.0) }
     }
 }
+
+pub fn Theme.check_box<Msg>(t: Theme, mut v: ui.View<Msg>, checked: bool) {
+    let box = v.style(ui.Style { radius: 4.0, bg: .Some(if checked { t.c.accent } else { t.c.canvas }), border_w: if checked { 0.0 } else { 1.5 }, border: .Some(t.c.muted) })
+    v.row("check", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: box }) { mut v =>
+        if checked { t.icon(mut v, "icon", .Check, 13.0, t.c.on_accent) }
+    }
+}

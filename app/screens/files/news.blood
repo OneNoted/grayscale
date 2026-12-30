@@ -44,6 +44,7 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
         .Waiting(files) => {
             let fresh: Vec<tailscale.WaitingFile> = []
             if s.known is .Some(known) { fresh = [file.clone() for file in files if !known.contains(file)] }
+            s.selected.retain { file => files.contains(file) }
             s.count_turns(files)
             s.known = .Some(files.clone())
             s.inbox = .Ready(move files)
@@ -51,7 +52,7 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World, shown
             if !fresh.is_empty() { asks.push(.TakeFiles(move fresh)) }
             return move asks
         }
-        .Unread(why) => s.inbox = .Failed(move why)
+        .Unread(why) => { s.selected = []; s.inbox = .Failed(move why) }
         .Inspected { folder, check } => s.with_sharing { mut sharing => sharing.looked = .Some((folder.clone(), check.clone())) }
         .Listed { folder, entries } => s.fill(folder, .Ready(entries), w)
         .Unlisted { folder, why } => {
@@ -86,8 +87,8 @@ priv fn announce(fresh: Vec<tailscale.WaitingFile>) -> Vec<grayscale.Ask> {
     let one = fresh.len() == 1
     let words = if one { "“${plain_name(fresh[0].name)}” arrived, ${grayscale.bytes(fresh[0].size.to_f64())}." } else { "${fresh.len()} files arrived." }
     let offer = grayscale.Offer {
-        label: if one { "Save" } else { "Save all" }, icon: .Download
-        ask: .Files(if one { .Save(fresh[0].name.clone()) } else { .SaveAll })
+        label: if one { "Save" } else { "Save all ${fresh.len()}" }, icon: .Download
+        ask: .Files(if one { .Save(fresh[0].name.clone()) } else { .SaveBatch(fresh.clone()) })
     }
     [.Say { words, ink: .Accent, offer: .Some(move offer) }]
 }

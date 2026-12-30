@@ -17,9 +17,9 @@ pub fn switching(account: tailscale.Account) -> Job { .Switch { id: account.id.c
 
 priv fn columns() -> ui.Id { grayscale.page_id().child("accounts").child("scroll").child("page").child("content").child("columns") }
 
-pub fn row_of(key: str) -> ui.Id { columns().child("right").child("list").child(key) }
+pub fn row_of(key: str) -> ui.Id { columns().child("profiles").child("list").child(key) }
 
-pub fn sign_out_id() -> ui.Id { columns().child("left").child("current").child("sign-out") }
+pub fn sign_out_id() -> ui.Id { columns().child("computer").child("actions").child("sign-out") }
 
 pub fn ask_to_sign_out(w: grayscale.World) -> grayscale.Ask {
     let login = match w.me() { .Some(me) => me.login.clone(), .None => "your account" }
@@ -35,7 +35,7 @@ pub fn ask_to_sign_out(w: grayscale.World) -> grayscale.Ask {
 pub fn ask_to_remove(account: tailscale.Account) -> grayscale.Ask {
     .Confirm(grayscale.Question {
         title: "Remove ${title(account)}?"
-        words: "Grayscale forgets ${account.user.login} on this computer. To use it again, sign in again. An admin can still see this computer in ${title(account)} until they remove it there."
+        words: "You’ll need to sign in again to use ${account.user.login} on this computer. An admin can still see this computer in ${title(account)} until they remove it there."
         verb: "Remove account"
         ask: Box.new(grayscale.Ask.Accounts(.Remove(account.id.clone())))
         back: row_of(account.id)

@@ -15,15 +15,21 @@ priv fn Country.count(c: Country) -> u64 {
 
 priv fn Country.holds(c: Country, node: u64) -> bool { c.cities.any { city => city.nodes.contains(node) } }
 
-fn separate_actions(w: grayscale.World) -> bool {
-    w.window.w < 600.0 && !(w.picked() is .Direct) && w.trouble() is .Some(trouble) && !(trouble.way is .Straight)
+fn two_actions(w: grayscale.World) -> bool {
+    !(w.picked() is .Direct) && w.trouble() is .Some(trouble) && !(trouble.way is .Straight)
+}
+
+fn stack_head(w: grayscale.World) -> bool { w.window.w < 600.0 || (w.window.w < 696.0 && two_actions(w)) }
+
+fn lead_height(w: grayscale.World) -> f32 {
+    if w.window.w <= 400.0 && !(w.exit_choice() is .Direct) { 60.0 } else if stack_head(w) { 40.0 } else { 20.0 }
 }
 
 pub fn head_height(w: grayscale.World) -> f32 {
-    let narrow = w.window.w < 600.0
-    let controls: f32 = if separate_actions(w) { 72.0 } else if narrow { 40.0 } else { 0.0 }
+    let narrow = stack_head(w)
+    let controls: f32 = if w.window.w < 600.0 && two_actions(w) { 72.0 } else if narrow { 40.0 } else { 0.0 }
     let lan: f32 = if w.saved is .None { 0.0 } else if narrow { 76.0 } else { 36.0 }
-    w.page_pad() + (if narrow { 100.0 } else { 80.0 }) + controls + lan
+    w.page_pad() + 60.0 + lead_height(w) + controls + lan
 }
 
 pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - head_height(w), grayscale.TABLE_ROW) }

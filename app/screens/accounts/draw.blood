@@ -1,87 +1,120 @@
 namespace grayscale.accounts
 
-priv const LEAST: f32 = 360.0
-priv const BETWEEN: f32 = 48.0
-
 pub fn draw(_s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let room = w.room(mut v)
-    let count = grayscale.columns(w.steady_width(), LEAST, BETWEEN, 2)
-    let width = grayscale.column_width(room.width, count, BETWEEN)
-    t.wide_page(mut v, room, "Accounts", lead(w), 20.0, { _v => () }) { mut v =>
-        if count == 1 { v.col("columns", ui.Box { gap: 26.0 }) { mut v => draw_both(w, t, width, mut v) } }
-        else { v.row("columns", ui.Box { gap: BETWEEN - grayscale.EDGE * 2.0, align: .Start }) { mut v => draw_both(w, t, width, mut v) } }
-    }
-}
-
-priv fn lead(w: grayscale.World) -> str {
-    if w.moving is .Switching { to, .. } { return "Switching to $to…" }
-    match w.me() { .Some(_) => "This computer is in one tailnet at a time. Switch whenever you like.", .None => "Nobody is signed in on this computer." }
-}
-
-priv fn draw_both(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    v.col("left", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.panel(mut v, "current") { mut v => draw_current(w, t, width - 40.0, mut v) } }
-    v.col("right", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0) }) { mut v =>
-        v.col("list", ui.Box {}) { mut v => draw_others(w, t, width, mut v) }
+    let split = w.steady_width() >= 760.0 && w.me() is .Some(_) && w.moving is .Settled
+    let gap: f32 = if w.page_height() < 600.0 { 10.0 } else { 22.0 }
+    let side = std.f32.min(room.width * 0.46, 400.0)
+    let width = if split { room.width - side - 48.0 } else { room.width }
+    t.wide_page(mut v, room, "Accounts", "", gap, { _v => () }) { mut v =>
+        let columns = if split { v.open_row("columns", ui.Box { gap: 48.0 - grayscale.EDGE, align: .Start }) } else { v.open_col("columns", ui.Box { gap }) }
+        v.col("profiles", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap }) { mut v =>
+            if w.moving is .Switching { to, .. } {
+                v.row("moving", ui.Box { gap: 10.0, pad: ui.Insets.all(grayscale.EDGE) }) { mut v =>
+                    t.spinner(mut v, "busy", 16.0, t.c.muted)
+                    t.prose(mut v, "name", "Switching to $to…", .Small, .Text)
+                }
+                return
+            }
+            if w.me() is .Some(me) {
+                v.col("current", ui.Box {}) { mut v =>
+                    t.heading(mut v, "head", "Current account", "") { _v => () }
+                    let name = w.tailnet_name()
+                    let who = if me.name.is_empty() || me.name == me.login || me.name == name { me.login.clone() } else { "${me.name}, ${me.login}" }
+                    v.row("identity", ui.Box { gap: 10.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 7.0) }) { mut v => draw_identity(name, who, width, t, mut v) }
+                }
+            } else {
+                t.task(mut v, "sign-in", grayscale.Task { icon: .Person, words: "Sign in with your browser", busy: if w.is_running(.SignIn) { "Opening your browser…" } else { "" } }, .SignIn)
+            }
+            v.col("list", ui.Box {}) { mut v => draw_others(w, t, width, mut v) }
+        }
+        if w.me() is .Some(_) && w.moving is .Settled {
+            let pad = if split { 20.0 } else { grayscale.EDGE }
+            let details = if split { v.open_col("computer", ui.Box { w: .Fixed(side), pad: ui.Insets.xy(pad - grayscale.EDGE, 14.0), style: v.style(t.panel_style()) }) } else { v.open_col("computer", ui.Box {}) }
+            t.heading(mut v, "head", "This computer", "") { _v => () }
+            if w.known.this is .Some(this) { t.fact_line(mut v, "name", "Name", this.name) }
+            t.copy_fact(mut v, "Tailnet", grayscale.without_dot(w.known.dns_suffix), w.copied, if split { side - pad * 2.0 } else { width })
+            if w.saved is .Some(prefs) { t.fact_line(mut v, "server", "Server", prefs.control_url.replace("https://", "")) }
+            if w.known.this is .Some(this) {
+                match grayscale.expiry(w.now, this) {
+                    .Soon(_) | .Later(_) => if grayscale.moment_of(this.key_expiry) is .Some(at) { t.fact_line(mut v, "expiry", "Signs out", w.day(at)) }
+                    .Past(when) => t.fact_line(mut v, "expiry", "Signed out", when, .Small, .Danger)
+                    .Never => {}
+                }
+            }
+            v.row("actions", ui.Box { align: .Center, pad: ui.Insets { top: 16.0, left: grayscale.EDGE - grayscale.REACH, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
+                t.act(mut v, "admin", "Open admin console", .Label, .Ask(.OpenPage(grayscale.ADMIN)))
+                v.space()
+                match w.busy_or(.SignOut) {
+                    .Busy => t.spinner(mut v, "busy", 16.0, t.c.muted)
+                    .Ready => t.act_in(mut v, "sign-out", "Sign out…", .Label, .Danger, .Ask(ask_to_sign_out(w)))
+                    .Off => {}
+                }
+            }
+            v.end(move details)
+        }
+        v.end(move columns)
     }
 }
 
 priv fn grayscale.World.busy_or(w: grayscale.World, move job: Job) -> grayscale.Phase {
     if w.is_running(.Accounts(move job)) { return .Busy }
-    if w.moving is .Switching { .. } || w.running.any({ ticket => ticket.job is .Accounts(_) }) { .Off } else { .Ready }
+    if w.running.any({ ticket => ticket.job is .Accounts(_) }) { .Off } else { .Ready }
 }
 
-priv fn draw_who(name: str, busy: bool, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    v.row("who", ui.Box { h: .Fixed(48.0), gap: grayscale.GAP, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
-        t.avatar(mut v, "avatar", name, 36.0)
-        t.short_name(mut v, "name", name, .Title, .Text, width - 36.0 - grayscale.GAP - 30.0)
-        if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
+priv fn draw_identity(name: str, who: str, width: f32, t: grayscale.Theme, mut v: ui.View<Msg>) {
+    let side: f32 = if width < 500.0 { 30.0 } else { 38.0 }
+    t.avatar(mut v, "avatar", name, side)
+    v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+        t.prose(mut v, "name", name, .Label, .Text)
+        if name != who { t.prose(mut v, "login", who, .Fact, .Muted) }
     }
-}
-
-priv fn draw_current(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    if w.moving is .Switching { to, .. } { draw_who(to, true, t, width, mut v); return }
-    let .Some(me) = w.me() else {
-        t.task(mut v, "sign-in", grayscale.Task { icon: .Person, words: "Sign in with your browser", busy: if w.is_running(.SignIn) { "Opening your browser…" } else { "" } }, .SignIn)
-        return
-    }
-    draw_who(w.tailnet_name(), !(w.busy_or(.SignOut) is .Ready), t, width, mut v)
-    v.spacer("air", .Fixed(1.0), .Fixed(6.0))
-    if me.name != me.login { t.fact_line(mut v, "person", "Name", me.name) }
-    t.fact_line(mut v, "login", "Signed in as", me.login)
-    if !w.known.dns_suffix.is_empty() { t.copy_fact(mut v, "Tailnet", grayscale.without_dot(w.known.dns_suffix), w.copied, width) }
-    t.fact_line(mut v, "server", "Server", w.control_server())
-    if w.known.this is .Some(this) {
-        let until = match grayscale.expiry(w.now, this) { .Soon(_) | .Later(_) => match grayscale.moment_of(this.key_expiry) { .Some(at) => ", signs out on ${w.day(at)}", .None => "" }, .Past(_) => ", signed out", .Never => "" }
-        t.fact_line(mut v, "computer", "Computer", "${this.name}$until")
-    }
-    v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-    t.task(mut v, "admin", grayscale.Task { icon: .External, words: "Open the admin console" }, .OpenPage(grayscale.ADMIN))
-    t.task(mut v, "sign-out", grayscale.Task { icon: .Exit, words: "Sign out", busy: if w.is_running(.Accounts(.SignOut)) { "Signing out…" } else { "" } }, ask_to_sign_out(w))
-}
-
-priv fn grayscale.World.control_server(w: grayscale.World) -> str {
-    let .Some(prefs) = w.saved else { return "" }
-    if prefs.control_url.contains("tailscale.com") { "" } else { prefs.control_url.replace("https://", "") }
 }
 
 priv fn draw_others(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let others = w.others()
     t.heading(mut v, "head", if w.me() is .None { "Your accounts" } else { "Other accounts" }, "") { _v => () }
     if w.accounts is .Barred {
-        t.row(mut v, "barred", grayscale.Row { icon: .Some(.Lock), tall: true, name: "Not for you to see", tint: .Secondary, fact: "Only the operator can", acts: .Always, room: 180.0, width }, .Some(.Ask(.ShowOperator))) { mut v =>
-            t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator))
-        }
+        t.remark(mut v, "barred", "Only the Tailscale operator can see the other accounts.")
+        t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator))
         return
     }
-    for account in others { draw_other(account, w, t, width, mut v) }
-    if w.me() is .None && others.is_empty() && w.moving is .Settled { t.remark(mut v, "none", "Accounts you sign in to stay here, so you can switch between them."); return }
-    t.row(mut v, "add", grayscale.Row { icon: .Some(.Add), tall: true, name: "Add an account", tint: .Secondary, phase: w.busy_or(.Add), width }, .Some(.Ask(.Accounts(.Add)))) { _v => () }
-}
-
-priv fn draw_other(account: tailscale.Account, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let switch = switching(account)
-    t.row(mut v, account.id, grayscale.Row { avatar: title(account), tall: true, name: title(account), fact: account.user.login.clone(), acts: .Pointed, phase: w.busy_or(switch.clone()), width, room: 90.0 }, .Some(.Ask(.Accounts(switch.clone())))) { mut v =>
-        t.act(mut v, "switch", "Switch", .Label, .Ask(.Accounts(switch.clone())))
-        t.sign(mut v, "remove", .Trash, "Remove", .Ask(ask_to_remove(account)))
+    for account in others {
+        let switch = switching(account)
+        let phase = w.busy_or(switch.clone())
+        let id = v.scope_id().child(account.id)
+        let menu = id.child("actions").child("more")
+        let over = v.hover_within(id) || t.held == id || t.held == menu || t.open == menu
+        let name = title(account)
+        v.row(account.id, ui.Box { min_h: 56.0, gap: 10.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 6.0, bottom: 6.0 }, style: v.style(t.pressable(id)) }) { mut v =>
+            if phase is .Ready {
+                v.on_click(.Ask(.Accounts(switch.clone())))
+                v.on_right_click(.Ask(.Unfold { menu, first: 0, back: id }))
+            }
+            v.describe(0, "Switch to $name, ${account.user.login}")
+            draw_identity(name, account.user.login, width, t, mut v)
+            if phase is .Ready { t.word(mut v, "switch", "Switch", .Label, .Accent) }
+            v.row("actions", ui.Box { w: .Fixed(30.0), align: .Center }) { mut v =>
+                if phase is .Busy || w.is_running(.Accounts(.Remove(account.id.clone()))) { t.spinner(mut v, "busy", 16.0, t.c.muted) }
+                else if phase is .Ready && over {
+                    t.more(mut v, "more", "More for $name", 208.0, [
+                        grayscale.Item { words: "Switch", ask: .Accounts(switch.clone()) }
+                        grayscale.Item { words: "Remove account…", ask: ask_to_remove(account) }
+                    ])
+                }
+            }
+        }
+        grayscale.holds(mut v, id)
+    }
+    if w.me() is .None && others.is_empty() { t.remark(mut v, "none", "Accounts you sign in to stay here, so you can switch between them."); return }
+    v.row("add", ui.Box { h: .Fixed(36.0), align: .Center, pad: ui.Insets { left: grayscale.EDGE + (if width < 500.0 { 40.0 } else { 48.0 }) } }) { mut v =>
+        match w.busy_or(.Add) {
+            .Busy => t.spinner(mut v, "busy", 16.0, t.c.muted)
+            .Ready => {
+                t.icon(mut v, "plus", .Add, 16.0, t.c.muted)
+                t.act(mut v, "account", "Add account…", .Label, .Ask(.Accounts(.Add)))
+            }
+            .Off => {}
+        }
     }
 }

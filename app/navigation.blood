@@ -111,14 +111,18 @@ fn draw_bar(s: State, ways: Vec<Item>, t: Theme, height: f32, mut v: ui.View<Msg
     let w = s.world
     let name = w.tailnet_name()
     let power = if w.is_on() { "Disconnect Tailscale" } else { "Connect Tailscale" }
-    let small = w.window.w < 420.0
-    let gap: f32 = if small { 4.0 } else { 8.0 }
     let edge = w.page_pad() - REACH
     let route = if w.exit_choice() is .Direct { "No exit node" } else { exits.now(w).title }
-    let width = if ways.is_empty() { 0.0 } else { std.f32.min(v.measure_text(route, Type.Fact.font()) + (if small { 30.0 } else { 54.0 }), if small { 116.0 } else { 166.0 }) }
-    let fixed = 2.0 * (edge + SIGN) + 36.0 + gap * 4.0
-    let room = w.window.w - fixed - (if small { 0.0 } else { 26.0 + gap }) - (if ways.is_empty() { 0.0 } else { width + gap * 2.0 })
-    let label = std.f32.min(room, std.f32.max(v.measure_text(name, Type.Label.font()), v.measure_text(w.journey().short(), Type.Note.font())) + 2.0)
+    let text = v.measure_text(route, Type.Fact.font())
+    let account = std.f32.max(v.measure_text(name, Type.Label.font()), v.measure_text(w.journey().short(), Type.Note.font())) + 2.0
+    let space = w.window.w - 2.0 * (edge + SIGN) - 36.0
+    let small = w.window.w < 420.0 || (!ways.is_empty() && space < 82.0 + std.f32.min(account, 138.0) + std.f32.min(text + 54.0, 166.0))
+    let gap: f32 = if small { 4.0 } else { 8.0 }
+    let available = space - gap * 4.0 - (if small { 0.0 } else { 26.0 + gap })
+    let both = available - gap * 2.0
+    let width = if ways.is_empty() { 0.0 } else if small { std.f32.min(text + 30.0, std.f32.max(both - account, both * 0.54)) } else { std.f32.min(text + 54.0, 166.0) }
+    let room = if ways.is_empty() { available } else { both - width }
+    let label = std.f32.min(room, account)
     v.row("sidebar", ui.Box { h: .Fixed(height), align: .Center, gap, pad: ui.Insets.xy(edge, 0.0), style: v.style(ui.Style { bg: .Some(t.c.panel) }) }) { mut v =>
         t.sign(mut v, "menu", .Menu, "Navigation, Ctrl B", .Ask(.Fold), .BelowLeft)
         v.row("top", ui.Box { h: .Fill, align: .Center }) { mut v =>
@@ -147,7 +151,7 @@ fn draw_bar(s: State, ways: Vec<Item>, t: Theme, height: f32, mut v: ui.View<Msg
                         v.row("button", ui.Box { h: .Fill, gap: 4.0, align: .Center, style: v.style(t.bare(route_id)) }) { mut v =>
                             way_keys(ways, route_id, open, "$route, choose an exit node", mut v)
                             if !small { t.icon(mut v, "icon", .Exit, 16.0, t.ink(ink)) }
-                            t.line(mut v, "title", route, .Fact, ink)
+                            t.short_name(mut v, "title", route, .Fact, ink, width - (if small { 28.0 } else { 48.0 }))
                             t.icon(mut v, "arrow", .ChevronDown, 12.0, t.ink(ink))
                         }
                         takes_ring(mut v)
