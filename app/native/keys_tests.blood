@@ -1423,3 +1423,19 @@ test "Ctrl F leaves the navigation and types in the search of the page behind it
     wait(mut w, mut s)
     assert s.overlay is .None && w.focused() == grayscale.devices.field()
 }
+
+test "Ctrl F in the navigation gives the keyboard back when a file is open and there is nothing to search" {
+    let s = inside(pictures(3))
+    told(mut s, .Resized(ui.WindowInfo { w: 1100.0, h: 720.0, ..ui.WindowInfo {} }))
+    told(mut s, .Folders(.Step { across: 1, down: 0 }))
+    told(mut s, .Folders(.PressCurrent))
+    assert s.folders.is_viewing()
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let ctrl = ui.Mods { cmd: true }
+    press(mut w, mut s, .Char { ch: 'b' }, ctrl)
+    assert s.overlay is .Navigation
+    press(mut w, mut s, .Char { ch: 'f' }, ctrl)
+    wait(mut w, mut s)
+    assert s.overlay is .None && !w.focused().is_none()
+}

@@ -452,7 +452,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Paint(choice) => { s.choice = choice; s.wear(); s.issue(.Remember(choice)); if choice is .Desktop { s.start_job(.ReadDesktop) } }
         .BrowseExits => s.visit(.Exits, mut cmds)
         .FindDevice => {
-            if s.overlay is .Navigation { s.overlay = .None }
+            if s.overlay is .Navigation { s.grant(.Dismiss, mut cmds) }
             if s.screen is .Files && s.folders.room() is .Some(_) { cmds.send(.Folders(.Seek)) }
             else if s.screen is .Exits && !s.world.journey().has_page() { cmds.send(.Exits(.Seek)) }
             else if s.screen is .Settings && (!s.world.journey().has_page() || s.screen.works_during(s.world.journey())) { cmds.send(.Settings(.Seek)) }
