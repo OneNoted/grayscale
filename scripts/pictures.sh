@@ -51,30 +51,30 @@ if [[ ${1:-} == --one ]]; then
 fi
 
 out=${1:-$out}
-running=0 failed=0
+pids=()
+failed=0
 while read -r name screen theme size play; do
-  shoot "$screen" "$size" "$theme" homelab "$play" "$name" &
-  running=$((running + 1))
-  if ((running == 8)); then
-    wait -n || failed=1
-    running=$((running - 1))
+  if ((${#pids[@]} == 8)); then
+    wait "${pids[0]}" || failed=1
+    pids=("${pids[@]:1}")
   fi
+  shoot "$screen" "$size" "$theme" homelab "$play" "$name" &
+  pids+=("$!")
 done <<LIST
-overview overview dark 1400x1230 move:4,4 wait:112000
-overview-light overview light 1400x1230 move:4,4 wait:112000
-devices devices/attic-nas dark 1400x960 move:4,4 wait:112000
-network network dark 1400x1230 move:4,4 wait:112000
 exit-nodes exit-nodes dark 1400x960 move:4,4 wait:3000
 services services dark 1400x960 move:4,4 wait:3000
 files files dark 1400x960 move:4,4 wait:3000
 folders files dark 1400x960 wait:1500 press:1100,265 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
+overview overview dark 1400x1230 move:4,4 wait:112000
+overview-light overview light 1400x1230 move:4,4 wait:112000
+devices devices/attic-nas dark 1400x960 move:4,4 wait:112000
+network network dark 1400x1230 move:4,4 wait:112000
 settings settings light 1400x960 move:4,4 wait:900
 accounts accounts light 1400x960 move:4,4 wait:900
 palette palette dark 1400x960 move:4,4 wait:900
 small network light 720x480 move:4,4 wait:900
 LIST
-while ((running)); do
-  wait -n || failed=1
-  running=$((running - 1))
+for pid in "${pids[@]}"; do
+  wait "$pid" || failed=1
 done
 exit "$failed"
