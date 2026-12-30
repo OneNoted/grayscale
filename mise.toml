@@ -27,6 +27,11 @@ description = "Test the interface against the pretend daemon and the real text e
 depends = ["sync"]
 run = "env -u DISPLAY -u WAYLAND_DISPLAY LIBRARY_PATH=$PWD/app/vendor/lib blood --frozen test app/native/*_tests.blood app/fixtures_tests.blood"
 
+[tasks."test:files"]
+description = "Run named test files or just the ones edited since HEAD"
+depends = ["setup"]
+run = "./scripts/test-files.sh"
+
 [tasks.test]
 description = "Run every test"
 depends = ["test:app", "test:client", "test:window"]
@@ -45,6 +50,11 @@ run = "blood build --dev grayscale.main -o dist/grayscale-dev"
 description = "Build the pretend daemon"
 depends = ["setup"]
 run = "mkdir -p dist && blood build faked.main -o dist/faked"
+
+[tasks.shot]
+description = "Draw one screen with the pretend daemon"
+depends = ["dev", "faked"]
+run = "./scripts/pictures.sh --one"
 
 [tasks.build]
 description = "Build the optimised app into dist"
