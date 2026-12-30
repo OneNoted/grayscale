@@ -101,11 +101,13 @@ pub fn table_widths(width: f32, cols: [Column]) -> Vec<f32> {
     move cells
 }
 
-pub struct TableRow { pub spoken: str, pub picked: bool = false, pub here: bool = false, pub off: bool = false, pub menu: Option<Ask> = .None, pub gap: f32 = 0.0 }
+pub struct TableRow { pub spoken: str, pub picked: bool = false, pub here: bool = false, pub off: bool = false, pub gap: f32 = 0.0 }
 
 @inline
 pub fn Theme.table_row<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, spoken: str, picked: bool, move press: Msg, cells: |mut ui.View<Msg>| -> ()) {
+    let id = v.scope_id().child(key)
     t.table_entry(mut v, key, TableRow { spoken: spoken.clone(), picked, gap: GAP }, move press) { mut v => cells(mut v) }
+    holds(mut v, id.child("main").child("side"), t.rolls)
 }
 
 @inline
@@ -122,13 +124,6 @@ pub fn Theme.table_entry<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, ent
         v.describe(ui.SELECTABLE | (if entry.picked { ui.SELECTED } else { 0 }) | (if entry.off { ui.DISABLED } else { 0 }), entry.spoken)
         cells(mut v)
     }
-    v.on_input { move e => match e.kind {
-        .Down { button: .Right, .. } => if entry.menu is .Some(ask) { .Send(Msg.asking(ask.clone())) } else { .Pass }
-        .Focus => .Send(Msg.asking(.Hold(side)))
-        .Blur => .Send(Msg.asking(.Release))
-        .Wheel { dy, .. } if t.rolls => .Send(Msg.asking(.Roll(dy)))
-        _ => .Pass
-    } }
 }
 
 pub struct Task { pub icon: Icon, pub words: str, pub keys: str = "", pub busy: str = "" }

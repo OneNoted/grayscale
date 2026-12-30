@@ -21,12 +21,6 @@ pub fn now(w: grayscale.World) -> Now {
 
 pub fn can_offer(prefs: tailscale.Prefs) -> bool { prefs.runs_exit_node || prefs.exit is .Direct }
 
-pub fn near_switch(w: grayscale.World) -> Option<grayscale.Item> {
-    let .Some(prefs) = w.prefs() else { return .None }
-    if w.picked() is .Direct { return .None }
-    .Some(grayscale.Item { words: NEAR, on: .Some(prefs.allow_lan), ask: .Change(.AllowLan(!prefs.allow_lan)) })
-}
-
 pub fn is_approved(w: grayscale.World) -> bool { w.known.this is .Some(this) && this.offers_exit }
 
 pub fn admin_page(w: grayscale.World) -> str { match w.known.this { .Some(this) => grayscale.devices.admin_page(this), .None => grayscale.ADMIN } }
@@ -35,12 +29,12 @@ pub struct Head { pub title: str, pub short: str = "", pub words: str, pub ink: 
 
 pub fn headline(w: grayscale.World) -> Head {
     let choice = w.exit_choice()
-    if choice is .Direct { return Head { title: "No exit node in use", words: "Your internet traffic leaves straight from this computer, so websites see your own address." } }
+    if choice is .Direct { return Head { title: "No exit node in use", short: "No exit node", words: "Websites see your own IP address." } }
     if w.trouble() is .Some(trouble) { return Head { title: "You can’t reach the internet", short: "No internet", words: trouble.cause.clone(), ink: .Warning } }
     let .Some(node) = w.exit_node() else { return Head { title: "Choosing an exit node", words: "" } }
     let lasts = match w.exit_since { .Some(at) => " On for ${grayscale.span((w.now.ns - at.ns) / 1_000_000_000)}.", .None => "" }
     let picked = if choice is .Automatic { " Tailscale chose it." } else { "" }
-    if w.server(node.id) is .Some(_) { return Head { title: "You’re in ${grayscale.place_words(node)}", short: "You’re in ${grayscale.city_of(node)}", words: "Websites see a Mullvad address instead of yours.$picked$lasts" } }
+    if w.server(node.id) is .Some(_) { return Head { title: "You’re in ${grayscale.place_words(node)}", short: "Via ${grayscale.city_of(node)}", words: "Websites see a Mullvad address instead of yours.$picked$lasts" } }
     let delay = w.delay(node)
-    Head { title: "You go out through ${node.name}", short: "Through ${node.name}", words: "Websites see its address instead of yours.$picked${if delay.is_empty() { "" } else { " It’s $delay away." }}$lasts" }
+    Head { title: "You go out through ${node.name}", short: "Via ${node.name}", words: "Websites see its address instead of yours.$picked${if delay.is_empty() { "" } else { " It’s $delay away." }}$lasts" }
 }

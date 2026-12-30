@@ -8,7 +8,6 @@ priv const COLUMN: f32 = 280.0
 priv const COUNTRY: f32 = 232.0
 priv const BESIDE: f32 = 36.0
 priv const SHORT: u64 = 8
-priv const WRAPS: f32 = 326.0
 
 @derive(Copy, Eq, Show)
 pub struct Slot { pub row: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
@@ -18,16 +17,14 @@ pub struct Gap { pub at: u64 = 0, pub skip: u64 = 0, pub height: f32 = 0.0 }
 
 pub struct Plan {
     pub slots: Vec<Slot> = []
-    pub panel: Option<ui.Rect> = .None
     pub gap: Option<ui.Rect> = .None
     pub height: f32 = 0.0
 }
 
-pub fn Row.height(row: Row, wide: bool, width: f32 = grayscale.WIDEST) -> f32 {
+pub fn Row.height(row: Row, wide: bool) -> f32 {
     match row {
         .Trouble | .Straight => 0.0
         .Heading { .. } => HEADING
-        .NearYou => if width < WRAPS { grayscale.TALL + 20.0 } else { grayscale.TALL }
         .Offer(true) => grayscale.TALL
         .Nothing => 180.0
         _ => if wide { grayscale.TABLE_ROW } else { LINE }
@@ -36,7 +33,7 @@ pub fn Row.height(row: Row, wide: bool, width: f32 = grayscale.WIDEST) -> f32 {
 
 priv fn Plan.put(mut p: Plan, rows: [Row], i: u64, x: f32, y: f32, w: f32, wide: bool, gap: Gap) -> f32 {
     if i >= gap.at && i < gap.at + gap.skip { return y }
-    let h = rows[i].height(wide, w)
+    let h = rows[i].height(wide)
     p.slots.push(Slot { row: i, x, y, w, h })
     if gap.at != i + 1 { return y + h }
     p.gap = .Some(ui.Rect.new(x, y + h, w, gap.height))
@@ -46,24 +43,18 @@ priv fn Plan.put(mut p: Plan, rows: [Row], i: u64, x: f32, y: f32, w: f32, wide:
 pub fn plan(rows: [Row], width: f32, top: f32, steady: f32, gap: Gap = Gap {}) -> Plan {
     let p = Plan {}
     let starts = [i for i in 0..rows.len() if rows[i] is .Heading { .. } | .Nothing]
-    let count = grayscale.columns(steady, COLUMN, BETWEEN, 3)
+    let count = grayscale.columns(steady, COLUMN, BETWEEN, 2)
     let column = grayscale.column_width(width, count, BETWEEN)
     let tops = Vec.filled(count, top)
     for s in 0..starts.len() {
         let end = if s + 1 < starts.len() { starts[s + 1] } else { rows.len() }
-        let .Heading { part, wide, .. } = rows[starts[s]] else { continue }
+        let .Heading { wide, .. } = rows[starts[s]] else { continue }
         if wide { continue }
         let k: u64 = 0
         for other in 1..count { if tops[other] < tops[k] { k = other } }
         let y = if tops[k] > top { tops[k] + APART } else { top }
-        let inset: f32 = if part is .While { 20.0 } else { 0.0 }
-        let (x, w, from) = (k.to_f32() * (column + BETWEEN) + inset, column + grayscale.EDGE * 2.0 - inset * 2.0, y)
-        if part is .While { y += 14.0 }
-        for i in starts[s]..end { y = p.put(rows, i, x, y, w, false, gap) }
-        if part is .While {
-            y += 10.0
-            p.panel = .Some(ui.Rect.new(x - inset + grayscale.EDGE, from, column, y - from))
-        }
+        let x = k.to_f32() * (column + BETWEEN)
+        for i in starts[s]..end { y = p.put(rows, i, x, y, column + grayscale.EDGE * 2.0, false, gap) }
         tops[k] = y
     }
     let y = top

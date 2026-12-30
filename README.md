@@ -24,7 +24,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 ## What you can do
 
 - **See your tailnet at a glance.** Who you are talking to, how fast, how far away, and what needs a look. Every device is one click from its details.
-- **Change where your internet goes** on a map of the world, or from any screen with <kbd>Ctrl</kbd> <kbd>E</kbd>. Use your own exit nodes or any Mullvad city, keep your printer and NAS in reach with local network access, and turn it off in one click.
+- **Choose an exit node** with <kbd>Ctrl</kbd> <kbd>E</kbd> from any screen. Set local network access before you connect. On the map, click a dot to find a Mullvad city, then choose its row to use it.
 - **Know what this computer shares and who can reach it.** Services shows each share by the title of its page, the program and the folder it runs in, and says “Nothing here is public” only when it could check everything. Shares with nothing behind them can be stopped all at once.
 - **Share an app, a folder or a note** by typing it, or a running app with one click. Making something public asks first and lists what else becomes public with it.
 - **Hear about what matters.** A new device, a page that became public, a key that is about to expire, a folder with private files in it. Each has something to do about it, and “That’s fine” if it is.
@@ -33,7 +33,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 - **Find a device** by name, tag, owner or address. Move with the arrow keys and press <kbd>Enter</kbd> for details. Right-click a row or use its menu to copy an address, send a file or open a terminal.
 - **See how your network connects,** as a map where closer is faster, with a plain answer about your router, relays and direct connections.
 - **Set up Tailscale without commands:** DNS, shared networks, SSH, relaying, app connectors, or this computer as an exit node.
-- **Search for anything** with <kbd>Ctrl</kbd> <kbd>K</kbd>: a device, a place, a screen, a setting or an action. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.
+- **Press <kbd>Ctrl</kbd> <kbd>K</kbd>** to copy your IP, find a device by address, send files or look up a setting. Type `lan` to see the local network switch. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.
 
 <table>
   <tr>

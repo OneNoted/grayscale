@@ -15,7 +15,7 @@ priv fn Country.count(c: Country) -> u64 {
 
 priv fn Country.holds(c: Country, node: u64) -> bool { c.cities.any { city => city.nodes.contains(node) } }
 
-pub fn head_height(w: grayscale.World) -> f32 { w.page_pad() + 80.0 }
+pub fn head_height(w: grayscale.World) -> f32 { w.page_pad() + 80.0 + (if w.saved is .Some(_) { 36.0 } else { 0.0 }) }
 
 pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - head_height(w), grayscale.TABLE_ROW) }
 
@@ -56,12 +56,8 @@ priv fn State.list_all(s: State, w: grayscale.World, countries: Vec<Country>, mu
     if w.has_vpn() { s.add_recent(w, mut quick) } else { quick.push(.NoVpn) }
     rows.push(.Heading { part: .Quick, count: "", wide: false })
     rows.append_move(move quick)
+    if w.saved is .Some(_) { rows.push(.TellMe) }
     s.list_own(w, mut rows)
-    if w.prefs() is .Some(_) {
-        rows.push(.Heading { part: .While, count: "", wide: false })
-        rows.push(.NearYou)
-        rows.push(.TellMe)
-    }
     if !w.has_vpn() { return }
     let cities: u64 = 0
     for country in countries { cities += country.cities.len() }

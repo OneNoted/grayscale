@@ -15,6 +15,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             return [move ask]
         }
         .Search(query) => { s.query = move query; s.begin_again(w); return [] }
+        .Type(text) => s.query = move text
         .Find(query) => { s.chosen = .None; s.filter = .All; s.whose = .Anyone; s.query = move query }
         .Seek => { s.cursor = .None; if !stands_beside(w) { s.chosen = .None }; return [.Focus(field())] }
         .EndSearch => s.query = ""
@@ -58,13 +59,13 @@ priv fn State.begin_again(mut s: State, w: grayscale.World) {
 
 pub fn State.arrange(mut s: State, w: grayscale.World) {
     let devices = w.devices()
-    let words = [word.clone() for word in std.text.lower(s.query).split(" ") if !word.is_empty()]
+    let words = grayscale.exits.words_of(s.query)
     let tags: Map<str, u64> = Map.new()
     let counts = Vec.filled(FILTERS.len(), 0u64)
     let rows: Vec<u64> = []
     for i in 0..devices.len() {
         for tag in devices[i].tags { tags.insert(tag.clone(), (tags.lookup(tag) ?? 0) + 1) }
-        if !s.whose.keeps(w, devices[i]) || !(words.is_empty() || matches(w, devices[i], words)) { continue }
+        if !s.whose.keeps(w, devices[i]) || !(words.is_empty() || matches(search_text(w, devices[i]), words)) { continue }
         for f in 0..FILTERS.len() { if FILTERS[f].keeps(devices[i]) { counts[f] += 1 } }
         if s.filter.keeps(devices[i]) { rows.push(i) }
     }
@@ -179,16 +180,19 @@ pub fn Whose.keeps(o: Whose, w: grayscale.World, peer: tailscale.Peer) -> bool {
     }
 }
 
-priv fn matches(w: grayscale.World, peer: tailscale.Peer, words: Vec<str>) -> bool {
-    let about = [peer.name.clone(), peer.os.clone(), grayscale.system_name(peer.os), w.owner_name(peer)].to_vec()
+pub fn search_text(w: grayscale.World, peer: tailscale.Peer) -> str {
+    let about = [peer.name.clone(), group(peer).title(), peer.os.clone(), grayscale.system_name(peer.os), w.owner_name(peer)].to_vec()
     for ip in peer.ips { about.push(ip.clone()) }
     for tag in peer.tags { about.push(tag.clone()) }
     for route in peer.subnets { about.push(route.clone()) }
     if peer.offers_exit { about.push("exit node") }
     if peer.runs_ssh { about.push("ssh") }
     if w.is_this(peer) { about.push("this device this computer") } else if peer.online { about.push(grayscale.link_words(peer.route)) }
-    let all = std.text.lower(std.text.join(about, "\n"))
-    words.all { word => all.contains(word) }
+    grayscale.exits.plain(std.text.join(about, "\n"))
+}
+
+pub fn matches(text: str, words: Vec<str>) -> bool {
+    words.all { word => text.contains(word) }
 }
 
 priv fn distance(name: str, words: Vec<str>) -> u64 {

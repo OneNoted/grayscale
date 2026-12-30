@@ -32,7 +32,7 @@ fn towns(w: grayscale.World, countries: Vec<Country>) -> Vec<Town> {
                 name: city.name.clone(), country: country.name.clone(), code: country.key.clone()
                 way: .City { country: country.key.clone(), city: city.key.clone() }, best: best.id.clone()
                 servers: city.nodes.len(), online: best.online, at, away: away(w, best)
-                used: w.picked_node() is .Some(node) && city.nodes.any({ i => servers[i].id == node.id })
+                used: w.exit_node() is .Some(node) && city.nodes.any({ i => servers[i].id == node.id })
             })
         }
     }

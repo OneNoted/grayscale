@@ -70,7 +70,12 @@ priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, room: graysca
             .Move => { let under = s.town_under(c, e.x, e.y); if under == s.pointed { .Pass } else { .Send(.Point(under)) } }
             .Leave => if s.pointed.is_empty() { .Pass } else { .Send(.Point("")) }
             .Wheel { dy, .. } => .Send(.Scroll(dy))
-            .Down { button: .Left, .. } => { let under = s.town_under(c, e.x, e.y); match s.towns.find_index({ town => town.online && town.key() == under }) { .Some(i) => .Send(.Use(s.towns[i].way.clone())), .None => .Pass } }
+            .Down { button: .Left, .. } => {
+                let under = s.town_under(c, e.x, e.y)
+                if under.is_empty() { .Pass } else { .Send(.PressDot(under)) }
+            }
+            .Up { button: .Left } => .Send(.ReleaseDot(s.town_under(c, e.x, e.y)))
+            .Cancel => .Send(.PressDot(""))
             _ => .Pass
         } }
         v.decorative()

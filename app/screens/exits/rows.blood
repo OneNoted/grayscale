@@ -1,14 +1,14 @@
 namespace grayscale.exits
 
 priv fn draw_row(s: State, row: Row, slot: Slot, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let node = w.picked_node()
+    let node = w.exit_node()
     let width = slot.w - grayscale.EDGE * 2.0
     let base = grayscale.Row { name: "", name_type: .Label, height: slot.h, width, here }
     match row {
         .Trouble | .Straight => {}
         .Heading { part, count, .. } => draw_heading(s, part, count, w, t, mut v)
         .Automatic => {
-            let chosen = w.picked() is .Automatic
+            let chosen = w.exit_choice() is .Automatic
             let best = if chosen { node } else { w.suggestion() }
             let (fact, value) = match best { .Some(peer) => (w.spot_of(peer), far_words(peer, w)), .None => ("", "") }
             t.row(mut v, "row", grayscale.Row { icon: .Some(.Compass), name: w.way_title(.Automatic), fact, value, chosen, ..base.clone() }, .Some(.Use(.Automatic))) { _v => () }
@@ -21,7 +21,7 @@ priv fn draw_row(s: State, row: Row, slot: Slot, here: bool, w: grayscale.World,
                 icon: if inner { .None } else { .Some(grayscale.system_icon(peer)) }, inset: if inner { grayscale.INDENT } else { 0.0 }, name: peer.name.clone()
                 fact: if inner { "" } else if peer.location is .Some(_) { grayscale.place_words(peer) } else if peer.tags.is_empty() && !w.is_mine(peer) { w.owner_name(peer) } else { grayscale.system_name(peer.os) }
                 value: if peer.online { delay_of(peer, w) } else { grayscale.seen(w.now, peer) }
-                chosen: w.picked() is .Device(chosen) && chosen == peer.id, phase: if peer.online { .Ready } else { .Off }, ..base
+                chosen: w.exit_choice() is .Device(chosen) && chosen == peer.id, phase: if peer.online { .Ready } else { .Off }, ..base
             }, .Some(.Use(.Device(peer.id.clone())))) { _v => () }
         }
         .Place(place) => if place.key.is_empty() || place.key == "nearest" {
@@ -39,8 +39,7 @@ priv fn draw_row(s: State, row: Row, slot: Slot, here: bool, w: grayscale.World,
         .NoNodes => draw_link("No exit nodes yet", "Any device can be one", "How to", .Exit, row, base, t, mut v)
         .Nothing => t.blank(mut v, "nothing", "No results for “${s.query}”", "Try a country, a city or the name of a device.") { _v => () }
         .More(count) => t.remark(mut v, "more", "And $count more. Search to find them.")
-        .NearYou => draw_near(row, here, w, t, mut v)
-        .TellMe => t.switch_with(mut v, "row", grayscale.Setting { name: "Tell me if it stops working", here }, w.wishes.exit, .Ready, .Press(row.clone())) { _v => () }
+        .TellMe => t.switch_with(mut v, "row", grayscale.Setting { name: "Notify me if the exit node fails", here }, w.wishes.exit, .Ready, .Press(row.clone())) { _v => () }
         .Offer(on) => draw_offer(row, on, base, w, t, mut v)
     }
 }
@@ -70,8 +69,8 @@ priv fn draw_link(name: str, fact: str, verb: str, icon: grayscale.Icon, row: Ro
 }
 
 priv fn draw_place(place: Place, row: Row, slot: Slot, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let node = w.picked_node()
-    let used = w.picked() is .Device(_) && node is .Some(peer) && grayscale.is_in(peer, place.country, place.city) && w.server(peer.id) is .Some(_) == place.vpn
+    let node = w.exit_node()
+    let used = w.exit_choice() is .Device(_) && node is .Some(peer) && grayscale.is_in(peer, place.country, place.city) && w.server(peer.id) is .Some(_) == place.vpn
     let more = !place.more.is_empty()
     let checked = used && !place.open
     let value = if !place.online { "Offline" } else if place.vpn { away_words(place.away) } else if w.device(place.best) is .Some(peer) { delay_of(peer, w) } else { "" }
@@ -109,14 +108,8 @@ priv fn draw_place(place: Place, row: Row, slot: Slot, here: bool, w: grayscale.
             t.icon(mut v, "check", .Check, 18.0, t.c.accent)
         }
     }
+    grayscale.holds(mut v, v.scope_id().child("row").child("main").child("side"), t.rolls)
     if checked { v.describe(ui.SELECTED, spoken) }
-}
-
-priv fn draw_near(row: Row, here: bool, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let .Some(prefs) = w.prefs() else { return }
-    let leaks = w.uses_vpn()
-    let about = grayscale.Setting { name: NEAR, words: if leaks { "DNS requests may leak past Mullvad." } else { "Printers and such at home keep working." }, ink: if leaks && prefs.allow_lan { .Warning } else { .Muted }, here }
-    t.switch_with(mut v, "row", about, prefs.allow_lan, .Ready, .Press(row.clone())) { _v => () }
 }
 
 priv fn draw_offer(row: Row, on: bool, base: grayscale.Row, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {

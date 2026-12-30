@@ -1,7 +1,6 @@
 namespace grayscale.exits
 
 priv const FIND: f32 = 300.0
-priv const ENDS: str = "Turning off…"
 
 pub fn draw(s: State, w: grayscale.World, theme: grayscale.Theme, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods {}, .Step(1))
@@ -45,7 +44,6 @@ priv fn draw_all(s: State, laid: Plan, offset: f32, height: f32, map: f32, grown
         let chosen: Option<Place> = if over is .Some(at) && at < s.rows.len() && s.rows[at] is .Place(place) && place.vpn { .Some(place.clone()) } else { .None }
         draw_map(s, w, t, room, map, chosen, mut v)
     }
-    if laid.panel is .Some(r) { v.col("panel", ui.Box { w: .Fixed(r.x + r.w), h: .Fixed(r.y + r.h), pad: ui.Insets { left: r.x, top: r.y } }) { mut v => v.rect("fill", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(t.panel_style()) }) } }
     for slot in shown {
         let row = s.rows[slot.row]
         v.col(row.key(slot.row), ui.Box { w: .Fixed(slot.x + slot.w), h: .Fixed(slot.y + slot.h), pad: ui.Insets { left: slot.x, top: slot.y } }) { mut v => draw_row(s, row, slot, s.at is .Some(at) && at == slot.row, w, t, mut v) }
@@ -71,26 +69,27 @@ priv fn State.turns(s: State) -> Vec<(ui.KeyIn, ui.Mods, Msg)> {
 priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
     let head = headline(w)
     let busy = w.exit_phase() is .Busy
+    if busy { head.words = if w.picked() is .Direct { "Turning off the exit node…" } else { "Connecting to ${w.via()}…" } }
     let acts: Vec<(Row, str)> = []
     for row in s.rows {
         if row is .Trouble && w.trouble() is .Some(trouble) { acts.push((row.clone(), trouble.verb.clone())) }
-        if row is .Straight { acts.push((row.clone(), "Turn off")) }
+        if row is .Straight { acts.push((row.clone(), "Turn off exit node")) }
     }
-    let ends = w.picked() is .Direct && !(w.exit_choice() is .Direct)
     let wanted: f32 = 0.0
-    if ends { wanted = v.measure_text(ENDS, grayscale.Type.Label.font()) + grayscale.REACH * 2.0 + 9.0 }
     for (_, words) in acts { wanted += v.measure_text(words, grayscale.Type.Label.font()) + grayscale.REACH * 2.0 + 9.0 }
     let taken = std.f32.max(w.eased(mut v, "acts", wanted), 0.0)
     let title = v.measure_text(head.title, grayscale.Type.Heading.font()) + 2.0
-    if !head.short.is_empty() && title > room.width - taken - 170.0 - 46.0 {
+    let gap: f32 = if busy { 46.0 } else { 16.0 }
+    if !head.short.is_empty() && title > room.width - taken - 170.0 - gap {
         head.title = head.short.clone()
         title = v.measure_text(head.title, grayscale.Type.Heading.font()) + 2.0
     }
-    let find = std.f32.clamp(room.width - taken - title - 56.0, 170.0, FIND)
+    let find = std.f32.clamp(room.width - taken - title - gap, 170.0, FIND)
+    let available = room.width - taken - find - gap
     v.col("head", ui.Box { w: .Fixed(room.width + grayscale.EDGE * 2.0), h: .Fixed(head_height(w)), gap: 4.0, pad: ui.Insets { top: room.pad } }) { mut v =>
         v.row("title", ui.Box { h: .Fixed(36.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
             v.row("words", ui.Box { w: .Fixed(room.width - taken - find), gap: 14.0, align: .Center }) { mut v =>
-                v.row("name", ui.Box { w: .Fixed(std.f32.min(title, room.width - taken - find - 46.0)) }) { mut v => t.short_name(mut v, "text", head.title, .Heading, .Text, room.width - taken - find - 46.0) }
+                v.row("name", ui.Box { w: .Fixed(std.f32.min(title, available)) }) { mut v => t.short_name(mut v, "text", head.title, .Heading, .Text, available) }
                 if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
             }
             t.finder(mut v, "find", find, if find < 210.0 { "Find a place" } else { "Country, city or device" }, s.query, s.turns(), .Close, .PressCurrent) { move query => .Search(move query) }
@@ -98,7 +97,6 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
             let style = v.style(ui.Style { clip_children: taken < wanted, opacity: if wanted > 0.0 { ui.clamp01(taken / wanted) } else { 0.0 } })
             v.row("acts", ui.Box { w: .Fixed(taken + grayscale.REACH), h: .Fixed(28.0), justify: .End, style }) { mut v =>
                 v.row("whole", ui.Box { w: .Fixed(wanted + grayscale.REACH), h: .Fixed(28.0), gap: 9.0, align: .Center, justify: .End }) { mut v =>
-                    if ends { v.row("ends", ui.Box { w: .Hug, pad: ui.Insets.xy(grayscale.REACH, 0.0) }) { mut v => t.word(mut v, "words", ENDS, .Label, .Muted) } }
                     for (row, words) in acts {
                         let here = s.at is .Some(at) && at < s.rows.len() && s.rows[at] == row
                         let ring = v.style(ui.Style { bg: .Some(if here { t.c.hover } else { ui.Color.clear() }), radius: 6.0, corners: .Squircle })
@@ -108,5 +106,14 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
             }
         }
         v.row("lead", ui.Box { h: .Fixed(20.0), pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.line(mut v, "words", head.words, .Small, head.ink) }
+        if w.prefs() is .Some(prefs) {
+            let vpn = w.uses_vpn()
+            let words = if vpn { "DNS requests may leak past Mullvad." } else if w.exit_choice() is .Direct { "Applies next time you use an exit node." } else { "Reach printers and other devices on this network." }
+            v.row("lan", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+                t.word(mut v, "name", NEAR, .Label, .Text)
+                t.toggle(mut v, "switch", NEAR, prefs.allow_lan, if w.is_changing(.AllowLan(true)) { .Busy } else { .Ready }, .Ask(.Change(.AllowLan(!prefs.allow_lan))))
+                t.line(mut v, "words", words, .Fact, if vpn && prefs.allow_lan { .Warning } else { .Muted })
+            }
+        }
     }
 }

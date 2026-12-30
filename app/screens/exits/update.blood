@@ -22,6 +22,14 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             return [.Focus(field())]
         }
         .Point(town) => s.pointed = move town
+        .PressDot(town) => s.pressed = move town
+        .ReleaseDot(town) => {
+            let pressed = std.mem.replace(mut s.pressed, "")
+            if town != pressed { return [] }
+            let .Some(i) = s.towns.find_index({ one => one.key() == town }) else { return [] }
+            s.locate(s.towns[i].clone(), w)
+            return [.Focus(field())]
+        }
         .Close => {
             s.query = ""
             s.spent = false
@@ -54,6 +62,19 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
     []
 }
 
+priv fn State.locate(mut s: State, town: Town, w: grayscale.World) {
+    let country = "true/${town.code}"
+    if !s.open.contains(country) { s.open.push(country) }
+    s.fold = .None
+    s.spent = false
+    s.query = ""
+    s.arrange(w)
+    s.at = s.rows.find_index { row => row is .Place(place) && place.more.is_empty() && place.key.starts_with("true/") && town.lies_in(place) }
+    if s.at is .Some(at) && s.plan_at_rest(w).slot(at) is .Some(slot) {
+        let _ = s.list.scroll_to(ui.engine.units(slot.y - (list_height(w) - slot.h) * 0.5))
+    }
+}
+
 priv fn State.toggle(mut s: State, place: str, w: grayscale.World) {
     if s.open.find_index({ other => other == place }) is .Some(i) { let _ = s.open.try_remove(i) } else { s.open.push(place.clone()) }
     let before = std.mem.replace(mut s.rows, [])
@@ -73,7 +94,6 @@ priv fn State.press(mut s: State, row: Row, w: grayscale.World) -> Vec<grayscale
         .Place(place) => if place.online { .Leave(place.way.clone()) } else { return [] }
         .NoVpn => .OpenPage(MULLVAD)
         .NoNodes => .OpenPage(HOW)
-        .NearYou => if w.prefs() is .Some(prefs) { .Change(.AllowLan(!prefs.allow_lan)) } else { return [] }
         .TellMe => .Wish(.Topic { topic: .Exit, on: !w.wishes.exit })
         .Offer(_) => if w.prefs() is .Some(prefs) && can_offer(prefs) { .Change(.RunExitNode(!prefs.runs_exit_node)) } else { return [] }
         .Heading { .. } | .Nothing | .More(_) => return []
@@ -117,6 +137,7 @@ pub fn State.visit(mut s: State, w: grayscale.World, habits: Vec<grayscale.Habit
     s.query = ""
     s.spent = false
     s.pointed = ""
+    s.pressed = ""
     s.at = .None
 }
 
