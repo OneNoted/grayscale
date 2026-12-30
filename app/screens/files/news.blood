@@ -128,6 +128,6 @@ priv fn State.finish(mut s: State, id: u64, move ending: Ending, now: std.time.T
             [read_again(), .Say { words, ink: .Success, offer: .Some(move offer) }]
         }
         .Stopped => { s.batch = 0; [] }
-        .Refused(why) => if shown { [] } else { [.Say { words: "“$called” wasn’t ${if s.transfers[at].is_save() { "saved" } else { "sent" }}: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
+        .Refused(why) => if shown { [] } else { [.Say { words: "“$called” wasn’t ${if s.transfers[at].is_save() { "saved" } else { "sent to $peer" }}: ${why}.", ink: .Danger, offer: .Some(grayscale.Offer { label: "Show", icon: .Files, ask: .Go(.Files) }) }] }
     }
 }

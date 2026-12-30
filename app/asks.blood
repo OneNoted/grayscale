@@ -27,7 +27,7 @@ pub enum Ask {
     FindDevice
     FindSetting { name: str }
     OpenPalette
-    ShowOperator
+    ShowOperator { back: ui.Id }
     ShowShortcuts
     Dismiss
     Focus { id: ui.Id }

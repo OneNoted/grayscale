@@ -226,12 +226,24 @@ test "a relay port is checked before it is sent, and an empty one turns relaying
     assert asked(s)[0] == .Change { edit: .RelayPort(.None), undo: .Some(.RelayPort(.Some(40_000))) }
 }
 
-test "a search ends when the page is left, and adding a network starts with every setting in view" {
+test "a network added from a search stays in its results" {
     let s = configured()
     s.screen = .Settings
-    told(mut s, .Settings(.Search("dns")))
+    told(mut s, .Settings(.Search("networks you share")))
+    assert settings_for(s, s.settings.query) == ["Networks", "Network"]
     told(mut s, .Settings(.Type(.Route)))
-    assert s.settings.query.is_empty() && s.settings.typing is .Route
+    assert s.settings.query == "networks you share" && s.settings.typing is .Route
+    assert settings_for(s, s.settings.query) == ["NewNetwork", "Network"]
+    told(mut s, .Settings(.Route("192.168.1.0/24")))
+    told(mut s, .Settings(.AddRoute))
+    finished(mut s, asked(s)[0].clone(), .Changed(tailscale.Prefs { host_name: "workbench", magic_dns: true, subnets: ["10.1.0.0/16", "192.168.1.0/24"] }))
+    assert s.settings.typing is .Nothing
+    assert settings_for(s, s.settings.query) == ["Networks", "Network", "Network"]
+}
+
+test "a search ends when the page is left" {
+    let s = configured()
+    s.screen = .Settings
     told(mut s, .Settings(.Search("dns")))
     told(mut s, .Ask(.Go(.Files)))
     assert s.settings.query.is_empty()

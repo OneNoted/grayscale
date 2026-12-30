@@ -175,11 +175,14 @@ priv fn draw_toast(toast: Toast, w: World, t: Theme, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { blocks_input: false, fade_enter: true, fade_exit: true, enter_dy: 12.0, transition: .Curve(ENTER), pad: ui.Insets { left: 16.0, right: 10.0, top: 8.0, bottom: 8.0 }, ..t.raised_style() })
     let beside = w.eased(mut v, "toast-beside", w.window.w - w.page_width())
     v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: beside + 24.0, right: 24.0, bottom: 24.0 } }) { mut v =>
-        v.row_ix(toast.id, ui.Box { w: .Hug, max_w: 560.0, min_h: 46.0, gap: 10.0, align: .Center, style }) { mut v =>
+        let stack = toast.offer is .Some(_) && w.page_width() < 480.0
+        v.row_ix(toast.id, ui.Box { w: if stack { .Fill } else { .Hug }, max_w: 560.0, min_h: 46.0, gap: 10.0, align: .Center, style }) { mut v =>
             t.icon(mut v, "icon", if toast.ink is .Danger { .Failed } else if toast.ink is .Accent { .Info } else { .Check }, 20.0, t.ink(toast.ink))
-            v.text_box("words", toast.words, .Hug, .Hug, v.style(t.type_style(.Small, .Text)))
+            let said = if stack { v.open_col("said", ui.Box { gap: 2.0 }) } else { v.open_row("said", ui.Box { w: .Hug, gap: 10.0, align: .Center }) }
+            v.text_box("words", toast.words, if stack { .Fill } else { .Hug }, .Hug, v.style(t.type_style(.Small, .Text)))
             if toast.undo is .Some(undo) { t.act(mut v, "undo", "Undo", .Label, .Ask(undo.clone())) }
-            if toast.offer is .Some(offer) { t.act(mut v, "offer", offer.label, .Label, .Ask(offer.ask.clone())) }
+            if toast.offer is .Some(offer) { v.row("way", ui.Box { w: .Hug, pad: ui.Insets { left: if stack { -REACH } else { 0.0 } } }) { mut v => t.act(mut v, "offer", offer.label, .Label, .Ask(offer.ask.clone())) } }
+            v.end(move said)
             t.sign(mut v, "close", .Close, "Dismiss", .Ask(.Dismiss))
         }
     }

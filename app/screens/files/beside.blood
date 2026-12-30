@@ -44,7 +44,7 @@ priv fn draw_spot(spot: Spot, t: grayscale.Theme, width: f32, move press: Msg, i
             v.col("words", ui.Box { w: .Fill }) { mut v =>
                 t.line(mut v, "name", spot.name, .Label, spot.ink)
                 t.line(mut v, "fact", spot.fact, .Note, .Muted)
-                if over && t.open.is_none() && !v.hover_within(menu) { t.tip(mut v, "${spot.name}, ${spot.fact}", .BelowLeft, width, 2.0) }
+                if over && t.open.is_none() && !v.hover_within(menu) && t.held != menu { t.tip(mut v, "${spot.name}, ${spot.fact}", .BelowLeft, width, 2.0) }
             }
         }
         v.row("acts", ui.Box { w: .Fixed(30.0), align: .Center }) { mut v =>

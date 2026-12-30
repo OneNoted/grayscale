@@ -233,3 +233,13 @@ test "a word that only describes a switch never puts the switch before what was 
         assert titles(s)[0] == first
     }
 }
+
+test "an open search shows that Grayscale starts at login as soon as that is saved" {
+    let s = connected()
+    told(mut s, .Ask(.Run(.StartAtLogin(true))))
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("start when you log in")))
+    finished(mut s, .StartAtLogin(true), .Done)
+    let .Palette(p) = s.overlay else { assert false; return }
+    assert s.world.at_login && p.entries[p.hits[p.roll.at]].hint == "On"
+}

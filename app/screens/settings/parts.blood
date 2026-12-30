@@ -129,7 +129,8 @@ pub fn groups(s: State, w: grayscale.World, deaf: bool) -> Vec<Group> {
 }
 
 priv fn Item.fits(item: Item, title: str, words: Vec<str>, s: State, w: grayscale.World) -> bool {
-    let text = grayscale.exits.plain("$title ${item.title(w)} ${item.words(s, w)} ${item.also()}")
+    let kin = if item is .Network(_) | .NewNetwork { Item.Networks } else { item.clone() }
+    let text = grayscale.exits.plain("$title ${item.title(w)} ${kin.title(w)} ${kin.words(s, w)} ${kin.also()}")
     words.all { word => text.contains(word) }
 }
 
@@ -199,7 +200,7 @@ pub fn Item.also(item: Item) -> str {
         .Routes => "subnet routes accept"
         .Near => "allow lan printer nas exit node vpn"
         .Offer => "advertise run share internet vpn"
-        .Network(_) | .NewNetwork | .Networks => "subnet routes advertise add"
+        .Networks => "subnet routes advertise add"
         .Source => "subnet routes snat nat masquerade source address"
         .Stateful => "subnet routes stateful filtering firewall"
         .Relay => "peer relay server port udp derp"
@@ -213,7 +214,7 @@ pub fn Item.also(item: Item) -> str {
         .Login => "autostart startup boot"
         .Updates => "version check install automatic new"
         .Ssh => "remote access terminal"
-        .Waiting => ""
+        .Waiting | .Network(_) | .NewNetwork => ""
     }
 }
 

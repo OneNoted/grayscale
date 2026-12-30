@@ -237,9 +237,9 @@ priv fn State.report(s: State, change: Change, removed: Vec<tailscale.Removed>, 
         }
         .Restore(back) => {
             let private = [gone.entry.clone() for gone in back if gone.entry.funnel && !s.is_public_port(gone.entry)]
-            if private.is_empty() { return [.Say { words: "Sharing ${addresses([gone.entry.clone() for gone in back], w)} again.", ink: .Success, offer: .None }] }
             let open = [1u64 for gone in back if s.is_public_port(gone.entry)].len()
-            if open > 0 { return [.Say { words: "Sharing ${back.len()} addresses again. Anyone on the internet can open ${if open == 1 { "one" } else { "$open" }} of them.", ink: .Success, offer: .None }] }
+            if back.len() > 1 && open > 0 { return [.Say { words: "Sharing ${back.len()} addresses again. Anyone on the internet can open ${if open == 1 { "one" } else { "$open" }} of them.", ink: .Success, offer: .None }] }
+            if private.is_empty() { return [.Say { words: "Sharing ${addresses([gone.entry.clone() for gone in back], w)} again.", ink: .Success, offer: .None }] }
             let publish: Option<grayscale.Offer> = if back.len() == 1 { .Some(grayscale.Offer { label: "Make public", icon: .Globe, ask: .Serve(.AskPublish(private[0].clone())) }) } else { .None }
             [.Say { words: "Shared again, only with your tailnet.", ink: .Success, offer: move publish }]
         }

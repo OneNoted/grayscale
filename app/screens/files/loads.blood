@@ -48,8 +48,8 @@ pub fn Load.carry(load: Load, halt: std.sync.WaitFlag, report: |u64|) -> Ending 
             if ending is .Finished { Ending.Sent } else { .Stopped }
         } catch {
             tailscale.FileError { message, .. } => .Refused("couldn’t be read. ${message}")
-            tailscale.ApiError.Refused { status, .. } if status == 502 => .Refused("${load.peer} didn’t answer")
-            tailscale.ApiError.Refused { status, .. } if status == 404 => .Refused("${load.peer} can’t receive files right now")
+            tailscale.ApiError.Refused { status, .. } if status == 502 => .Refused("the device didn’t answer")
+            tailscale.ApiError.Refused { status, .. } if status == 404 => .Refused("the device can’t receive files right now")
             error => .Refused(in_short(error))
         }
         .Save(folder) => try {

@@ -80,13 +80,20 @@ priv fn Laid.source(one: Laid) -> Source { .Waiting { name: one.name.clone(), tu
 
 pub fn State.lay(mut s: State, move tray: Vec<Laid>, side: u64) {
     let before = std.mem.replace(mut s.side, side)
-    if s.tray == tray && side <= before * 2 { return }
+    let aside = std.mem.replace(mut s.aside, false)
+    if !aside && s.tray == tray && side <= before * 2 { return }
     s.tray = move tray
     s.plan_tray()
 }
 
+pub fn State.set_aside(mut s: State) {
+    if s.aside { return }
+    s.aside = true
+    s.call_off { errand => errand.fills() is .Some(source) && source is .Waiting { .. } }
+}
+
 priv fn State.plan_tray(mut s: State) {
-    if s.away { return }
+    if s.away || s.aside { return }
     let keys = [key_of(one.source()) for one in s.tray]
     s.call_off { errand => errand.fills() is .Some(source) && !keys.contains(key_of(source)) }
     s.freed.append_copy(s.album.only(keys))

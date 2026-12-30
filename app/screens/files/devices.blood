@@ -62,7 +62,7 @@ priv fn by_reach(w: grayscale.World, query: str = "") -> (Vec<str>, Vec<str>) {
     for peer in w.devices() {
         if w.is_this(peer) { continue }
         let name = std.text.lower(peer.name)
-        if !query.is_empty() && !name.contains(query) && !std.text.lower("${whose(w, peer)} ${std.text.join(peer.tags, " ")}").contains(query) { continue }
+        if !query.is_empty() && !name.contains(query) && !std.text.lower("${whose(w, peer)} ${std.text.join(peer.tags, ", ")}").contains(query) { continue }
         let one = (name, peer.id.clone())
         if reach(w, peer) is .Open { open.push(move one) } else { closed.push(move one) }
     }

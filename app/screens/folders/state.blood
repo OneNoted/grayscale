@@ -31,6 +31,7 @@ pub struct State {
     stale: bool = false
     found_at: i64 = 0
     away: bool = true
+    aside: bool = false
     pub settling: bool = false
     scale: f32 = 1.0
     last: u64 = 0

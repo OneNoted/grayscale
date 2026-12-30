@@ -198,8 +198,8 @@ test "stopping waits for the transfer to say it stopped" {
 test "a failed transfer can be tried again and the history cleared" {
     let s = sent(40_000_000)
     told(mut s, .Ask(.Go(.Overview)))
-    news(mut s, .Ended { id: 1, ending: .Refused("pebble didn’t answer") })
-    assert s.toast is .Some(toast) && toast.ink is .Danger && toast.words == "“Boat plan.pdf” wasn’t sent: pebble didn’t answer."
+    news(mut s, .Ended { id: 1, ending: .Refused("the device didn’t answer") })
+    assert s.toast is .Some(toast) && toast.ink is .Danger && toast.words == "“Boat plan.pdf” wasn’t sent to pebble, Yours: the device didn’t answer."
     told(mut s, .Files(.Retry(1)))
     assert s.files.transfers.len() == 1
     assert s.files.transfers[0].load.id == 2
@@ -494,7 +494,7 @@ test "files sent together are one line in the history, once they have arrived" {
     let s = sent_together([10, 20, 30])
     assert in_history(s).is_empty()
     news(mut s, .Ended { id: 1, ending: .Sent })
-    news(mut s, .Ended { id: 2, ending: .Refused("pebble didn’t answer") })
+    news(mut s, .Ended { id: 2, ending: .Refused("the device didn’t answer") })
     s.world.now.ns += 60_000_000_000
     news(mut s, .Ended { id: 3, ending: .Sent })
     assert in_history(s) == ["pebble, Yours: file-1, file-3, 40"]
@@ -546,13 +546,13 @@ test "a batch skips changed files and ignores files that arrived after the click
     assert s.files.selected.is_empty()
 }
 
-test "switching to shared folders stops reading previews from the inbox" {
-    let s = received()
+test "switching to shared folders stops reading previews from the inbox and keeps the ones it has" {
+    let s = at_files([arrived_file("a.jpg"), arrived_file("b.jpg")])
     told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
-    answered(mut s, .Waiting([waiting("IMG_2041.jpg")]))
-    assert s.folders.tray.len() == 1
+    fill(mut s)
+    assert s.folders.album.shots.len() == 1 && filling(s) == ["b.jpg"]
     told(mut s, .Files(.Folders(true)))
-    assert s.folders.tray.is_empty()
+    assert s.folders.album.shots.len() == 1 && filling(s).is_empty()
     told(mut s, .Files(.Folders(false)))
-    assert s.folders.tray.len() == 1
+    assert s.folders.album.shots.len() == 1 && filling(s) == ["b.jpg"]
 }

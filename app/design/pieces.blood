@@ -59,9 +59,10 @@ pub fn Theme.skeleton<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, w: f32, h: f
 
 @inline
 pub fn Theme.blank<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, title: str, words: str, actions: |mut ui.View<Msg>| -> ()) {
+    let width = std.f32.min(360.0, t.column)
     v.col(key, ui.Box { h: .Fill, justify: .Center, align: .Center, gap: 4.0, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
-        t.centred(mut v, "title", title, 360.0, .Label, .Text)
-        if !words.is_empty() { t.centred(mut v, "words", words, 360.0, .Small, .Muted) }
+        t.centred(mut v, "title", title, width, .Label, .Text)
+        if !words.is_empty() { t.centred(mut v, "words", words, width, .Small, .Muted) }
         actions(mut v)
     }
 }
@@ -90,11 +91,30 @@ priv fn broken<Msg>(mut v: ui.View<Msg>, words: str, width: f32, font: ui.Font) 
         if !line.is_empty() && v.measure_text(longer, font) > width {
             lines.push(std.mem.replace(mut line, word.clone()))
         } else { line = longer }
+        while v.measure_text(line, font) > width {
+            let at = fold(mut v, line, width, font)
+            if at == 0 || at >= line.len() { break }
+            lines.push(line[0..at].clone())
+            line = line[at..line.len()].clone()
+        }
     }
     lines.push(move line)
     move lines
 }
 
+priv fn fold<Msg>(mut v: ui.View<Msg>, word: str, width: f32, font: ui.Font) -> u64 {
+    let last: u64 = 0
+    let joint: u64 = 0
+    let at: u64 = 0
+    while at < word.len() {
+        let next = at + std.text.decode_char(word, at).len
+        if v.measure_text(word[0..next], font) > width { break }
+        last = next
+        if word.byte(at) == '@' || word.byte(at) == '.' || word.byte(at) == '-' || word.byte(at) == '/' { joint = next }
+        at = next
+    }
+    if joint > 0 { joint } else { last }
+}
 
 pub fn either_way<Msg: std.Clone>(mut v: ui.View<Msg>, ch: u32, mods: ui.Mods, move msg: Msg) {
     v.key(.Char { ch }, mods, msg.clone())

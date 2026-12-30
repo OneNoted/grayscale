@@ -46,7 +46,8 @@ priv fn draw_save(s: State, files: Vec<tailscale.WaitingFile>, saved: bool, t: g
     let words = if count == 1 { "Save" } else { "Save all $count" }
     let folder = s.places.title(s.places.saves)
     let label = "Save selected ($selected)"
-    let needed = if selected == 0 { 0.0 } else { v.measure_text(label, grayscale.Type.Label.font()) + (if selected < count { v.measure_text(words, grayscale.Type.Label.font()) + 16.0 } else { 0.0 }) + 16.0 }
+    let all = v.measure_text(words, grayscale.Type.Label.font())
+    let needed = if count == 0 { v.measure_text("Save to", grayscale.Type.Small.font()) } else if selected == 0 { all + 28.0 } else { v.measure_text(label, grayscale.Type.Label.font()) + (if selected < count { all + 16.0 } else { 0.0 }) + 16.0 }
     let stack = needed + v.measure_text(folder, grayscale.Type.Fact.font()) + 36.0 > width
     let pad = ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH }
     let save = if stack { v.open_col("save", ui.Box { gap: 4.0, pad }) } else { v.open_row("save", ui.Box { align: .Center, pad }) }

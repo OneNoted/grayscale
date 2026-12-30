@@ -309,3 +309,12 @@ test "Undo of several says when one of them is public again" {
     finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Restore(back), entries: [shared(443, "/", true), shared(8443, "/", false)] }))
     assert s.toast is .Some(toast) && toast.words == "Sharing 2 addresses again. Anyone on the internet can open one of them."
 }
+
+test "Undo of several counts the public ones even when none of them became private" {
+    let kept = shared(443, "/keep", true)
+    let back = [tailscale.Removed { entry: shared(443, "/", true), handler: "{}", port: "{}" }, tailscale.Removed { entry: shared(8443, "/", false), handler: "{}", port: "{}" }].to_vec()
+    let s = serving([kept.clone()])
+    told(mut s, .Serve(.RestorePublic(back.clone())))
+    finished(mut s, changes(s)[0].clone(), .Serve(.Changed { change: .Restore(back), entries: [move kept, shared(443, "/", true), shared(8443, "/", false)] }))
+    assert s.toast is .Some(toast) && toast.words == "Sharing 2 addresses again. Anyone on the internet can open one of them."
+}
