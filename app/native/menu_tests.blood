@@ -18,36 +18,38 @@ test "a menu always fits in the window, and opens down where it can" {
     }
 }
 
-fn unfolded(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, menu: ui.Id) -> ui.Rect {
-    told(mut s, .Ask(.Unfold { menu, first: 0, back: ui.Id.none() }))
-    if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
-    assert s.moor(w.rect_of(menu)) is .None
-    w.invalidate()
-    for _ in 0..60 { let _ = ticked(mut w, mut s) }
-    let panel = w.rect_of(menu.child("menu").child("hang").child("edge").child("panel")) ?? ui.Rect.zero()
-    told(mut s, .Ask(.Shut))
-    w.invalidate()
-    for _ in 0..60 { let _ = ticked(mut w, mut s) }
-    panel
-}
-
-test "the menu of every share in sight is whole, the first below its row and the last above it" {
-    let s = serving([shared(8000 + i, "/", false) for i in 0..8])
-    s.world.watch.exposed = .Some(report_of([]))
-    let w = opened(mut s)
-    wait(mut w, mut s)
-    let rows = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists").child("shares")
-    let window = ui.Size { w: s.world.window.w, h: s.world.window.h }
-    let ups: Vec<bool> = []
-    for i in 0..8u64 {
-        let id = rows.child("share https://$HOST:${8000 + i}/")
-        let row = w.rect_of(id) ?? ui.Rect.zero()
-        assert row.h == 70.0
-        let panel = unfolded(mut w, mut s, id)
-        assert panel.h > 80.0
-        if row.bottom() <= window.h { assert is_inside(panel, window); ups.push(panel.y < row.y) }
+test "each visible share opens a whole menu below More at the top and above it at the bottom" {
+    let entries = [shared(8000 + i, "/", false) for i in 0..8u64]
+    for window in [ui.Size { w: 1100.0, h: 720.0 }, ui.Size { w: 360.0, h: 480.0 }] {
+        let s = showing(entries, report_of([]))
+        s.world.window = grayscale.Viewport { w: window.w, h: window.h }
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let ups: Vec<bool> = []
+        for entry in entries {
+            let id = share_row(entry)
+            let .Some(row) = w.rect_of(id) else { assert false; return }
+            if row.bottom() > window.h { break }
+            let (x, y) = middle(w, id)
+            feed(mut w, mut s, .Move { x, y })
+            let menu = id.child("main").child("actions").child("more")
+            let .Some(button) = w.rect_of(menu.child("button")) else { assert false; return }
+            let (mx, my) = middle(w, menu.child("button"))
+            click(mut w, mut s, mx, my)
+            assert s.theme.open == menu
+            if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
+            assert s.moor(w.rect_of(menu)) is .None
+            w.invalidate()
+            wait(mut w, mut s)
+            let .Some(panel) = w.rect_of(menu.child("menu").child("hang").child("edge").child("panel")) else { assert false; return }
+            assert panel.h > 80.0 && is_inside(panel, window)
+            assert panel.y >= button.bottom() || panel.bottom() <= button.y
+            ups.push(panel.y < button.y)
+            press(mut w, mut s, .Escape, ui.Mods {})
+            wait(mut w, mut s)
+        }
+        assert ups.len() >= 4 && !ups[0] && ups[ups.len() - 1]
     }
-    assert ups.len() >= 4 && !ups[0] && ups[ups.len() - 1]
 }
 
 test "the tag menu scrolls to the keyboard choice with Close always in reach" {
