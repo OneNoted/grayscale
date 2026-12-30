@@ -208,6 +208,47 @@ test "typing on the devices screen searches it, Enter opens the first and Escape
     assert s.devices.query.is_empty()
 }
 
+test "looking through matches leaves the device search ready for more typing" {
+    let s = crowd()
+    let w = opened(mut s)
+    press(mut w, mut s, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    typed_text(mut w, mut s, "ed")
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert s.devices.cursor is .Some(_) && s.devices.chosen is .None
+    typed_text(mut w, mut s, "ge-1010")
+    assert s.devices.query == "edge-1010" && names(s) == ["edge-1010"]
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.chosen == .Some("m10")
+}
+
+test "the open details and their shortcuts follow the arrow keys" {
+    let status = network(.Running)
+    status.peers[0].ips = ["100.64.0.14"]
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    told(mut s, .Ask(.Reveal("n4")))
+    let w = opened(mut s)
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert s.devices.chosen == .Some("n2")
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard == .Some("100.64.0.14")
+    press(mut w, mut s, .Up, ui.Mods {})
+    assert s.devices.chosen == .Some("n4")
+}
+
+test "closing details gives the list its space back on the same frame" {
+    let s = crowd()
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = grayscale.devices.row_id("n4")
+    let full = w.rect_of(row) ?? ui.Rect.zero()
+    click(mut w, mut s, full.x + 60.0, full.y + 16.0)
+    wait(mut w, mut s)
+    assert (w.rect_of(row) ?? ui.Rect.zero()).w < full.w
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert (w.rect_of(row) ?? ui.Rect.zero()).w == full.w
+}
+
 test "the wheel scrolls the list with the pointer on a row, and leaves it alone over the details" {
     let s = crowd()
     let w = opened(mut s)
@@ -962,6 +1003,18 @@ test "filtering out the open device removes its actions and shortcuts at once" {
     assert s.clipboard is .None && !asked(s).any({ job => job is .OpenTerminal { .. } })
 }
 
+test "a row menu can open before the first hover frame" {
+    let s = crowd()
+    let w = opened(mut s)
+    let row = grayscale.devices.row_id("n4")
+    let menu = row.child("main").child("side")
+    told(mut s, .Ask(.Unfold { menu, first: 0, back: row }))
+    if s.moor(w.rect_of(menu)) is .Some(msg) { told(mut s, msg) }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(grayscale.menu_item_id(menu, 0)) is .Some(_)
+}
+
 test "the menu still opens when the device list has no room for traffic" {
     let s = connected()
     told(mut s, .Resized(ui.WindowInfo { w: 992.0, h: 720.0, ..ui.WindowInfo {} }))
@@ -999,4 +1052,47 @@ test "walking to another row never runs a shortcut on the open device" {
     assert s.devices.chosen == .Some("n2")
     press(mut w, mut s, .Down, ui.Mods {})
     assert w.focused() == grayscale.devices.row_id("n2")
+}
+
+fn nas_panel() -> ui.Id {
+    grayscale.page_id().child("devices").child("page").child("detail").child("surface").child("about-n2").child("inner")
+}
+
+test "returning focus to a task in the details restores its shortcuts" {
+    let s = connected()
+    told(mut s, .Ask(.Reveal("n2")))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    focused(mut w, mut s, grayscale.devices.row_id("n4"))
+    let copy = nas_panel().child("deeds").child("copy")
+    focused(mut w, mut s, copy)
+    assert w.focused() == copy
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard == .Some("100.64.0.2")
+}
+
+test "a menu that lost its device leaves the next device's shortcuts alone" {
+    let s = connected()
+    told(mut s, .Ask(.Reveal("n2")))
+    told(mut s, .Devices(.Show(.Online)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let menu = nas_panel().child("who").child("signs").child("more")
+    focused(mut w, mut s, menu.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open == menu && w.rect_of(menu) is .Some(_)
+    if s.moor(w.rect_of(menu)) is .Some(msg) { told(mut s, msg) }
+    let status = network(.Running)
+    status.peers[0].online = false
+    synced(mut s, move status)
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(menu) is .None
+    if s.moor(w.rect_of(menu)) is .Some(msg) { told(mut s, msg) }
+    let row = w.rect_of(grayscale.devices.row_id("n4")) ?? ui.Rect.zero()
+    click(mut w, mut s, row.x + 60.0, row.y + 16.0)
+    assert s.devices.chosen == .Some("n4")
+    press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert s.clipboard == .Some("100.64.0.2")
 }

@@ -113,6 +113,7 @@ priv fn State.follow_focus(mut s: State, id: ui.Id, w: grayscale.World) {
         let side = row_id(device).child("main").child("side")
         if id == side || id == side.child("buttons") { s.cursor = .Some(device.clone()); return }
     }
+    s.cursor = .None
 }
 
 priv fn State.choose(mut s: State, device: str, w: grayscale.World) {
@@ -140,14 +141,15 @@ priv fn State.row_of(s: State, id: str, w: grayscale.World) -> Option<u64> {
 priv fn State.step(mut s: State, by: i64, w: grayscale.World) -> Vec<grayscale.Ask> {
     if s.rows.is_empty() { return [] }
     let last = s.rows.len().to_i64() - 1
-    let to = match s.row_of(s.cursor ?? "", w) {
+    let to = match s.row_of(s.cursor ?? s.chosen ?? "", w) {
         .Some(row) => std.num.clamp(row.to_i64() + by, 0, last)
         .None => if by > 0 { 0 } else { last }
     }
     let device = w.devices()[s.rows[to.to_u64()]].id
     s.cursor = .Some(device.clone())
+    if s.chosen is .Some(_) { s.chosen = .Some(device.clone()) }
     s.show(to.to_u64())
-    [.Focus(row_id(device))]
+    [.Focus(if s.query.is_empty() { row_id(device) } else { field() })]
 }
 
 priv fn State.show(mut s: State, row: u64) {

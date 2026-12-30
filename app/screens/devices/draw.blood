@@ -14,19 +14,15 @@ pub fn draw(s: State, w: grayscale.World, folders: grayscale.folders.State, t: g
     v.key(.Up, ui.Mods {}, .Step(-1))
     v.key(.PageDown, ui.Mods {}, .Step(12))
     v.key(.PageUp, ui.Mods {}, .Step(-12))
-    let open = if stands_beside(w) { ui.clamp01(w.eased(mut v, "open", if chosen is .Some(_) { 1.0 } else { 0.0 })) } else { 0.0 }
-    let taken = PANEL + BETWEEN - grayscale.EDGE
-    let narrow = room.width - taken
-    let width = room.width - taken * open
+    let width = if chosen is .Some(_) { room.width - PANEL - BETWEEN + grayscale.EDGE } else { room.width }
     let bar = w.eased(mut v, "sidebar", w.window.w - w.page_width())
     let left = (w.window.w - bar - room.width) * 0.5
-    let cells = between(widths(room.width), widths(narrow), open)
+    let cells = widths(width)
     v.row("page", ui.Box { h: .Fill, pad: ui.Insets { left: left - grayscale.EDGE } }) { mut v =>
         v.col("list", ui.Box { w: .Fixed(width + grayscale.EDGE + BETWEEN), h: .Fill }) { mut v =>
             head(s, w, t, width, mut v)
             if s.lines.is_empty() { draw_none(s, t, width, mut v) } else { draw_lines(s, w, t.rolling(), cells, width, span, mut v) }
         }
-        if open <= 0.001 { return }
         let .Some(peer) = chosen else { return }
         v.col("detail", ui.Box { w: .Fixed(PANEL), h: .Fill, pad: ui.Insets.xy(0.0, STAND) }) { mut v =>
             v.col("surface", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, ..t.panel_style() }), pad: ui.Insets.xy(10.0, 0.0) }) { mut v => draw_panel(s, peer, w, folders, t, PANEL - 44.0, span, mut v) }
