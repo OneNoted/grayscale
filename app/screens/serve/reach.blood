@@ -1,6 +1,8 @@
 namespace grayscale.serve
 
-pub struct Step { pub reach: exposure.Reach, pub title: str, pub short: str, pub fact: str, pub count: u64, pub sure: bool = true }
+pub struct Step { pub reach: exposure.Reach, pub title: str, pub short: str, pub fact: str, pub count: u64, pub sure: bool = true, least: bool = false }
+
+pub fn Step.amount(step: Step) -> str { if step.sure { "${step.count}" } else if step.least && step.count > 0 { "${step.count} or more" } else { "Unknown" } }
 
 pub fn State.steps(s: State, g: Groups, w: grayscale.World) -> Vec<Step> {
     let public = g.public()
@@ -17,14 +19,16 @@ pub fn State.steps(s: State, g: Groups, w: grayscale.World) -> Vec<Step> {
     let maybe = if could.is_empty() { "" } else { "maybe through ${grayscale.overview.listed(could)}" }
     let ports = w.watch.exposed is .Some(report) && !report.unseen.contains(.OpenPorts)
     let known = s.knows_shares(w)
+    let settings = w.watch.exposed is .Some(report) && !report.unseen.contains(.TailscaleSettings)
+    let whole = tie is .Off || (known && ports && settings)
     let wide = g.wide()
     let near = [called(thing) for thing in g.near]
     for share in wide { near.push(shared_name(share)) }
     let names = grayscale.overview.listed([shared_name(share) for share in public])
-    let anyone = if !names.is_empty() { "$names$later${if maybe.is_empty() { "" } else { ", $maybe" }}" } else if !maybe.is_empty() { "M${maybe[1..maybe.len()]}" } else if !missed.is_empty() { "Couldn’t check everything" } else { nothing.clone() }
+    let anyone = if !names.is_empty() { "$names$later${if maybe.is_empty() { "" } else { ", $maybe" }}${if missed.is_empty() { "" } else { ". Couldn’t check everything" }}" } else if !maybe.is_empty() { "M${maybe[1..maybe.len()]}" } else if !missed.is_empty() { "Couldn’t check everything" } else { nothing.clone() }
     [
-        Step { reach: .Internet, title: "Anyone on the internet", short: "Internet", fact: anyone, count: public.len(), sure: !public.is_empty() || (maybe.is_empty() && missed.is_empty()) }
-        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if tie is .Off { "Tailscale is off" } else if !known { "Couldn’t check all shares" } else if tailnet.is_empty() { nothing } else { "${std.text.join(tailnet, ", ")}$later" }, count: shares + g.also.len() + g.gone.len(), sure: known }
+        Step { reach: .Internet, title: "Anyone on the internet", short: "Internet", fact: anyone, count: public.len(), sure: maybe.is_empty() && missed.is_empty(), least: known }
+        Step { reach: .Tailnet, title: "Your tailnet", short: "Tailnet", fact: if tie is .Off { "Tailscale is off" } else if !known { "Couldn’t check all shares" } else if tailnet.is_empty() { if whole { nothing } else { "Couldn’t check everything" } } else { "${std.text.join(tailnet, ", ")}$later${if whole { "" } else { ". Couldn’t check everything" }}" }, count: shares + g.also.len() + g.gone.len(), sure: whole, least: known }
         Step { reach: .Networks, title: "Your local network", short: "Local network", fact: if !ports { "Couldn’t check all ports" } else if near.is_empty() { "Nothing" } else { grayscale.overview.listed(once(near)) }, count: near.len(), sure: ports }
         Step { reach: .ThisComputer, title: "Only this computer", short: "Only here", fact: if !ports { "Couldn’t check all ports" } else if g.here.is_empty() { "Nothing" } else { grayscale.amount(g.here.len(), "port", "ports") }, count: g.here.len(), sure: ports }
     ]
@@ -43,7 +47,7 @@ priv fn draw_steps(s: State, steps: [Step], t: grayscale.Theme, mut v: ui.View<M
             let key = std.text.show(step.reach)
             let id = v.scope_id().child(key)
             let chosen = s.within == .Step(step.reach)
-            let words = if step.sure { "${step.count}" } else { "Unknown" }
+            let words = step.amount()
             let over = v.is_hovered(id)
             let ink: grayscale.Ink = if chosen || over { .Accent } else if step.count > 0 && step.reach is .Internet { PUBLIC } else { .Text }
             v.row(key, ui.Box { min_h: 42.0, gap: 12.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 6.0), style: v.style(t.pressable(id)) }) { mut v =>
@@ -60,12 +64,12 @@ priv fn draw_steps(s: State, steps: [Step], t: grayscale.Theme, mut v: ui.View<M
     }
 }
 
-priv fn draw_tools(s: State, totals: [u64], steps: [Step], t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_tools(s: State, totals: [u64], steps: [Step], known: bool, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let narrow = width < 560.0
     let tabs = [Tab.Shares, .Local, .Tailnet]
     let chosen = tabs.find_index({ tab => tab == s.tab }) ?? 0
     let labels = ["Shares", if width < 400.0 { "Ports" } else { "Ports and folders" }, if narrow { "Tailnet" } else { "Tailnet services" }]
-    let counted = [steps[1].sure, !narrow && steps[2].sure, !narrow]
+    let counted = [known, !narrow && steps[2].sure, !narrow]
     v.row("tools", ui.Box { min_h: 34.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
         t.counted_tabs(mut v, "tabs", labels, { i => if counted[i] { .Some(totals[i]) } else { .None } }, chosen) { i => .Show(tabs[i]) }
         v.space()
@@ -75,7 +79,7 @@ priv fn draw_tools(s: State, totals: [u64], steps: [Step], t: grayscale.Theme, w
             for step in steps {
                 let on = s.within == .Step(step.reach)
                 if on { caption = step.short.clone() }
-                items.push(grayscale.Item { words: step.title.clone(), note: if step.sure { "${step.count}" } else { "Unknown" }, chosen: on, ask: .Serve(.Within(.Step(step.reach))) })
+                items.push(grayscale.Item { words: step.title.clone(), note: step.amount(), chosen: on, ask: .Serve(.Within(.Step(step.reach))) })
             }
             if narrow { items.push(grayscale.Item { words: "Find…", note: "Ctrl F", split: true, ask: .Serve(.Seek) }) }
             t.value(mut v, "filter", grayscale.Value { words: if narrow { "Filter" } else { caption }, name: "Audience", ink: if s.within is .Everything { .Muted } else { .Accent } }, .Right, 272.0, items)

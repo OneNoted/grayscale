@@ -183,7 +183,7 @@ priv fn State.preview_row(s: State) -> ui.Id {
 
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
     if !s.opening.is_empty() { cmds.after(std.time.millis(150), .OpenFirst) }
-    let refresh = event is .Synced { .. } | .Lost { .. } | .Suggested(_) | .Finished { .. }
+    let refresh = event is .Synced { .. } | .Lost { .. } | .Suggested(_)
     match move event {
         .Synced { look, now, asked, tick } => {
             s.world.now = now
@@ -224,6 +224,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         .Lost { error, now } => {
             s.bell.rest()
             s.world.lose(move error, now)
+            if s.serve.check_selection(s.world) { s.grant_all(s.serve.refocus(), mut cmds) }
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
         }
@@ -231,7 +232,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         .Suggested(device) => { s.world.suggested = move device; s.exits.arrange(s.world) }
         .Finished { ticket, answer, at } => {
             let .Some(job) = s.world.finish(ticket) else { return }
-            if job.is_change() || job is .Accounts(_) { s.world.changed_at = at }
+            if job.is_change() || job is .Accounts(_) { s.world.changed_at = at; refresh = true }
             s.settle(job, answer, at, mut cmds)
             if job.unsettles() { s.survey_again() }
             s.exits.arrange(s.world)
@@ -262,6 +263,7 @@ priv fn State.be_seen(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
     s.bell.front = false
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
+    s.devices.pointed = ui.Id.none()
     if s.toast is .Some(toast) && toast.ink != .Danger { s.toast = .None }
     if !s.bell.files.is_empty() { cmds.after(std.time.millis(FILES_MS), .Settle(s.bell.batch)) }
     if on { s.look(mut cmds) }
@@ -420,7 +422,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             if inner is .Checked(report) { s.world.take_bearings(report) }
             s.network.settle(inner.clone(), s.world.now)
         }
-        .Surveyed(surveyed) => s.see(surveyed)
+        .Surveyed(surveyed) => { s.see(surveyed); s.grant_all(s.serve.refocus(), mut cmds) }
         .Rang(heard) => s.bell.deaf = !heard
         .Titled(words) => s.keep_title(job, words)
         .Pulses(heard) => {

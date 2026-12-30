@@ -26,7 +26,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
     let simple = connected && !looking && g.public().is_empty() && g.maybe().is_empty() && s.missed(w).is_empty() && !(w.prefs() is .Some(p) && p.shields_up)
     let counts = [g.open(), g.local(), s.services.len()]
     let all = s.within is .Everything && !s.searching
-    let apps = readable && (full || s.tab is .Shares) && all
+    let apps = s.knows_shares(w) && (full || s.tab is .Shares) && all
     let beside = split && (full || g.open() > 0)
     let missing: Vec<str> = if s.tab is .Local && all { [] } else { [called(thing) for thing in g.gone] }
     g.filter(s, w)
@@ -47,7 +47,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
                 t.act(mut v, "show", "Show folders", .Label, .Show(.Local))
             }
         }
-        if !looking && !full { draw_tools(s, counts, steps, t, room.width, mut v) }
+        if !looking && !full { draw_tools(s, counts, steps, s.knows_shares(w), t, room.width, mut v) }
         if !looking && s.searching {
             t.finder(mut v, "find", room.width + grayscale.EDGE * 2.0, "Find a name, port or path", s.query, [(.Escape, ui.Mods {}, Msg.EndSearch)], .EndSearch, .Seek) { move words => .Search(move words) }
         }
@@ -73,7 +73,7 @@ pub fn draw(s: State, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg
                         if !beside_steps && !others.is_empty() { draw_others(others, w, t, width, true, mut v) }
                         let empty = g.local() == 0 && g.facing.is_empty() && others.is_empty() && (!addresses || g.open() == 0)
                         if readable && empty && !s.reviewing {
-                            if steps[2].sure {
+                            if s.missed(w).is_empty() {
                                 let words = if !s.query.is_empty() { "No matches." } else if s.within is .Step(_) { "No matches for this audience." } else if full { "No shares, ports or folders." } else { "No other ports or folders." }
                                 t.remark(mut v, "none", words)
                             } else if !w.watch.failed {
@@ -103,7 +103,7 @@ priv fn draw_shares(s: State, g: Groups, w: grayscale.World, t: grayscale.Theme,
     let tall = g.tall
     let empty = g.empty
     if tall.is_empty() && empty.is_empty() && !s.reviewing {
-        if !together(w) && s.within is .Everything && tie(w) != .Off { t.remark(mut v, "none", if s.query.is_empty() { "No shared addresses on this computer." } else { "No matching shares." }) }
+        if !together(w) && s.within is .Everything && tie(w) != .Off { t.remark(mut v, "none", if !s.knows_shares(w) { "Couldn’t check which addresses are shared." } else if s.query.is_empty() { "No shared addresses on this computer." } else { "No matching shares." }) }
         return
     }
     let name = host(w)
