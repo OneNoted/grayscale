@@ -13,6 +13,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 priv fn draw_window(s: State, mut v: ui.View<Msg>) {
     let colour = v.spring("colour", if s.world.journey().has_colour() { 1.0 } else { 0.0 }, motion.DRIFT)
     let t = s.theme.changing(mut v).shown(colour, s.world.column())
+    let instant = s.world.window.resized || t.calm || t.open.is_none()
+    let grown = v.spring("menu", if t.open.is_none() { 0.0 } else { 1.0 }, if instant { AT_ONCE } else { GROW })
+    t.grown = if instant { 1.0 } else { grown }
     let canvas = v.style(ui.Style { bg: .Some(t.c.canvas) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: canvas }) { mut v =>
         let ways = s.ways_out()
@@ -25,7 +28,7 @@ priv fn draw_window(s: State, mut v: ui.View<Msg>) {
             draw_page(s, ways, t, mut v)
         }
         v.end(move body)
-        draw_overlay(s, t, mut v)
+        draw_overlay(s, ways, t, mut v)
         if s.toast is .Some(toast) { draw_toast(toast, s.world, t, mut v) }
     }
 }
@@ -83,13 +86,13 @@ priv fn draw_banner(s: State, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_overlay(s: State, t: Theme, mut v: ui.View<Msg>) {
+priv fn draw_overlay(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
     v.scope("files-dialog", { move msg => Msg.Files(move msg) }) { mut v => files.draw_dialog(s.files, s.world, t, mut v) }
     v.scope("serve-dialog", { move msg => Msg.Serve(move msg) }) { mut v => serve.draw_dialog(s.serve, s.world, t, mut v) }
     match s.overlay {
         .None => {}
         .Palette(state) => palette.draw(state, s.world, t, mut v)
-        .Navigation => draw_navigation(s, t, mut v)
+        .Navigation => draw_navigation(s, ways, t, mut v)
         .Operator => draw_operator(s, t, mut v)
         .Shortcuts => draw_shortcuts(s, t, mut v)
         .Confirm(question) => draw_question(question, s.world, t, mut v)

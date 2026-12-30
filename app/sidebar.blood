@@ -16,11 +16,16 @@ priv fn bar(w: World, open: f32) -> Bar {
     Bar { open, w: between(open, SLIM, WIDE), folded: w.is_folded(), link: between(open, if short { 32.0 } else { 40.0 }, 36.0), foot: if short { 34.0 } else { 40.0 } }
 }
 
+fn link_column(w: World, top: f32) -> ui.Box {
+    let pad = ui.Insets { left: PAD, right: PAD, top: PAD + top + (if w.is_short() { 4.0 } else { 10.0 }), bottom: PAD }
+    ui.Box { h: .Fill, gap: 2.0, pad }
+}
+
 priv fn draw_sidebar(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
     let b = bar(s.world, s.world.eased(mut v, "open", if s.world.is_folded() { 0.0 } else { 1.0 }))
     let top = between(b.open, RAIL_TOP, TOP)
     v.stack("sidebar", ui.Box { w: .Fixed(b.w + PAD * 2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.panel) }) }) { mut v =>
-        v.col("links", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets { left: PAD, right: PAD, top: PAD + top + (if s.world.is_short() { 4.0 } else { 10.0 }), bottom: PAD } }) { mut v =>
+        v.col("links", link_column(s.world, top)) { mut v =>
             t.link(mut v, b, "Search", .Search, false, .OpenPalette) { mut v =>
                 v.row("keys", ui.Box { w: .Fixed(WIDE), h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => t.word(mut v, "words", "Ctrl K", .Note, .Muted) }
             }
@@ -231,9 +236,7 @@ priv fn draw_account(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
         v.row("go", ui.Box { w: .Fixed(width), h: .Fixed(b.foot), gap: 10.0, align: .Center, pad: ui.Insets { left: between(b.open, 7.0, 8.0) }, style: v.style(t.link_style(id, chosen)) }) { mut v =>
             v.on_click(.Ask(.Go(.Accounts)))
             v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), if known { "Accounts, ${name}" } else { "Accounts" })
-            if s.world.link is .Looking { t.skeleton(mut v, "avatar", 26.0, 26.0) }
-            else if known { t.avatar(mut v, "avatar", name, 26.0) }
-            else { v.row("nobody", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) } }
+            draw_avatar(s.world, t, name, known, mut v)
             if !(s.world.link is .Looking) { t.faded(mut v, "name", name, 126.0, .Part, if chosen { .Text } else { .Secondary }, b.open) }
         }
         takes_ring(mut v)
@@ -241,7 +244,13 @@ priv fn draw_account(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn World.person(w: World) -> (str, bool) {
+fn draw_avatar(w: World, t: Theme, name: str, known: bool, mut v: ui.View<Msg>) {
+    if w.link is .Looking { t.skeleton(mut v, "avatar", 26.0, 26.0) }
+    else if known { t.avatar(mut v, "avatar", name, 26.0) }
+    else { v.row("nobody", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) } }
+}
+
+fn World.person(w: World) -> (str, bool) {
     if w.moving is .Switching { to, .. } { return (to.clone(), true) }
     match w.me() { .Some(me) => (if me.name.is_empty() { me.login.clone() } else { me.name.clone() }, true), .None => ("Accounts", false) }
 }

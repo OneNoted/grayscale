@@ -1227,6 +1227,9 @@ test "the top bar reaches every control with Tab and Escape returns to the menu 
         wait(mut w, mut s)
         assert s.overlay is .Navigation
         let links = ui.key("root").child("navigation").child("place").child("panel").child("links")
+        let first = w.rect_of(links.child("Overview")) ?? ui.Rect.zero()
+        let opener = w.rect_of(menu) ?? ui.Rect.zero()
+        assert first.x <= opener.right() && first.y >= opener.bottom() && first.y - opener.bottom() <= 28.0
         for screen in grayscale.screens() {
             assert w.focused() == links.child(screen.title())
             press(mut w, mut s, .Down, ui.Mods {})
@@ -1255,8 +1258,8 @@ test "the top bar reaches every control with Tab and Escape returns to the menu 
     }
 }
 
-test "Ctrl B opens labels on the rail and the top bar without changing the saved fold" {
-    for width in [360.0f32, 720.0, 800.0, 1299.0] {
+test "Ctrl B opens the top bar menu without changing the saved fold" {
+    for width in [360.0f32, 720.0] {
         let s = connected()
         told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
         let w = opened(mut s)
@@ -1265,6 +1268,38 @@ test "Ctrl B opens labels on the rail and the top bar without changing the saved
         press(mut w, mut s, .Up, ui.Mods {})
         press(mut w, mut s, .Enter, ui.Mods {})
         assert s.screen is .Settings && s.overlay is .None
+        assert !asked(s).any { job => job is .RememberFold(_) }
+    }
+}
+
+test "the rail adds names without moving its icons and the arrow keys follow the rows" {
+    for (width, height) in [(800.0f32, 480.0f32), (1100.0, 720.0), (1299.0, 900.0)] {
+        let s = connected()
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: height, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        let rail = ui.key("root").child("body").child("sidebar").child("links")
+        let shown = ui.key("root").child("navigation").child("place").child("panel").child("links")
+        let order = ["Overview", "Devices", "Exit nodes", "Files", "Services", "Network", "Settings", "Accounts"]
+        let account = rail.child("foot").child("account")
+        let boxes = [w.rect_of((if name == "Accounts" { account } else { rail.child(name) }).child("go")) ?? ui.Rect.zero() for name in order]
+        let menu = rail.child("foot").child("fold").child("button").child("button")
+        focused(mut w, mut s, menu)
+        press(mut w, mut s, .Enter, ui.Mods {})
+        wait(mut w, mut s)
+        for i in 0..order.len() {
+            let from = boxes[i]
+            let row = w.rect_of(shown.child(order[i])) ?? ui.Rect.zero()
+            assert w.focused() == shown.child(order[i])
+            assert from.h > 0.0 && row.x == from.x && row.y == from.y && row.h == from.h && row.w > from.w
+            press(mut w, mut s, .Down, ui.Mods {})
+        }
+        press(mut w, mut s, .Escape, ui.Mods {})
+        wait(mut w, mut s)
+        assert s.overlay is .None && w.focused() == menu
+        press(mut w, mut s, .Char { ch: 'b' }, ui.Mods { cmd: true })
+        wait(mut w, mut s)
+        press(mut w, mut s, .Char { ch: '7' }, ui.Mods { cmd: true })
+        assert s.screen is .Accounts && s.overlay is .None
         assert !asked(s).any { job => job is .RememberFold(_) }
     }
 }

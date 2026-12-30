@@ -475,12 +475,13 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Grip(at) => s.theme.grip = at
         .Release => cmds.after(std.time.millis(30), .Lapse(s.holds))
         .Unfold { menu, first, back } => {
+            if s.overlay is .Navigation { s.overlay = .None }
             s.theme.open = menu
             s.theme.moored = ui.Id.none()
             s.theme.menu_offset = first.to_f32() * MENU_ROW
             s.theme.held = ui.Id.none()
             s.opener = back
-            if !back.is_none() { focus_when_shown(menu_item_id(menu, first), mut cmds) }
+            if !back.is_none() { cmds.focus(menu_item_id(menu, first)) }
         }
         .MenuAt { at, offset } => {
             s.theme.menu_offset = offset
@@ -497,7 +498,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         } else if s.world.is_narrow() {
             s.theme.open = ui.Id.none()
             s.overlay = .Navigation
-            focus_when_shown(navigation_link(s.screen), mut cmds)
+            cmds.focus(navigation_link(s.screen))
         } else {
             s.world.window.folded = !s.world.window.folded
             s.world.window.resized = false

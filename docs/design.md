@@ -44,7 +44,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - Keep the switch, exit choices and search in reach at every width. Only the switch changes the connection. The mark has no action. The tailnet name opens Accounts. Ctrl E opens the exit choices.
 - A map dot shows where to look. Clicking one brings the city into view. Choosing its row changes the route.
 - Show the route Tailscale has confirmed while a new one connects. Keep Local network access above the results, even during a search.
-- Fold the sidebar with its bottom control or Ctrl B. Remember that choice at full width. In a smaller window the menu and Ctrl B show the screen names over the page. Escape returns focus to the menu button.
+- Fold the sidebar with its bottom control or Ctrl B. Remember that choice at full width. Ctrl B or the menu button adds labels beside the rail icons. With a top bar, the menu opens under its leftmost button. Escape returns focus to the menu button.
 - A number appears only when something waits for you.
 
 ## Search
@@ -59,7 +59,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Motion
 
-- Animate changes such as folding the sidebar or removing a row. While resizing, draw each frame at the new size.
+- Movement answers what you did and shows where things went. The sidebar folds, a row leaves a list and a menu grows from what you clicked. Sheets open immediately. With reduced motion or during a resize, menus do too.
 - Hover feedback is instant to appear and quick to leave.
 - With reduced motion, everything arrives in its final place.
 

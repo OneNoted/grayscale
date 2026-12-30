@@ -63,11 +63,13 @@ test "the tag menu scrolls to the keyboard choice with Close always in reach" {
     press(mut w, mut s, .Enter, ui.Mods {})
     if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
     w.invalidate()
-    wait(mut w, mut s)
+    let _ = ticked(mut w, mut s)
     let panel = menu.child("menu").child("hang").child("edge").child("panel")
     let close = panel.child("close").child("act")
     let start = w.rect_of(close) ?? ui.Rect.zero()
     assert start.h > 0.0 && is_inside(start, ui.Size { w: 360.0, h: 480.0 })
+    wait(mut w, mut s)
+    assert w.rect_of(close) == .Some(start)
     for at in 0..26u64 {
         press(mut w, mut s, .Down, ui.Mods {})
         let target = grayscale.menu_item_id(menu, at + 1)
@@ -78,4 +80,42 @@ test "the tag menu scrolls to the keyboard choice with Close always in reach" {
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.theme.open.is_none() && s.devices.whose is .Tag(_)
     assert names(s) == ["nas"]
+}
+
+test "the exit menu grows from its button unless motion is reduced or the window is resizing" {
+    for mode in ["full", "reduced", "resizing"] {
+        let s = connected()
+        if mode == "reduced" { told(mut s, .Ask(.Move(.Reduced))) }
+        if mode == "resizing" { told(mut s, .Resized(ui.WindowInfo { w: 1024.0, h: 720.0, ..ui.WindowInfo {} })) }
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let menu = grayscale.via_menu()
+        let panel = menu.child("menu").child("hang").child("edge").child("panel")
+        press(mut w, mut s, .Char { ch: 'e' }, ui.Mods { cmd: true })
+        if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
+        w.invalidate()
+        let _ = ticked(mut w, mut s)
+        let start = w.rect_of(panel) ?? ui.Rect.zero()
+        wait(mut w, mut s)
+        let end = w.rect_of(panel) ?? ui.Rect.zero()
+        assert start.h > 0.0 && start.y == end.y
+        if mode == "full" { assert start.h < end.h } else { assert start == end }
+        press(mut w, mut s, .Escape, ui.Mods {})
+        assert w.rect_of(panel) is .None
+    }
+}
+
+test "escaping while a menu is opening leaves focus on its button" {
+    let s = connected()
+    let w = opened(mut s)
+    let route = ui.key("root").child("body").child("sidebar").child("top").child("connection").child("reach").child("button")
+    focused(mut w, mut s, route)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    let _ = ticked(mut w, mut s)
+    assert w.focused() == grayscale.menu_item_id(grayscale.via_menu(), 0)
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert w.focused() == grayscale.menu_item_id(grayscale.via_menu(), 1)
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open.is_none() && w.focused() == route
 }

@@ -89,8 +89,13 @@ pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, co
         v.row("hang", ui.Box { w: .Fixed(std.f32.max(-berth.across, 0.0)), h: .Fixed(0.0) }) { mut v =>
             if berth.across > 0.0 { v.spacer("out", .Fixed(berth.across), .Fixed(1.0)) }
             v.col("edge", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0), align: if left { .Start } else { .End }, justify: if berth.up { .End } else { .Start } }) { mut v =>
-                let shape = ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), pad: ui.Insets.all(ROUND), style: v.style(t.raised_style()) }
-                v.col("panel", shape) { mut v =>
+                let grown = if sheet { 1.0 } else { t.grown }
+                let style = v.style(ui.Style {
+                    scale: 0.82 + 0.18 * grown, opacity: ui.clamp01(0.25 + grown)
+                    anchor_x: if left { 0.0 } else { 1.0 }, anchor_y: if berth.up { 1.0 } else { 0.0 }
+                    ..t.raised_style()
+                })
+                v.col("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), pad: ui.Insets.all(ROUND), style }) { mut v =>
                     v.describe_dialog()
                     v.key(.Escape, ui.Mods {}, Msg.asking(.Shut))
                     if sheet {
