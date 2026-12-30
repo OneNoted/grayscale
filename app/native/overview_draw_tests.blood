@@ -15,9 +15,11 @@ fn ticked(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State) -> ui.engine.F
     w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
 }
 
-fn live_block() -> ui.Id {
-    grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("body").child("traffic").child("chart").child("graph").child("live").child("strip").child("block-1")
+fn live_graph() -> ui.Id {
+    grayscale.page_id().child("overview").child("scroll").child("page").child("content").child("body").child("traffic").child("chart").child("graph").child("live")
 }
+
+fn live_block() -> ui.Id { live_graph().child("strip").child("block-1") }
 
 test "a new sample slides the graph without drawing the screen again" {
     let s = grayscale.State {}
@@ -41,8 +43,9 @@ test "a new sample slides the graph without drawing the screen again" {
     let rest = w.rect_of(block) ?? before
     assert kinds == ["paint", "idle"]
     assert start.x > rest.x
-    let step = before.x - rest.x
-    assert step > 4.8 && step < 5.0
+    let .Some(graph) = w.rect_of(live_graph()) else { assert false; return }
+    let seconds = (before.x - rest.x) * 300.0 / graph.w
+    assert std.f32.abs(seconds - 2.0) < 0.01
 }
 
 test "the slide ends once nobody can see it move" {
