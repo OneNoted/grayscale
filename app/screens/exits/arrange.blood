@@ -51,7 +51,10 @@ priv fn State.list_all(s: State, w: grayscale.World, countries: Vec<Country>, mu
         if w.suggestion() is .Some(_) || w.picked() is .Automatic { quick.push(.Automatic) }
     } else if w.suggestion() is .Some(_) { quick.push(.Suggested(w.suggested.clone())) }
     if quick.is_empty() && s.nearest() is .Some(town) {
-        quick.push(.Place(Place { key: "nearest", country: town.code.clone(), city: town.name.clone(), way: town.way.clone(), title: "Nearest", fact: town.name.clone(), best: town.best.clone(), online: true, vpn: true, away: town.away }))
+        quick.push(.Place(Place {
+            key: "nearest", country: town.code.clone(), city: town.city_code.clone(), way: .City { country: town.code.clone(), city: town.city_code.clone() }
+            title: "Nearest", fact: town.name.clone(), best: town.best.clone(), online: true, vpn: true, away: town.away
+        }))
     }
     if w.has_vpn() { s.add_recent(w, mut quick) } else { quick.push(.NoVpn) }
     rows.push(.Heading { part: .Quick, count: "", wide: false })

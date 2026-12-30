@@ -428,6 +428,25 @@ fn exit_row(key: str) -> ui.Id { exit_page().child(key).child("row") }
 
 fn exit_map() -> ui.Id { exit_page().child("map").child("world") }
 
+test "the checkmark stays on Nearest until the recent city connects" {
+    let s = on_map(vpn())
+    prefer(mut s, tailscale.Prefs { exit: .Device("fi-hel-wg-001") })
+    s.exits.recent = [.City { country: "SE", city: "GOT" }]
+    s.exits.arrange(s.world)
+    let w = opened(mut s)
+    let nearest = exit_row("place/nearest").child("main").child("side").child("check")
+    let recent = exit_row("recent/SE/GOT").child("main").child("side").child("check")
+    assert w.rect_of(nearest) is .Some(_)
+    choose(mut s, .City { country: "SE", city: "GOT" })
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(nearest) is .Some(_) && w.rect_of(recent) is .None
+    settled(mut s, .Device("se-got-wg-002"))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(nearest) is .None && w.rect_of(recent) is .Some(_)
+}
+
 test "clicking an exit node uses it, and typing still searches afterwards" {
     let s = vpn()
     let w = opened(mut s)

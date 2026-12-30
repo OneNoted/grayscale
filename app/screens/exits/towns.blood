@@ -5,7 +5,7 @@ pub struct Town {
     pub name: str
     pub country: str
     pub code: str
-    pub way: grayscale.Way
+    pub city_code: str
     pub best: str
     pub servers: u64
     pub online: bool
@@ -17,7 +17,7 @@ pub struct Town {
 pub fn Town.key(t: Town) -> str { "${t.code}/${t.name}" }
 
 pub fn Town.lies_in(t: Town, place: Place) -> bool {
-    place.vpn && t.code == place.country && (place.city.is_empty() || (t.way is .City { city, .. } && city == place.city))
+    place.vpn && t.code == place.country && (place.city.is_empty() || t.city_code == place.city)
 }
 
 fn towns(w: grayscale.World, countries: Vec<Country>) -> Vec<Town> {
@@ -30,7 +30,7 @@ fn towns(w: grayscale.World, countries: Vec<Country>) -> Vec<Town> {
             for i in city.nodes { if at is .None && servers[i].location is .Some(place) { at = place_on_map(place) } }
             list.push(Town {
                 name: city.name.clone(), country: country.name.clone(), code: country.key.clone()
-                way: .City { country: country.key.clone(), city: city.key.clone() }, best: best.id.clone()
+                city_code: city.key.clone(), best: best.id.clone()
                 servers: city.nodes.len(), online: best.online, at, away: away(w, best)
                 used: w.exit_node() is .Some(node) && city.nodes.any({ i => servers[i].id == node.id })
             })
