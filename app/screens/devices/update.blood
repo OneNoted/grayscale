@@ -37,7 +37,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             if !(view is .Directory) { s.order = .Traffic }
             else if s.order is .Traffic { s.order = .Activity }
         }
-        .Point(over) => { s.pointed = over; return [] }
+        .Point(row) => { s.pointed = row; return [] }
         .Unfold => { s.unfolded = !s.unfolded; s.arrange(w); return [.Focus(field())] }
         .Choose(device) => {
             if s.chosen is .Some(open) && open == device { s.chosen = .None; s.cursor = .None } else { s.choose(device, w) }
@@ -61,7 +61,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
 }
 
 priv fn State.begin_again(mut s: State, w: grayscale.World) {
-    s.pointed = false
+    s.pointed = ui.Id.none()
     s.cursor = .None
     s.arrange(w)
     let _ = s.list.scroll_to(0)

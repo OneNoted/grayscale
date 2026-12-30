@@ -116,7 +116,7 @@ pub fn State.ways_out(s: State) -> Vec<Item> {
         items.push(Item { words: w.way_title(.Automatic), note: w.spot_of(best), ask: .Leave(.Automatic) })
     }
     items.push(Item { words: "Choose an exit node…", ask: .Go(.Exits) })
-    if w.prefs() is .Some(prefs) { items.push(Item { words: exits.NEAR, on: .Some(prefs.allow_lan), ask: .Change(.AllowLan(!prefs.allow_lan)) }) }
+    if w.prefs() is .Some(prefs) { items.push(Item { words: exits.NEAR, split: true, on: .Some(prefs.allow_lan), ask: .Change(.AllowLan(!prefs.allow_lan)) }) }
     move items
 }
 

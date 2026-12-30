@@ -3,9 +3,8 @@ namespace grayscale
 const MENU_ROW: f32 = 36.0
 priv const ROUND: f32 = 6.0
 priv const ITEM_PAD: f32 = 10.0
-priv const SPLIT: f32 = 9.0
 
-pub struct Item { pub words: str, pub note: str = "", pub chosen: bool = false, pub on: Option<bool> = .None, pub ask: Ask }
+pub struct Item { pub words: str, pub note: str = "", pub chosen: bool = false, pub split: bool = false, pub on: Option<bool> = .None, pub ask: Ask }
 
 pub struct Value { pub words: str, pub name: str = "", pub kind: Type = .Fact, pub ink: Ink = .Secondary, pub icon: Option<Icon> = .None }
 
@@ -56,7 +55,7 @@ pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str,
     }
 }
 
-pub fn menu_height(items: u64, split: bool = false) -> f32 { MENU_ROW * items.to_f32() + ROUND * 2.0 + (if split { SPLIT } else { 0.0 }) }
+pub fn menu_height(items: u64) -> f32 { MENU_ROW * items.to_f32() + ROUND * 2.0 }
 
 pub fn menu_item_id(menu: ui.Id, at: u64) -> ui.Id { menu.child("menu").child("hang").child("edge").child("panel").child("body").child("items").index(at) }
 
@@ -77,8 +76,7 @@ pub fn berth(at: ui.Rect, window: ui.Size, corner: Corner, menu: ui.Size, below:
 
 pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, corner: Corner, width: f32, below: f32, items: Vec<Item>) {
     if t.open != menu { return }
-    let split = items.find_index { item => item.on is .Some(_) }
-    let full = menu_height(items.len(), split is .Some(_))
+    let full = menu_height(items.len())
     let sheet = full > v.height() - 24.0 || width > v.width() - 24.0
     let size = ui.Size { w: if sheet { std.f32.min(v.width() - 24.0, 360.0) } else { width }, h: if sheet { v.height() - 24.0 } else { full } }
     let left = corner is .Left
@@ -109,10 +107,7 @@ pub fn Theme.menu_from<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, menu: ui.Id, co
                     let shown = ui.ListAt { first, end, anchor: first, top: first.to_f32() * MENU_ROW - offset, sticky: .None, count: items.len() }
                     v.stack("body", ui.Box { h: .Fixed(height) }) { mut v =>
                         let rows = if sheet { v.open_list("items", ui.Box { h: .Fixed(height), pad: ui.Insets { right: 12.0 } }, shown) } else { v.open_col("items", ui.Box {}) }
-                        for at in first..end {
-                            if !sheet && split == .Some(at) { v.col("split", ui.Box { h: .Fixed(SPLIT), justify: .Center, pad: ui.Insets.xy(ITEM_PAD, 0.0) }) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.c.line) }) }) } }
-                            t.item(mut v, at, items, height, offset)
-                        }
+                        for at in first..end { t.item(mut v, at, items, height, offset) }
                         v.end(move rows)
                         if sheet {
                             v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(Msg.asking(.ScrollMenu(offset + dy))), _ => .Pass } }
@@ -155,18 +150,21 @@ priv fn Theme.item<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, at: u64, items: Vec
         radius: 9.0, corners: .Squircle, pad: ui.Insets.xy(ITEM_PAD, 0.0)
         bg: .Some(ui.Color.clear()), hover_bg: .Some(over), pressed_bg: .Some(over)
     })
-    v.row_ix(at, ui.Box { h: .Fixed(MENU_ROW), gap: 10.0, align: .Center, style }) { mut v =>
+    v.stack_ix(at, ui.Box { h: .Fixed(MENU_ROW), style }) { mut v =>
         v.on_click(Msg.asking(if item.on is .Some(_) { item.ask.clone() } else { .Choose(Box.new(item.ask.clone())) }))
         v.on_key(.Down, ui.Mods {}, Msg.asking(menu_at((at + 1) % count, height, offset)))
         v.on_key(.Up, ui.Mods {}, Msg.asking(menu_at((at + count - 1) % count, height, offset)))
         if item.on is .Some(on) { v.describe(if on { ui.CHECKED } else { 0 }, "${item.words}, ${if on { "on" } else { "off" }}") }
         else { v.describe(ui.SELECTABLE | (if item.chosen { ui.SELECTED } else { 0 }), item.words) }
-        t.line(mut v, "words", item.words, .Label, if item.chosen { .Accent } else { .Text })
-        if !item.note.is_empty() { t.word(mut v, "note", item.note, .Fact, .Muted) }
-        if item.chosen { t.icon(mut v, "check", .Check, 16.0, t.c.accent) }
-        if item.on is .Some(on) {
-            let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
-            t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none())
+        if item.split { v.rect("split", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.c.raised, t.c.text, 0.21)) }) }) }
+        v.row("content", ui.Box { h: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            t.line(mut v, "words", item.words, .Label, if item.chosen { .Accent } else { .Text })
+            if !item.note.is_empty() { t.word(mut v, "note", item.note, .Fact, .Muted) }
+            if item.chosen { t.icon(mut v, "check", .Check, 16.0, t.c.accent) }
+            if item.on is .Some(on) {
+                let slide = v.spring("slide", if on { 1.0 } else { 0.0 }, motion.SWIFT)
+                t.switch_track(mut v, "switch", slide, .Ready, ui.Id.none())
+            }
         }
     }
 }

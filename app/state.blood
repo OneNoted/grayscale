@@ -53,6 +53,7 @@ pub struct State {
     update_asked: i64 = 0
     opener: ui.Id = ui.Id.none()
     holds: u64 = 0
+    previews: u64 = 0
     opening: str = ""
     signing_in: bool = false
     toasts: u64 = 0
@@ -79,6 +80,7 @@ pub enum Msg {
     Expire { toast: u64 }
     Uncopy { copy: u64 }
     Lapse { hold: u64 }
+    Preview { ticket: u64 }
     Settle { batch: u64 }
     Moor { menu: ui.Id, at: ui.Rect }
     OpenFirst
@@ -114,6 +116,7 @@ pub fn State.pace(s: State, every_ms: u64) -> u64 {
 pub fn State.is_opened(s: State) -> bool { s.opening.is_empty() && !(s.world.link is .Looking) }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let before = s.preview_row()
     let menu = s.theme.open
     let attached = !menu.is_none() && s.screen is .Devices && s.devices.has_menu(menu, s.world)
     match move msg {
@@ -150,6 +153,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(copy) => if s.copies == copy { s.world.copied = "" }
+        .Preview(ticket) => if ticket == s.previews { s.devices.preview = before }
         .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none(); s.devices.lose_focus() }
         .Settle(batch) => match s.bell.settle_files(batch, s.world, s.files.arriving.any({ file => !file.done })) {
             .Ring(notice) => s.issue(.Ring(move notice))
@@ -158,9 +162,21 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
     if attached && s.theme.open == menu && !s.devices.has_menu(menu, s.world) { s.theme.open = ui.Id.none() }
+    let row = s.preview_row()
+    if row != before {
+        s.devices.preview = ui.Id.none()
+        s.previews += 1
+        if !row.is_none() { cmds.after(std.time.millis(500), .Preview(s.previews)) }
+    }
     s.make_room()
     s.keep_time()
     if s.outdated && !s.leaving && !s.is_needed() { s.grant(.Quit, mut cmds) }
+}
+
+priv fn State.preview_row(s: State) -> ui.Id {
+    if !s.shows(.Devices) || s.devices.chosen is .Some(_) || !s.theme.open.is_none() || !(s.overlay is .None) { return ui.Id.none() }
+    if !s.devices.pointed.is_none() { return s.devices.pointed }
+    if s.devices.cursor is .Some(id) { devices.row_id(id) } else { ui.Id.none() }
 }
 
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
@@ -181,7 +197,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
             let was_barred = s.world.accounts is .Barred
             let top = s.devices.top_device(s.world)
             let held: Map<str, u64> = Map.new()
-            if s.shows(.Devices) && s.devices.order is .Traffic && (s.devices.pointed || s.devices.cursor is .Some(_) || !s.theme.open.is_none()) {
+            if s.shows(.Devices) && s.devices.order is .Traffic && (!s.devices.pointed.is_none() || s.devices.cursor is .Some(_) || !s.theme.open.is_none()) {
                 for i in 0..s.devices.rows.len() { held.insert(s.world.devices()[s.devices.rows[i]].id.clone(), i) }
             }
             s.world.arrive(move look, asked, tick)
@@ -619,7 +635,7 @@ pub fn State.dress(mut s: State, move tones: Option<Tones>) {
 priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     if s.overlay is .Navigation { s.overlay = .None }
     s.screen = screen
-    s.devices.pointed = false
+    s.devices.pointed = ui.Id.none()
     if screen is .Devices { s.devices.lose_focus(); s.devices.fit(s.world, s.devices.list.offset()) }
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()

@@ -54,10 +54,10 @@ test "the filters count what the search and the tag leave over" {
 }
 
 test "the address and both traffic directions fit alongside the name and the menu" {
-    for width in [336.0f32, 415.0, 416.0, 535.0, 536.0, 639.0, 640.0, 999.0, 1000.0, 1600.0] {
+    for width in [336.0f32, 415.0, 416.0, 535.0, 536.0, 639.0, 640.0, 999.0, 1000.0, 1279.0, 1280.0, 1600.0] {
         let directory = grayscale.devices.columns(width, .Directory)
         assert directory.address >= 120.0 && directory.name >= 120.0
-        assert directory.name + directory.address + directory.path + directory.offers + directory.owner + directory.delay <= width - 29.99
+        assert directory.name + directory.address + directory.path + directory.offers + directory.owner + directory.delay + directory.trend + 2.0 * directory.amount <= width - 29.99
         let rates = grayscale.devices.columns(width, .Rates)
         assert rates.name >= 120.0 && rates.address == 0.0 && rates.owner == 0.0
         assert rates.name + rates.trend + rates.path + rates.delay <= width - 190.0
@@ -257,12 +257,12 @@ test "totals keep their order under the pointer and keyboard while the device va
     told(mut s, .Ask(.Go(.Devices)))
     told(mut s, .Devices(.View(.Totals)))
     assert names(s)[0] == "nas"
-    told(mut s, .Devices(.Point(true)))
+    told(mut s, .Devices(.Point(grayscale.devices.row_id("n2"))))
     let status = network(.Running)
     status.peers[2].sent = 600
     synced(mut s, status.clone())
     assert names(s)[0] == "nas" && s.world.device("n4") is .Some(peer) && peer.sent == 600
-    told(mut s, .Devices(.Point(false)))
+    told(mut s, .Devices(.Point(ui.Id.none())))
     told(mut s, .Devices(.Step(1)))
     synced(mut s, status.clone())
     assert s.devices.cursor == .Some("n2") && names(s)[0] == "nas"

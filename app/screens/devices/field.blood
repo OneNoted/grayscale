@@ -38,6 +38,8 @@ priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, cells
             let name = grayscale.shortened(mut v, title, grayscale.Type.Fact.font(), if compact && !short { width - 450.0 } else { 124.0 })
             if compact {
                 let all = [s.view_item("Directory", .Directory), s.view_item("Traffic rates", .Rates), s.view_item("Traffic totals", .Totals)].to_vec()
+                orders[0].split = true
+                items[0].split = true
                 all.append_move(orders)
                 all.append_move(items)
                 t.value(mut v, "whose", grayscale.Value { words: name, name: "View, order and filters", ink: if active { .Accent } else { .Secondary } }, .Right, 256.0, all)

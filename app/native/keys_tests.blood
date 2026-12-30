@@ -1438,6 +1438,8 @@ test "the keyboard shows the full device beside the row and keeps both rates in 
     let id = grayscale.devices.row_id("n2")
     let .Some(row) = w.rect_of(id) else { assert false; return }
     let side = id.child("main").child("side")
+    assert w.rect_of(side.child("peek")) is .None
+    wait(mut w, mut s)
     let .Some(facts) = w.rect_of(side.child("peek").child("facts")) else { assert false; return }
     assert facts.y >= row.bottom() || facts.bottom() <= row.y
     assert facts.x >= 0.0 && facts.right() <= s.world.window.w && facts.bottom() <= s.world.window.h
@@ -1540,4 +1542,89 @@ test "the address and actions are in reach before the graphs in short details" {
     let .Some(ping) = w.rect_of(inner.child("deeds").child("ping")) else { assert false; return }
     let .Some(reach) = w.rect_of(inner.child("reach")) else { assert false; return }
     assert ip.bottom() <= ping.y && ping.bottom() <= s.world.window.h && ping.bottom() <= reach.y
+}
+
+test "the wide directory shows live speeds and history only for devices talking now" {
+    let status = network(.Running)
+    status.peers[0].route = .Direct("192.0.2.3:41641")
+    let s = grayscale.State {}
+    synced(mut s, status.clone())
+    status.peers[0].received += 1000
+    status.peers[0].sent += 500
+    s.world.traffic.note(status, 2_000_000_001)
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 960.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = grayscale.devices.row_id("n2")
+    let .Some(line) = w.rect_of(row.child("trend").child("line")) else { assert false; return }
+    let .Some(down) = w.rect_of(row.child("down")) else { assert false; return }
+    let .Some(up) = w.rect_of(row.child("up")) else { assert false; return }
+    assert line.right() <= down.x && down.right() <= up.x
+    assert w.rect_of(grayscale.devices.row_id("n4").child("trend").child("line")) is .None
+}
+
+test "a quick pass over rows never opens a preview and details take its place" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 960.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let first = grayscale.devices.row_id("n2")
+    let next = grayscale.devices.row_id("n4")
+    let (x, y) = middle(w, first.child("name"))
+    feed(mut w, mut s, .Move { x, y })
+    wait(mut w, mut s)
+    assert w.rect_of(first.child("main").child("side").child("peek")) is .None
+    let (left, top) = middle(w, next.child("name"))
+    let peek = next.child("main").child("side").child("peek")
+    feed(mut w, mut s, .Move { x: left, y: top })
+    wait(mut w, mut s)
+    assert w.rect_of(peek) is .None
+    wait(mut w, mut s)
+    assert w.rect_of(peek) is .Some(_)
+    click(mut w, mut s, left, top)
+    wait(mut w, mut s)
+    wait(mut w, mut s)
+    assert s.devices.chosen == .Some("n4") && w.rect_of(peek) is .None
+}
+
+test "a long address keeps the copy icon and check clear of the connection" {
+    let status = network(.Running)
+    status.peers[0].ips = ["100.100.100.100"]
+    let s = grayscale.State {}
+    synced(mut s, move status)
+    told(mut s, .Resized(ui.WindowInfo { w: 480.0, h: 800.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = grayscale.devices.row_id("n2")
+    let address = row.child("address")
+    let ip = w.rect_of(address.child("ip")) ?? ui.Rect.zero()
+    let (x, y) = middle(w, address)
+    feed(mut w, mut s, .Move { x, y })
+    feed(mut w, mut s, .Tick { now_ns: w.now_ns + 650_000_000 })
+    assert w.rect_of(row.child("main").child("side").child("peek")) is .None
+    let .Some(copy) = w.rect_of(address.child("copy")) else { assert false; return }
+    let .Some(path) = w.rect_of(row.child("path")) else { assert false; return }
+    assert ip.w >= 116.0 && ip.right() <= copy.x && copy.right() + 8.0 <= path.x && (w.rect_of(address) ?? ui.Rect.zero()).right() < path.x
+    feed(mut w, mut s, .Move { x: 8.0, y: 8.0 })
+    assert w.rect_of(address.child("copy")) is .None
+    focused(mut w, mut s, address)
+    assert w.rect_of(address.child("copy")) == .Some(copy)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.clipboard == .Some("100.100.100.100")
+    assert w.rect_of(address.child("ip")) == .Some(ip) && w.rect_of(address.child("copy")) == .Some(copy)
+}
+
+test "quiet devices keep their measured delay when the delay column does not fit" {
+    let s = connected()
+    s.world.delays.insert("n2", .Took(4.0))
+    told(mut s, .Resized(ui.WindowInfo { w: 480.0, h: 800.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let path = grayscale.devices.row_id("n2").child("path")
+    assert w.rect_of(path.child("delay")) is .Some(_) && w.rect_of(path.child("icon")) is .None
+    assert w.rect_of(grayscale.devices.row_id("n4").child("path").child("delay")) is .None
 }

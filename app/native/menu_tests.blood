@@ -135,3 +135,20 @@ test "the narrow device menu switches from the directory to rates and totals" {
         assert s.theme.open.is_none() && s.devices.view == choice && s.devices.order is .Traffic
     }
 }
+
+test "the combined menu separates view, order and filtering without extra keyboard stops" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    let menu = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("whose")
+    focused(mut w, mut s, menu.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    for i in 1..9u64 {
+        press(mut w, mut s, .Down, ui.Mods {})
+        let item = grayscale.menu_item_id(menu, i)
+        assert w.focused() == item
+        assert (w.rect_of(item.child("split")) is .Some(_)) == (i == 3 || i == 8)
+    }
+}

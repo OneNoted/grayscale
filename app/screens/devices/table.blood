@@ -13,18 +13,20 @@ pub struct Columns {
     pub delay: f32
     pub offers: f32
     pub trend: f32
+    pub amount: f32
 }
 
 pub fn columns(width: f32, view: View) -> Columns {
     let directory = view is .Directory
     let path: f32 = if width >= 536.0 { 128.0 } else if width >= 416.0 { 98.0 } else { 0.0 }
     let delay: f32 = if width >= 640.0 { 80.0 } else if width >= 536.0 { 68.0 } else { 0.0 }
-    let offers: f32 = if directory && width >= 1000.0 { 192.0 } else { 0.0 }
-    let address: f32 = if directory { 136.0 } else { 0.0 }
-    let left = width - MORE - path - delay - offers - address - (if directory { 0.0 } else { 2.0 * AMOUNT })
-    let owner = if directory && width >= 640.0 { left * 0.44 } else { 0.0 }
-    let trend = if !directory && width >= 640.0 { left * 0.48 } else { 0.0 }
-    Columns { name: left - owner - trend, owner, address, path, delay, offers, trend }
+    let offers: f32 = if directory && width >= 1280.0 { 192.0 } else { 0.0 }
+    let address: f32 = if directory { 156.0 } else { 0.0 }
+    let amount = if !directory || width >= 1000.0 { AMOUNT } else { 0.0 }
+    let left = width - MORE - path - delay - offers - address - 2.0 * amount
+    let trend = if amount == 0.0 || width < 640.0 { 0.0 } else if directory { left * 0.28 } else { left * 0.48 }
+    let owner = if directory && width >= 640.0 { (left - trend) * 0.44 } else { 0.0 }
+    Columns { name: left - owner - trend, owner, address, path, delay, offers, trend, amount }
 }
 
 fn labels(c: Columns, view: View, t: grayscale.Theme, mut v: ui.View<Msg>) {
@@ -39,10 +41,8 @@ fn labels(c: Columns, view: View, t: grayscale.Theme, mut v: ui.View<Msg>) {
         }
         t.cell(mut v, "offers", c.offers, "Offers", .Caption, .Muted)
         t.cell(mut v, "trend", c.trend, "Traffic", .Caption, .Muted)
-        if !(view is .Directory) {
-            t.cell(mut v, "down", AMOUNT, if view is .Rates { "Download" } else { "Received" }, .Caption, .Muted, true)
-            t.cell(mut v, "up", AMOUNT, if view is .Rates { "Upload" } else { "Sent" }, .Caption, .Muted, true)
-        }
+        t.cell(mut v, "down", c.amount, if view is .Totals { "Received" } else { "Download" }, .Caption, .Muted, true)
+        t.cell(mut v, "up", c.amount, if view is .Totals { "Sent" } else { "Upload" }, .Caption, .Muted, true)
     }
 }
 
@@ -85,7 +85,9 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
     let offer = offers(peer, w)
     let by = owner(peer, w)
     let ip = peer.ips.get(0) ?? ""
-    let sample: Option<grayscale.Sample> = if s.view is .Directory { .None } else { w.traffic.now(peer.id) }
+    let address = id.child("address")
+    let copying = v.is_hovered(address) || (t.held == side && t.button == address)
+    let sample: Option<grayscale.Sample> = if c.amount > 0.0 && (!(s.view is .Directory) || grayscale.talking(peer)) { w.traffic.now(peer.id) } else { .None }
     let (down, up) = if s.view is .Totals { (grayscale.volume(peer.received), grayscale.volume(peer.sent)) }
         else if sample is .Some(now) { (grayscale.speed_words(now.down), grayscale.speed_words(now.up)) }
         else { ("", "") }
@@ -101,20 +103,20 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
             v.row("owner", ui.Box { w: .Fixed(c.owner), pad: ui.Insets { right: GAP } }) { mut v => t.short_name(mut v, "words", by, .Fact, .Muted, c.owner - GAP) }
         }
         if c.address > 0.0 {
-            let button = id.child("address")
             let copied = !ip.is_empty() && w.copied == ip
-            v.row("address", ui.Box { w: .Fixed(c.address), h: .Fixed(30.0), align: .Center, style: v.style(t.pressable(button)) }) { mut v =>
+            v.row("address", ui.Box { w: .Fixed(c.address - 8.0), h: .Fixed(30.0), align: .Center, gap: 4.0, style: v.style(t.pressable(address)) }) { mut v =>
                 if ip.is_empty() { return }
                 v.on_click(.Ask(.Copy(ip.clone())))
-                v.describe(0, "Copy $ip")
-                let over = v.is_hovered(button)
-                t.line(mut v, "ip", ip, .Code, if over { .Accent } else { .Secondary })
-                if copied { t.icon(mut v, "check", .Check, 16.0, t.c.success) }
+                v.describe(0, if copied { "Copied $ip" } else { "Copy $ip" })
+                t.cell(mut v, "ip", c.address - GAP - 20.0, ip, .Code, if copying { .Accent } else { .Secondary })
+                if copied || copying { t.copy_icon(mut v, address, copied) }
             }
-            if !ip.is_empty() { row_input(side, button, mut v) }
+            if !ip.is_empty() { row_input(id, side, address, s.pointed, mut v) }
+            v.spacer("gutter", .Fixed(8.0), .Fixed(1.0))
         }
         if c.path > 0.0 {
             v.row("path", ui.Box { w: .Fixed(c.path), align: .Center, gap: 6.0 }) { mut v =>
+                if c.delay == 0.0 && path.is_empty() && !delay.is_empty() { t.line(mut v, "delay", delay, .Fact, .Muted); return }
                 if !grayscale.talking(peer) || path.is_empty() { t.line(mut v, "status", path, .Fact, .Muted); return }
                 let direct = peer.route is .Direct(_)
                 t.icon(mut v, "icon", if direct { .Direct } else { .Relay }, 17.0, if direct { t.c.success } else { t.c.warning })
@@ -132,25 +134,25 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
                 if sample is .Some(_) { t.trend(mut v, "line", ui.Size { w: c.trend - GAP, h: 22.0 }, w.traffic, peer.id, span, grayscale.Trend { both: true }) }
             }
         }
-        if !(s.view is .Directory) {
-            t.cell(mut v, "down", AMOUNT, down, .Fact, .Secondary, true)
-            t.cell(mut v, "up", AMOUNT, up, .Fact, .Secondary, true)
-        }
+        t.cell(mut v, "down", c.amount, down, .Fact, .Secondary, true)
+        t.cell(mut v, "up", c.amount, up, .Fact, .Secondary, true)
         v.stack("main", ui.Box.fixed(MORE, grayscale.TABLE_ROW)) { mut v =>
             v.stack("side", ui.Box { h: .Fill }) { mut v =>
                 if pointed || focused || picked || t.open == side { signs(peer, w, t, id, side, picked, mut v) }
-                if t.open.is_none() && t.held != side.child("buttons") && !v.hover_within(side) && (pointed || (focused && !v.hover_within(row_list()))) {
+                if s.preview == id && !copying && t.held != side.child("buttons") && (v.is_hovered(id) || (focused && !v.hover_within(row_list()))) {
                     peek(peer, by, w, offer, c, above, t, mut v)
                 }
             }
         }
     }
     v.on_right_click(.Ask(.Unfold { menu: side, first: 0, back: id }))
-    row_input(side, ui.Id.none(), mut v)
+    row_input(id, side, ui.Id.none(), s.pointed, mut v)
 }
 
-priv fn row_input(side: ui.Id, button: ui.Id, mut v: ui.View<Msg>) {
+priv fn row_input(id: ui.Id, side: ui.Id, button: ui.Id, pointed: ui.Id, mut v: ui.View<Msg>) {
     v.on_input { move e => match e.kind {
+        .Move if pointed != id => .Send(.Point(id))
+        .Leave if button.is_none() && pointed == id => .Send(.Point(ui.Id.none()))
         .Text(text) => .Send(.Type(text.clone()))
         .Focus => .Send(.Ask(.Hold { id: side, button }))
         .Blur => .Send(.Ask(.Release))

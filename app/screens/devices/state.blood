@@ -63,7 +63,8 @@ pub struct State {
     pub whose: Whose = .Anyone
     pub order: Order = .Activity
     pub view: View = .Directory
-    pub pointed: bool = false
+    pub pointed: ui.Id = ui.Id.none()
+    pub preview: ui.Id = ui.Id.none()
     pub unfolded: bool = false
     pub chosen: Option<str> = .None
     pub cursor: Option<str> = .None
@@ -91,7 +92,7 @@ pub enum Msg {
     Unfold
     Sort { order: Order }
     View { view: View }
-    Point { over: bool }
+    Point { row: ui.Id }
     Choose { device: str }
     Close
     Step { by: i64 }
