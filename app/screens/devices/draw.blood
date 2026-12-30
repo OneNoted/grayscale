@@ -64,7 +64,7 @@ priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: [f32
                 }
             }
         }
-        v.col("track", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0 + 16.0) }) { mut v =>
+        v.col("track", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0 + w.lane()) }) { mut v =>
             t.scrollbar(mut v, height, grayscale.TABLE_ROW * s.list.len().to_f32(), offset) { dy => .Scroll(dy) }
         }
     }

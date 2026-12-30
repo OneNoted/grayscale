@@ -45,7 +45,7 @@ fn draw_navigation(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
 priv fn draw_rail_top(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     let width = MENU_WIDTH - RAIL - PAD
     v.row("top", ui.Box { h: .Fixed(PAD + RAIL_TOP), pad: ui.Insets { left: PAD, top: PAD, right: PAD }, gap: REACH }) { mut v =>
-        draw_connection(w, ways, t, b, mut v)
+        draw_connection(w, ways, t, b, true, mut v)
         v.col("names", ui.Box { gap: 4.0, pad: ui.Insets { top: 1.0 } }) { mut v =>
             let name = shortened(mut v, w.tailnet_name(), Type.Label.font(), width)
             t.quiet_act(mut v, "account", name, .Label, .Ask(.Go(.Accounts)))
@@ -145,7 +145,7 @@ fn draw_bar(s: State, ways: Vec<Item>, t: Theme, height: f32, mut v: ui.View<Msg
                         let over = v.is_hovered(route_id) || t.held == v.scope_id()
                         let ink: Ink = if over || open { .Text } else if w.exit_choice() is .Direct { .Secondary } else { w.way_ink() }
                         v.row("button", ui.Box { h: .Fill, gap: 4.0, align: .Center, style: v.style(t.bare(route_id)) }) { mut v =>
-                            way_keys(ways, open, "$route, choose an exit node", mut v)
+                            way_keys(ways, route_id, open, "$route, choose an exit node", mut v)
                             if !small { t.icon(mut v, "icon", .Exit, 16.0, t.ink(ink)) }
                             t.line(mut v, "title", route, .Fact, ink)
                             t.icon(mut v, "arrow", .ChevronDown, 12.0, t.ink(ink))

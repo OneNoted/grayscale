@@ -37,7 +37,7 @@ pub fn Theme.value_button<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, va
     takes_ring(mut v, t.rolls)
 }
 
-pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, width: f32, items: Vec<Item>) {
+pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, width: f32, items: Vec<Item>, tip: Side = .AboveRight) {
     let menu = v.scope_id().child(key)
     let id = menu.child("button")
     let open = t.open == menu
@@ -51,7 +51,7 @@ pub fn Theme.more<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str,
             t.icon(mut v, "icon", .More, 18.0, if over || open { t.c.text } else { t.c.muted })
         }
         takes_ring(mut v)
-        if (over || t.held == menu) && t.open.is_none() { t.tip(mut v, name, .AboveRight, size, size) }
+        if (over || t.held == menu) && t.open.is_none() { t.tip(mut v, name, tip, size, size) }
         t.menu_from(mut v, menu, .Right, width, size + 2.0, items)
     }
 }

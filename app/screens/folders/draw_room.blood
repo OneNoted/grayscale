@@ -90,7 +90,7 @@ priv fn draw_rows(room: Room, s: State, f: grayscale.files.State, w: grayscale.W
                 v.col_at("row", i, ui.Box { h: .Fixed(room.rows[i].height(room.tile)) }) { mut v => draw_slot(room, room.rows[i], s, f, w, t, width, cells, mut v) }
             }
         }
-        v.col("bar", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0 + 16.0) }) { mut v => t.scrollbar(mut v, height, room.top_of(room.rows.len()), ui.engine.points(room.list.offset())) { dy => .Scroll(dy) } }
+        v.col("bar", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0 + w.lane()) }) { mut v => t.scrollbar(mut v, height, room.top_of(room.rows.len()), ui.engine.points(room.list.offset())) { dy => .Scroll(dy) } }
     }
 }
 

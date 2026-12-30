@@ -38,7 +38,7 @@ priv fn draw_sidebar(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
             }
             draw_foot(s, t, b, mut v)
         }
-        v.col("top", ui.Box { h: .Fixed(PAD + top), pad: ui.Insets { left: PAD, right: PAD, top: PAD } }) { mut v => draw_connection(s.world, ways, t, b, mut v) }
+        v.col("top", ui.Box { h: .Fixed(PAD + top), pad: ui.Insets { left: PAD, right: PAD, top: PAD } }) { mut v => draw_connection(s.world, ways, t, b, false, mut v) }
     }
 }
 
@@ -128,7 +128,7 @@ fn open_ways(ways: Vec<Item>, back: ui.Id) -> Ask {
 priv const NAMES: f32 = 46.0
 priv const ROOM: f32 = WIDE - NAMES - 46.0
 
-priv fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.View<Msg>) {
+fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, named: bool, mut v: ui.View<Msg>) {
     let on = w.is_on()
     let power = if on { "Disconnect Tailscale" } else { "Connect Tailscale" }
     let name = w.tailnet_name()
@@ -151,7 +151,7 @@ priv fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.V
         v.col("place", ui.Box { pad: ui.Insets { top: between(b.open, 2.0, 13.0), left: lead } }) { mut v => t.mark(mut v, "disc", size, w.journey().glow()) }
         let pad = if b.folded { ui.Insets { top: 37.0, left: 2.0 } } else { ui.Insets { top: 17.0, left: WIDE - 40.0 } }
         v.col("power", ui.Box { pad }) { mut v => t.toggle(mut v, "switch", power, on, w.switch_phase(), .Ask(.Connect(!on))) }
-        draw_way_button(w, ways, t, b, mut v)
+        draw_way_button(w, ways, t, b, named, mut v)
         if !ways.is_empty() {
             let hook = ui.Insets { left: if b.folded { SLIM + PAD + 14.0 } else { NAMES - REACH }, top: if b.folded { 0.0 } else { TOP - 5.0 } }
             v.col("hook", ui.Box { pad: hook }) { mut v =>
@@ -162,7 +162,7 @@ priv fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.V
             let long = v.measure_text(name, Type.Label.font()) > ROOM
             t.tip(mut v, if long { "$name, Accounts" } else { "Accounts" }, .Beside, b.w, 34.0)
         }
-        if v.is_hovered(v.scope_id().child("power").child("switch")) || t.held == v.scope_id().child("power") { t.tip(mut v, power, .Beside, b.w, if b.folded { 96.0 } else { TOP }) }
+        if !named && (v.is_hovered(v.scope_id().child("power").child("switch")) || t.held == v.scope_id().child("power")) { t.tip(mut v, power, .Beside, b.w, if b.folded { 96.0 } else { TOP }) }
     }
 }
 
@@ -180,9 +180,9 @@ priv fn draw_way(w: World, t: Theme, switches: bool, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_way_button(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.View<Msg>) {
+priv fn draw_way_button(w: World, ways: Vec<Item>, t: Theme, b: Bar, named: bool, mut v: ui.View<Msg>) {
     if ways.is_empty() { return }
-    let id = via_button()
+    let id = v.scope_id().child("reach").child("button")
     let open = t.open == via_menu()
     let over = v.is_hovered(id)
     let way = if w.exit_choice() is .Direct { "Choose an exit node" } else { "via ${exits.now(w).title}" }
@@ -190,18 +190,17 @@ priv fn draw_way_button(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.V
     v.col("reach", ui.Box { pad }) { mut v =>
         let style = v.style(ui.Style { pad: ui.Insets.zero(), ..t.bare(id) })
         v.row("button", ui.Box { w: .Fixed(if b.folded { SLIM } else { ROOM + REACH * 2.0 }), h: .Fixed(if b.folded { 30.0 } else { 22.0 }), align: .Center, style }) { mut v =>
-            way_keys(ways, open, "${w.tailnet_name()}, $way", mut v)
+            way_keys(ways, id, open, "${w.tailnet_name()}, $way", mut v)
             if b.folded { draw_badge(w, t, over || open, mut v) }
         }
         takes_ring(mut v)
     }
-    if (over || t.held == v.scope_id().child("reach")) && !open { t.tip(mut v, way, .Beside, b.w, if b.folded { RAIL_TOP * 2.0 - 30.0 } else { TOP + 22.0 }) }
+    if !named && (over || t.held == v.scope_id().child("reach")) && !open { t.tip(mut v, way, .Beside, b.w, if b.folded { RAIL_TOP * 2.0 - 30.0 } else { TOP + 22.0 }) }
 }
 
-fn way_keys(ways: Vec<Item>, open: bool, label: str, mut v: ui.View<Msg>) {
-    let id = via_button()
-    v.on_click(.Ask(if open { .Shut } else { open_ways(ways, if v.is_hovered(id) { ui.Id.none() } else { id }) }))
-    v.on_key(.Down, ui.Mods {}, .Ask(open_ways(ways, id)))
+fn way_keys(ways: Vec<Item>, id: ui.Id, open: bool, label: str, mut v: ui.View<Msg>) {
+    v.on_click(.Ask(if open { .Shut } else { open_ways(ways, if v.is_hovered(id) { ui.Id.none() } else { via_button() }) }))
+    v.on_key(.Down, ui.Mods {}, .Ask(open_ways(ways, via_button())))
     v.describe(if open { ui.EXPANDED } else { 0 }, label)
 }
 
