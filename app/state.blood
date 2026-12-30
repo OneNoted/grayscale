@@ -4,6 +4,7 @@ pub enum Overlay {
     None
     Palette { state: palette.State }
     Operator
+    Navigation
     Shortcuts
     Confirm { question: Question }
 }
@@ -35,6 +36,7 @@ pub struct State {
     pub toast: Option<Toast> = .None
     pub jobs: Vec<Ticket> = []
     pub clipboard: Option<str> = .None
+    copies: u64 = 0
     pub terminal: str = ""
     pub habits: Vec<Habit> = []
     pub turned: Vec<Turned> = []
@@ -75,7 +77,7 @@ pub enum Msg {
     Steady { w: f32, h: f32 }
     Rest { count: u64 }
     Expire { toast: u64 }
-    Uncopy { text: str }
+    Uncopy { copy: u64 }
     Lapse { hold: u64 }
     Settle { batch: u64 }
     Moor { menu: ui.Id, at: ui.Rect }
@@ -115,7 +117,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Arrived(event) => s.receive(move event, mut cmds)
         .Ask(ask) => {
-            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .FocusSoon(_) | .Hold(_) | .Release | .Unfold { .. } | .Shut | .Roll(_) | .Grip(_)) { s.overlay = .None }
+            if s.overlay is .Palette(_) | .Confirm(_) && !(ask is .Dismiss | .Focus(_) | .FocusSoon(_) | .Hold { .. } | .Release | .Unfold { .. } | .Shut | .Roll(_) | .Grip(_)) { s.overlay = .None }
             s.grant(move ask, mut cmds)
         }
         .Overview(inner) => if overview.update(mut s.overview, move inner) is .Some(ask) { s.grant(ask, mut cmds) }
@@ -130,12 +132,15 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Settings(inner) => if settings.update(mut s.settings, move inner, s.world) is .Some(ask) { s.grant(ask, mut cmds) }
         .Palette(inner) => s.steer(move inner, mut cmds)
         .Resized(info) => {
-            let resized = s.world.window.resized || info.w != s.world.window.w || info.h != s.world.window.h
-            s.world.window = Viewport { w: info.w, h: info.h, scale: info.scale, resized, ..s.world.window }
-            if resized { cmds.after(std.time.millis(STEADY_MS), .Steady { w: info.w, h: info.h }) }
-            s.arrange()
+            let resized = info.w != s.world.window.w || info.h != s.world.window.h
+            let sharper = std.mem.replace(mut s.world.window.scale, info.scale) != info.scale
+            if resized {
+                s.shut(mut cmds)
+                s.resize(info.w, info.h)
+                cmds.after(std.time.millis(STEADY_MS), .Steady { w: info.w, h: info.h })
+            } else if sharper { s.fit() }
+            if info.focused && !s.bell.front && s.choice is .Desktop { s.start_job(.ReadDesktop) }
             s.bell.front = info.focused
-            if info.focused && s.choice is .Desktop { s.start_job(.ReadDesktop) }
         }
         .Steady { w, h } => if s.world.window.w == w && s.world.window.h == h { s.world.window.resized = false }
         .Rest(count) => s.world.traffic.rested = count
@@ -143,7 +148,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .OpenFirst => s.open_first(mut cmds)
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
-        .Uncopy(text) => if s.world.copied == text { s.world.copied = "" }
+        .Uncopy(copy) => if s.copies == copy { s.world.copied = "" }
         .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none(); s.devices.lose_focus() }
         .Settle(batch) => match s.bell.settle_files(batch, s.world, s.files.arriving.any({ file => !file.done })) {
             .Ring(notice) => s.issue(.Ring(move notice))
@@ -171,6 +176,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
                 s.signing_in = s.signing_in && look.who.signed_out
             }
             let was_barred = s.world.accounts is .Barred
+            let top = s.devices.top_device(s.world)
             s.world.arrive(move look, asked, tick)
             if was_barred && s.world.accounts is .Known { .. } && s.overlay is .Operator { s.overlay = .None }
             if someone_else {
@@ -178,7 +184,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
                 s.visit(screen, mut cmds)
             }
             s.follow_exit()
-            s.devices.arrange(s.world)
+            s.devices.refresh(s.world, top)
             s.exits.arrange(s.world)
             s.overview.refresh(s.world)
             if s.world.traffic.starts_sliding(s.shows(.Overview) || (!s.world.traffic.is_calm() && (s.shows(.Network) || (s.shows(.Devices) && s.devices.chosen is .Some(_))))) { cmds.after(std.time.millis(s.world.traffic.slide_ms()), .Rest(s.world.traffic.count)) }
@@ -241,10 +247,17 @@ priv fn State.explain_update(mut s: State, mut cmds: ui.Cmds<Msg>) { s.say("The 
 
 priv fn State.shows(s: State, screen: Screen) -> bool { !s.unseen && s.screen == screen }
 
-fn State.arrange(mut s: State) {
-    s.devices.arrange(s.world)
-    s.exits.arrange(s.world)
-    s.files.arrange(s.world)
+fn State.resize(mut s: State, width: f32, height: f32) {
+    s.world.window = Viewport { w: width, h: height, resized: true, ..s.world.window }
+    s.theme.open = ui.Id.none()
+    if !s.world.is_narrow() && s.overlay is .Navigation { s.overlay = .None }
+    s.fit()
+}
+
+priv fn State.fit(mut s: State) {
+    if s.screen is .Devices { s.devices.fit(s.world, s.devices.list.offset()) }
+    if s.screen is .Exits { s.exits.fit(s.world) }
+    if s.screen is .Files { s.files.fit(s.world) }
     s.folders.arrange(s.world)
 }
 
@@ -254,7 +267,7 @@ priv fn State.make_room(mut s: State) {
     if s.folders.is_viewing() == s.world.window.viewing { return }
     s.world.window.viewing = s.folders.is_viewing()
     s.world.window.resized = false
-    s.arrange()
+    s.fit()
 }
 
 pub fn State.moor(s: State, found: Option<ui.Rect>) -> Option<Msg> {
@@ -407,8 +420,9 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Retry => s.world.link = .Looking
         .Copy(text) => {
             s.world.copied = text.clone()
-            s.clipboard = .Some(text.clone())
-            cmds.after(std.time.millis(1600), .Uncopy(move text))
+            s.clipboard = .Some(move text)
+            s.copies += 1
+            cmds.after(std.time.millis(1600), .Uncopy(s.copies))
         }
         .OpenPage(url) => s.start_job(.OpenPage(move url))
         .OpenTerminal(host) => s.start_job(.OpenTerminal { host: move host, own: s.terminal.clone() })
@@ -452,30 +466,44 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .ShowOperator => s.overlay = .Operator
         .ShowShortcuts => s.overlay = .Shortcuts
         .Dismiss => {
-            if s.overlay is .Confirm(question) { cmds.focus(question.back) } else { s.toast = .None }
+            if s.overlay is .Confirm(question) { cmds.focus(question.back) } else if s.overlay is .Navigation { cmds.focus(navigation_button(s.world)) } else { s.toast = .None }
             s.overlay = .None
         }
         .Focus(id) => cmds.focus(id)
         .FocusSoon(id) => focus_when_shown(id, mut cmds)
-        .Hold(id) => { s.holds += 1; s.theme.held = id }
+        .Hold { id, button } => { s.holds += 1; s.theme.held = id; s.theme.button = button }
         .Grip(at) => s.theme.grip = at
         .Release => cmds.after(std.time.millis(30), .Lapse(s.holds))
         .Unfold { menu, first, back } => {
+            if s.overlay is .Navigation { s.overlay = .None }
             s.theme.open = menu
+            s.theme.moored = ui.Id.none()
+            s.theme.menu_offset = first.to_f32() * MENU_ROW
             s.theme.held = ui.Id.none()
             s.opener = back
-            if !back.is_none() { focus_when_shown(menu_item_id(menu, first), mut cmds) }
+            if !back.is_none() { cmds.focus(menu_item_id(menu, first)) }
         }
+        .MenuAt { at, offset } => {
+            s.theme.menu_offset = offset
+            cmds.focus(menu_item_id(s.theme.open, at))
+        }
+        .ScrollMenu(offset) => s.theme.menu_offset = offset
         .Shut => s.shut(mut cmds)
         .Choose(chosen) => {
             s.shut(mut cmds)
             s.grant(chosen.get(), mut cmds)
         }
-        .Fold => if !s.world.is_narrow() {
+        .Fold => if s.overlay is .Navigation {
+            s.grant(.Dismiss, mut cmds)
+        } else if s.world.is_narrow() {
+            s.theme.open = ui.Id.none()
+            s.overlay = .Navigation
+            cmds.focus(navigation_link(s.screen))
+        } else {
             s.world.window.folded = !s.world.window.folded
             s.world.window.resized = false
             s.theme.open = ui.Id.none()
-            s.arrange()
+            s.fit()
             s.issue(.RememberFold(s.world.window.folded))
         }
         .Change(edit) => if s.world.prefs() is .Some(prefs) && !s.world.is_changing(edit) { s.start_job(.Change { undo: undoing(prefs, edit), edit: move edit }) }
@@ -577,11 +605,12 @@ pub fn State.dress(mut s: State, move tones: Option<Tones>) {
 }
 
 priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
+    if s.overlay is .Navigation { s.overlay = .None }
     s.screen = screen
+    if screen is .Devices { s.devices.lose_focus(); s.devices.fit(s.world, s.devices.list.offset()) }
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
     if screen is .Exits { s.exits.visit(s.world, s.habits) }
-    if screen is .Devices { s.devices.lose_focus() }
     if !(screen is .Settings) { s.settings.typing = .Nothing; s.settings.query = "" }
     s.look(mut cmds)
     if screen is .Exits && !(s.world.journey().has_page()) {

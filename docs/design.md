@@ -17,9 +17,10 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Use the room
 
-- A page fills the space beside the sidebar, with 32 px around it (24 px in a small window). It is never a thin column in a wide window. Above 1600 px of page the content stops growing and stays centred.
-- The page answers one question at the top, in the title: how many devices are online, where you are on the internet, whether anything is public. The line under it says the next most useful thing.
-- Then the thing worth looking at: a graph, a map, a table, pictures. Then the lists. What is dead or gone comes last and folded.
+- At 1300 px and up the sidebar is 220 px wide. From 800 to 1299 it becomes a 64 px rail. Below 800 put navigation across the top, 46 px high or 52 px below 600. Leave out the mark below 420.
+- Use 32 px margins beside the sidebar, 24 beside the rail in smaller windows and 20 below the top bar. Narrow them to 16 below 600 and 12 below 420. Centre the page when its content reaches 1600 px.
+- Lead with the answer someone came for. A warning that needs action comes before a graph or a map. Add a second line only if it says something useful.
+- Count columns from the space left on the page. Devices needs 900 px for the list and details together. When only the details fit, Back returns to the same search, filters and row.
 - Two or three columns when the window allows, one when it doesn't. Everything lines up on the same few edges, also between sections.
 - Most things sit directly on the canvas. One or two soft panels on a page hold what belongs beside the rest, such as the details of a device. A panel has a fill and round corners, never an outline, and never holds another panel.
 - A list where things are compared is a table: names line up, numbers line up on their right edge, and columns that don't fit leave in a fixed order. Table rows are 38 px high, other rows 44 or 48.
@@ -40,10 +41,10 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Connection
 
-- The connection switch stays visible when the sidebar folds. The mark has no action. The tailnet name opens Accounts. The line below it opens the same exit choices as Overview and Ctrl E.
+- Keep the switch, exit choices and search in reach at every width. Only the switch changes the connection. The mark has no action. The tailnet name opens Accounts. Ctrl E opens the exit choices.
 - A map dot shows where to look. Clicking one brings the city into view. Choosing its row changes the route.
 - Show the route Tailscale has confirmed while a new one connects. Keep Local network access above the results, even during a search.
-- Fold the sidebar with its bottom control or Ctrl B. It stays that way next time. In a narrow window it is always folded.
+- Fold the sidebar with its bottom control or Ctrl B. Remember that choice at full width. Ctrl B or the menu button adds labels beside the rail icons. With a top bar, the menu opens under its leftmost button. Escape returns focus to the menu button.
 - A number appears only when something waits for you.
 
 ## Search
@@ -51,9 +52,14 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 - Ctrl K starts with what you can do here. Show current values beside the actions. Enter flips a simple switch in place. If the switch is out of sight, say what changed and offer Undo. Open Settings first when a choice needs explanation or has no Undo.
 - A name or an address should find the same device in Ctrl K and Devices. In Devices, typing from a row starts a search. Tab goes to the row’s actions.
 
+## Actions and focus
+
+- Pointing at an icon and tabbing to it show the same hint. Give an 18 px icon a 30 px target. Copy changes to a check for 1.6 seconds. Leave the value in place.
+- Keep menus inside the window. If the items cannot fit, scroll them under a fixed Close action. Bring the keyboard choice into view. Close the menu as soon as its owner disappears or the window resizes.
+
 ## Motion
 
-- Movement answers what you did and shows where things went: the sidebar folding, a row leaving a list, a menu growing from what you clicked.
+- Movement answers what you did and shows where things went. The sidebar folds, a row leaves a list and a menu grows from what you clicked. Sheets open immediately. With reduced motion or during a resize, menus do too.
 - Hover feedback is instant to appear and quick to leave.
 - With reduced motion, everything arrives in its final place.
 

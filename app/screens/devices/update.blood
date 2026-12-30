@@ -6,12 +6,12 @@ pub fn head_height(w: grayscale.World) -> f32 { w.page_pad() + TOOLS }
 
 pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - head_height(w), grayscale.TABLE_ROW) }
 
-pub fn stands_beside(w: grayscale.World) -> bool { w.page_width() >= 760.0 }
+pub fn stands_beside(w: grayscale.World) -> bool { w.room_width() >= 900.0 }
 
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {
         .Ask(ask) => {
-            if ask is .Hold(id) { s.follow_focus(id, w) }
+            if ask is .Hold { id, .. } { s.follow_focus(id, w) }
             return [move ask]
         }
         .Search(query) => { s.query = move query; s.begin_again(w); return [] }
@@ -57,6 +57,22 @@ priv fn State.begin_again(mut s: State, w: grayscale.World) {
     let _ = s.list.scroll_to(0)
 }
 
+pub fn State.top_device(s: State, w: grayscale.World) -> Option<(str, i64)> {
+    let offset = s.list.offset()
+    if offset == 0 { return .None }
+    for i in s.list.anchor.row..s.lines.len() {
+        if s.lines[i] is .Device(index) { return .Some((w.devices()[index].id.clone(), offset - s.list.rows.top(i))) }
+    }
+    .None
+}
+
+pub fn State.refresh(mut s: State, w: grayscale.World, top: Option<(str, i64)>) {
+    s.arrange(w)
+    if top is .Some((id, within)) && s.row_of(id, w) is .Some(row) {
+        let _ = s.list.scroll_to(s.list.rows.top(s.places[row]) + within)
+    }
+}
+
 pub fn State.arrange(mut s: State, w: grayscale.World) {
     let devices = w.devices()
     let words = grayscale.exits.words_of(s.query)
@@ -79,10 +95,14 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     if count != s.list.len() {
         s.list = ui.VList.from(count, 0, Vec.filled(count, ui.engine.units(grayscale.TABLE_ROW)), Vec.filled(count, false), 0.0, grayscale.TABLE_ROW)
     }
-    s.list.view = ui.engine.units(list_height(w))
-    let _ = s.list.scroll_to(offset)
+    s.fit(w, offset)
     if s.chosen is .Some(id) && s.row_of(id, w) is .None { s.chosen = .None }
     if s.cursor is .Some(id) && s.row_of(id, w) is .None { s.cursor = .None }
+}
+
+pub fn State.fit(mut s: State, w: grayscale.World, offset: i64) {
+    s.list.view = ui.engine.units(list_height(w))
+    let _ = s.list.scroll_to(offset)
 }
 
 priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {

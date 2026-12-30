@@ -52,6 +52,8 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 
 The devices and people in these pictures are made up.
 
+In a narrow window the connection switch, exit node and search move to the top. Press <kbd>Ctrl</kbd> <kbd>B</kbd> to see all the screens, or to fold the sidebar in a wide window. If you have a device open, <kbd>Esc</kbd> takes you back to its row with your search and filters intact.
+
 ### It wears your desktop
 
 Grayscale takes its colours from your [Omarchy](https://omarchy.org) theme or KDE colour scheme and follows when you change it. On other desktops it follows light, dark and your accent colour. A warning always looks like a warning.

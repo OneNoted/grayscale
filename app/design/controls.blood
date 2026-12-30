@@ -95,16 +95,22 @@ pub fn Theme.switch_track<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, slide: f
     }
 }
 
-@inline
-pub fn Theme.copyable<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, copied: str, copy: |str| -> Msg) {
-    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), focus_for: v.scope_id().child(key), ..t.button_style(.Plain, .Ready) })
+pub fn Theme.copyable<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, text: str, copied: str) {
+    let id = v.scope_id().child(key)
+    let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), focus_for: id, ..t.button_style(.Plain, .Ready) })
     let done = copied == text
-    v.row(key, ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style }) { mut v =>
-        v.on_click(copy(text))
-        v.describe(0, if done { "Copied ${text}" } else { "Copy ${text}" })
-        t.line(mut v, "text", text, .Code, .Text)
-        if done { t.word(mut v, "done", "Copied", .Caption, .Success) }
-        t.icon(mut v, "icon", if done { .Check } else { .Copy }, 16.0, if done { t.c.success } else { t.c.muted })
+    v.row(key, ui.Box { min_h: 32.0, gap: 8.0, align: .Center, style }) { mut v =>
+        v.on_click(Msg.asking(.Copy(text.clone())))
+        v.describe(0, if done { "Copied $text" } else { "Copy $text" })
+        t.prose(mut v, "text", text, .Code, .Text)
+        t.copy_icon(mut v, id, done)
     }
-    takes_ring(mut v)
+    holds(mut v, id, t.rolls)
+}
+
+fn Theme.copy_icon<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, done: bool) {
+    v.stack("copy", ui.Box.fixed(16.0, 16.0)) { mut v =>
+        t.icon(mut v, "icon", if done { .Check } else { .Copy }, 16.0, if done { t.c.success } else { t.c.muted })
+        if v.is_hovered(id) || t.held == id { t.tip(mut v, if done { "Copied" } else { "Copy" }, .AboveRight, 16.0, 16.0) }
+    }
 }

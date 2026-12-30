@@ -152,7 +152,7 @@ priv fn entries(s: grayscale.State) -> Vec<Entry> {
     }
     let next = s.choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })
-    if !w.is_narrow() { out.push(Entry { icon: .Panel, title: if w.is_folded() { "Open the sidebar" } else { "Fold the sidebar" }, hint: "Ctrl B", ask: .Fold }) }
+    out.push(Entry { icon: .Panel, title: if w.is_narrow() { "Open navigation" } else if w.is_folded() { "Open the sidebar" } else { "Fold the sidebar" }, hint: "Ctrl B", ask: .Fold })
     out.push(Entry { icon: .External, title: "Open the admin console", hint: "In your browser", ask: .OpenPage(grayscale.ADMIN) })
     out.push(Entry { icon: .Command, title: "Keyboard shortcuts", hint: "Ctrl /", ask: .ShowShortcuts })
     out.push(Entry { icon: .Close, title: "Quit Grayscale", hint: "Ctrl Shift W", also: "exit stop close", ask: .Quit })

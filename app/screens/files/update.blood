@@ -239,6 +239,10 @@ priv fn State.use_folder(mut s: State) -> Vec<grayscale.Ask> {
 
 pub fn State.arrange(mut s: State, w: grayscale.World) {
     s.receivers = s.ranked(w)
+    s.fit(w)
+}
+
+pub fn State.fit(mut s: State, w: grayscale.World) {
     let _ = s.with_picker { mut picker =>
         picker.arrange(pick_height(w))
         []

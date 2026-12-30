@@ -24,8 +24,7 @@ priv fn tile_spot(s: State, subject: Subject, w: grayscale.World) -> Option<Spot
 pub fn draw_viewer(s: State, f: grayscale.files.State, w: grayscale.World, t: grayscale.Theme, grown: f32, mut v: ui.View<Msg>) {
     let .Some(viewer) = s.viewer else { return }
     let subject = viewer.subject()
-    let open = w.eased(mut v, "open", if w.is_folded() { 0.0 } else { 1.0 })
-    let page = w.window.w - grayscale.RAIL - (grayscale.SIDEBAR - grayscale.RAIL) * open
+    let page = w.eased(mut v, "page", w.page_width())
     if !viewer.closing {
         v.key(.Escape, ui.Mods {}, .Eye(.Close))
         if subject.kind is .Picture {

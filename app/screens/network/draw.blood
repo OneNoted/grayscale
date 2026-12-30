@@ -83,7 +83,7 @@ priv fn draw_checks(s: State, w: grayscale.World, t: grayscale.Theme, width: f32
         if s.report is .None && s.check is .Running { draw_waiting(t, mut v) }
         for finding in list {
             draw_finding(finding, narrow, mut v)
-            if finding.key == "lock" && s.lock is .Known(lock) && lock is .On { key, signed, .. } && !signed { t.copy_row(mut v, "key", key, w.copied, width - 16.0) }
+            if finding.key == "lock" && s.lock is .Known(lock) && lock is .On { key, signed, .. } && !signed { t.copyable(mut v, "key", key, w.copied) }
         }
     }
 }
@@ -109,7 +109,7 @@ priv fn draw_finding(finding: Finding, t: grayscale.Theme, mut v: ui.View<Msg>) 
         let lit = v.spring("lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
         let style = v.style(ui.Style { radius: grayscale.RADIUS_ROW, corners: .Squircle, focus_for: id, bg: .Some(t.over_panel().with_alpha(lit)) })
         v.row("row", ui.Box { h: .Fixed(grayscale.TABLE_ROW), gap: 13.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style }) { mut v =>
-            v.on_click(.Ask(.Hold(id)))
+            v.on_click(.Ask(.Hold { id }))
             v.describe(0, "${finding.name}, ${finding.fact}. ${finding.words}")
             t.icon(mut v, "icon", icon, 18.0, t.ink(ink))
             t.word(mut v, "name", finding.name, .Label, .Text)

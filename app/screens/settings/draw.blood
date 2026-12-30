@@ -91,7 +91,7 @@ priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Ch
             let typing = grayscale.Typing { value: port, sample: "UDP port, such as 40000", problem: s.relay_error.clone(), changed: port.trim() != port_text(prefs.relay_port), busy: w.is_changing(.RelayPort(.None)) }
             t.typed_setting(mut v, "relay", title, "Leave it empty to turn it off.", typing, .SaveRelay, .Type(.Nothing)) { move text => .Relay(move text) }
         } else { draw_value("relay", grayscale.Setting { name: title, words }, match prefs.relay_port { .Some(port) => if port == 0 { "Any port" } else { "Port $port" }, .None => "Off" }, .Relay, t, mut v) }
-        .WebAddress => t.copy_row(mut v, "address", title, w.copied, t.column)
+        .WebAddress => t.copyable(mut v, "address", title, w.copied)
         .Updates => t.choice(mut v, "updates", title, words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
         _ => {}
     }

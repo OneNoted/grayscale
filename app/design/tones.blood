@@ -19,6 +19,7 @@ pub struct Tones {
 
 pub const READS: f32 = 5.0
 priv const READS_WELL: f32 = 7.6
+priv const SWITCH_CONTRAST: f32 = 3.2
 priv const STEPS: u64 = 40
 
 pub fn brightness(c: ui.Color) -> f32 { c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 }
@@ -143,13 +144,13 @@ pub fn Palette.dressed(t: Tones) -> Palette {
     let warning = settled(listed_tones(t.warn, t.warmer, warnings(t.scheme())), own.warning, YELLOWS, accent, [danger, text], grounds, pole)
     let green = reaching(hex(t.good ?? 0), grounds, READS, pole)
     let success = if t.good is .Some(rgb) && looks_good(green) && (vividness(green) >= COLOURLESS || vividness(hex(rgb)) < COLOURLESS) { green } else { reaching(own.success, grounds, READS, pole) }
-    let track = reaching(ui.Color.mix_srgb(canvas, ink, 0.24), [canvas, panel], if dark { 1.7 } else { 1.5 }, pole)
+    let track = reaching(ui.Color.mix_srgb(canvas, ink, 0.24), [canvas, panel, raised], SWITCH_CONTRAST, pole)
     Palette {
         canvas, panel, layer, raised, hover, selected, track, text, secondary, muted, accent, success, warning, danger
         pressed: ui.Color.mix_srgb(nearer, ink, if dark { 0.13 } else { 0.09 })
         line: ui.Color.mix_srgb(canvas, ink, 0.14)
         edge: reaching(ui.Color.mix_srgb(canvas, ink, 0.45), [canvas, panel], 3.2, pole)
-        knob: if dark { reaching(secondary, [track], 3.2, pole) } else { hex(0xFFFFFF) }
+        knob: if !dark { hex(0xFFFFFF) } else if contrast(pole, track) < SWITCH_CONTRAST { canvas } else { reaching(secondary, [track], SWITCH_CONTRAST, pole) }
         solid: text, on_solid: canvas
         on_accent: over(accent, canvas, text), on_danger: over(danger, canvas, text)
         focus: reaching(ui.Color.mix_srgb(accent, text, 0.3), [canvas, panel], 3.2, pole)

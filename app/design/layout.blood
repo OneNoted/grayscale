@@ -9,7 +9,7 @@ pub struct Room { pub width: f32, pub pad: f32, pub height: f32 }
 
 pub fn World.room<Msg>(w: World, mut v: ui.View<Msg>) -> Room {
     let bar = w.eased(mut v, "sidebar-width", w.window.w - w.resting_width())
-    let pad = w.eased(mut v, "page-margin", w.page_pad())
+    let pad = w.page_pad()
     Room { width: std.f32.clamp(w.window.w - bar - 2.0 * pad, 1.0, WIDEST), pad, height: w.page_height() }
 }
 
@@ -158,16 +158,19 @@ pub fn at_dots<Msg>(mut v: ui.View<Msg>, name: str, font: ui.Font, width: f32) -
 
 pub fn Theme.copy_fact<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, name: str, value: str, copied: str, width: f32) {
     if value.is_empty() { return }
-    let shown = at_dots(mut v, value, Type.Code.font(), width - LABELS)
+    let shown = at_dots(mut v, value, Type.Code.font(), width - LABELS - 22.0)
     let id = v.scope_id().child(name)
+    let done = copied == value
     let style = v.style(ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, focus_for: id, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.over_panel()), pressed_bg: .Some(t.c.pressed) })
-    v.row(name, ui.Box { style }) { mut v =>
+    v.row(name, ui.Box { min_h: 30.0, pad: ui.Insets.xy(EDGE, 5.0), style }) { mut v =>
         v.on_click(Msg.asking(.Copy(value.clone())))
-        v.describe(0, "Copy $name, $value")
-        if copied == value { t.fact_line(mut v, "copy", name, "Copied", .Small, .Success) }
-        else { t.fact_line(mut v, "copy", name, shown, .Code) }
+        v.describe(0, if done { "Copied $value" } else { "Copy $name, $value" })
+        v.text_box("name", name, .Fixed(LABELS), .Hug, v.style(t.type_style(.Small, .Muted)))
+        t.prose(mut v, "value", shown, .Code, .Secondary)
+        v.spacer("gap", .Fixed(6.0), .Fixed(1.0))
+        t.copy_icon(mut v, id, done)
     }
-    takes_ring(mut v, t.rolls)
+    holds(mut v, id, t.rolls)
 }
 
 pub fn Theme.cell<Msg>(t: Theme, mut v: ui.View<Msg>, key: str, width: f32, words: str, kind: Type, ink: Ink, right: bool = false) {

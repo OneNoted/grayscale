@@ -68,6 +68,7 @@ priv fn State.turns(s: State) -> Vec<(ui.KeyIn, ui.Mods, Msg)> {
 
 priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
     let head = headline(w)
+    if w.top_height() > 0.0 && w.exit_choice() is .Direct { head.title = "Exit nodes"; head.short = "" }
     let busy = w.exit_phase() is .Busy
     if busy {
         head.words = if w.picked() is .Direct { "Turning off the exit node…" } else { "Connecting to ${w.via()}…" }
@@ -87,16 +88,21 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
         head.title = head.short.clone()
         title = v.measure_text(head.title, grayscale.Type.Heading.font()) + 2.0
     }
-    let find = std.f32.clamp(room.width - taken - title - gap, 170.0, FIND)
-    let available = room.width - taken - find - gap
+    let narrow = w.window.w < 600.0
+    let separate = separate_actions(w)
+    let find = if separate { room.width } else if narrow { room.width - taken } else { std.f32.clamp(room.width - taken - title - gap, 170.0, FIND) }
+    let words = if narrow { room.width } else { room.width - taken - find }
+    let available = words - gap
     v.col("head", ui.Box { w: .Fixed(room.width + grayscale.EDGE * 2.0), h: .Fixed(head_height(w)), gap: 4.0, pad: ui.Insets { top: room.pad } }) { mut v =>
-        v.row("title", ui.Box { h: .Fixed(36.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
-            v.row("words", ui.Box { w: .Fixed(room.width - taken - find), gap: 14.0, align: .Center }) { mut v =>
-                v.row("name", ui.Box { w: .Fixed(std.f32.min(title, available)) }) { mut v => t.short_name(mut v, "text", head.title, .Heading, .Text, available) }
-                if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
-            }
-            t.finder(mut v, "find", find, if find < 210.0 { "Find a place" } else { "Country, city or device" }, s.query, s.turns(), .Close, .PressCurrent) { move query => .Search(move query) }
-            if taken < 1.0 { return }
+        let edge = ui.Insets.xy(grayscale.EDGE, 0.0)
+        let bar = if narrow { v.open_col("title", ui.Box { gap: 4.0, pad: edge }) } else { v.open_row("title", ui.Box { h: .Fixed(36.0), align: .Center, pad: edge }) }
+        v.row("words", ui.Box { w: .Fixed(words), h: .Fixed(36.0), gap: 14.0, align: .Center }) { mut v =>
+            v.row("name", ui.Box { w: .Fixed(std.f32.min(title, available)) }) { mut v => t.short_name(mut v, "text", head.title, .Heading, .Text, available) }
+            if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
+        }
+        let tools = if separate { v.open_col("tools", ui.Box { gap: 4.0 }) } else { v.open_row("tools", ui.Box { h: .Fixed(36.0), align: .Center }) }
+        t.finder(mut v, "find", find, if find < 210.0 { "Find a place" } else { "Country, city or device" }, s.query, s.turns(), .Close, .PressCurrent) { move query => .Search(move query) }
+        if taken >= 1.0 {
             let style = v.style(ui.Style { clip_children: taken < wanted, opacity: if wanted > 0.0 { ui.clamp01(taken / wanted) } else { 0.0 } })
             v.row("acts", ui.Box { w: .Fixed(taken + grayscale.REACH), h: .Fixed(28.0), justify: .End, style }) { mut v =>
                 v.row("whole", ui.Box { w: .Fixed(wanted + grayscale.REACH), h: .Fixed(28.0), gap: 9.0, align: .Center, justify: .End }) { mut v =>
@@ -108,15 +114,19 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
                 }
             }
         }
-        v.row("lead", ui.Box { h: .Fixed(20.0), pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.line(mut v, "words", head.words, .Small, head.ink) }
+        v.end(move tools)
+        v.end(move bar)
+        v.row("lead", ui.Box { h: .Fixed(if narrow { 40.0 } else { 20.0 }), pad: edge }) { mut v => t.prose(mut v, "words", head.words, .Small, head.ink) }
         if w.prefs() is .Some(prefs) {
             let vpn = w.uses_vpn()
             let words = if vpn { dns_warning(prefs.allow_lan) } else if w.exit_choice() is .Direct { "Applies next time you use an exit node." } else { "Reach printers and other devices on this network." }
+            let ink: grayscale.Ink = if vpn && prefs.allow_lan { .Warning } else { .Muted }
             v.row("lan", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
                 t.word(mut v, "name", NEAR, .Label, .Text)
                 t.toggle(mut v, "switch", NEAR, prefs.allow_lan, if w.is_changing(.AllowLan(true)) { .Busy } else { .Ready }, .Ask(.Change(.AllowLan(!prefs.allow_lan))))
-                t.line(mut v, "words", words, .Fact, if vpn && prefs.allow_lan { .Warning } else { .Muted })
+                if !narrow { t.line(mut v, "words", words, .Fact, ink) }
             }
+            if narrow { v.row("explain", ui.Box { pad: edge }) { mut v => t.prose(mut v, "words", words, .Fact, ink) } }
         }
     }
 }

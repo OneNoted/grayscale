@@ -85,7 +85,7 @@ priv fn draw_device(s: State, peer: tailscale.Peer, w: grayscale.World, t: grays
     v.on_input { move e => match e.kind {
         .Down { button: .Right, .. } => .Send(.Ask(.Unfold { menu: side, first: 0, back: id }))
         .Text(text) => .Send(.Type(text.clone()))
-        .Focus => .Send(.Ask(.Hold(side)))
+        .Focus => .Send(.Ask(.Hold { id: side }))
         .Blur => .Send(.Ask(.Release))
         .Wheel { dy, .. } => .Send(.Scroll(dy))
         _ => .Pass
@@ -105,7 +105,7 @@ priv fn signs(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, row:
     v.row("buttons", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
         if !peer.ips.is_empty() {
             let done = w.copied == peer.ips[0]
-            t.sign(mut v, "copy", if done { .Check } else { .Copy }, "Copy ${peer.ips[0]}", .Ask(.Copy(peer.ips[0].clone())))
+            t.sign(mut v, "copy", if done { .Check } else { .Copy }, "Copy ${peer.ips[0]}", .Ask(.Copy(peer.ips[0].clone())), .AboveRight)
         }
         t.sign(mut v, "more", .More, "More", .Ask(.Unfold { menu: side, first: 0, back: row }))
     }

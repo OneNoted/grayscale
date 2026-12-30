@@ -30,13 +30,16 @@ fn step_into(mut s: grayscale.State, name: str) needs { tailscale.Daemon, std.sy
 test "the second click of a double click doesn’t press what just opened" {
     let s = received()
     let w = opened(mut s)
-    click(mut w, mut s, 340.0, 180.0)
+    let (x, y) = middle(w, tile_of(s, "a.txt"))
+    click(mut w, mut s, x, y)
     assert s.folders.is_viewing() && s.folders.settling
-    click(mut w, mut s, 1_021.0, 32.0)
+    let save = grayscale.page_id().child("files-space").child("viewing").child("viewer").child("bar").child("acts").child("save")
+    let (save_x, save_y) = middle(w, save)
+    click(mut w, mut s, save_x, save_y)
     assert s.files.saving("a.txt") is .None
     for _ in 0..2 { wait(mut w, mut s) }
     assert !s.folders.settling
-    click(mut w, mut s, 1_021.0, 32.0)
+    click(mut w, mut s, save_x, save_y)
     assert s.files.saving("a.txt") is .Some(_)
 }
 

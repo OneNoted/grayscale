@@ -4,7 +4,7 @@ priv const PAD: f32 = 12.0
 priv const WIDE: f32 = SIDEBAR - PAD * 2.0
 priv const SLIM: f32 = RAIL - PAD * 2.0
 priv const TOP: f32 = 56.0
-priv const RAIL_TOP: f32 = 90.0
+priv const RAIL_TOP: f32 = 94.0
 
 @derive(Copy)
 struct Bar { open: f32, w: f32, folded: bool, link: f32, foot: f32 }
@@ -16,29 +16,33 @@ priv fn bar(w: World, open: f32) -> Bar {
     Bar { open, w: between(open, SLIM, WIDE), folded: w.is_folded(), link: between(open, if short { 32.0 } else { 40.0 }, 36.0), foot: if short { 34.0 } else { 40.0 } }
 }
 
+fn link_column(w: World, top: f32) -> ui.Box {
+    let pad = ui.Insets { left: PAD, right: PAD, top: PAD + top + (if w.is_short() { 4.0 } else { 10.0 }), bottom: PAD }
+    ui.Box { h: .Fill, gap: 2.0, pad }
+}
+
 priv fn draw_sidebar(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
     let b = bar(s.world, s.world.eased(mut v, "open", if s.world.is_folded() { 0.0 } else { 1.0 }))
     let top = between(b.open, RAIL_TOP, TOP)
     v.stack("sidebar", ui.Box { w: .Fixed(b.w + PAD * 2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(t.c.panel) }) }) { mut v =>
-        v.col("links", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets { left: PAD, right: PAD, top: PAD + top + (if s.world.is_short() { 4.0 } else { 10.0 }), bottom: PAD } }) { mut v =>
+        v.col("links", link_column(s.world, top)) { mut v =>
             t.link(mut v, b, "Search", .Search, false, .OpenPalette) { mut v =>
                 v.row("keys", ui.Box { w: .Fixed(WIDE), h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: 10.0 } }) { mut v => t.word(mut v, "words", "Ctrl K", .Note, .Muted) }
             }
             for screen in screens() {
                 if screen is .Accounts { continue }
+                if screen is .Settings { v.spacer("push", .Fill, .Fill) }
                 t.link(mut v, b, screen.title(), screen.icon(), s.screen == screen, .Go(screen)) { mut v =>
-                    if screen is .Files && s.screen != screen { t.count(mut v, b, s.files.waiting().len(), t.c.accent) }
-                    if screen is .Overview && s.world.journey() is .Connected { t.count(mut v, b, s.world.watch.pressing(), t.c.warning) }
+                    t.count(mut v, b, s.waiting(screen), if screen is .Overview { t.c.warning } else { t.c.accent })
                 }
             }
-            v.spacer("push", .Fill, .Fill)
             draw_foot(s, t, b, mut v)
         }
         v.col("top", ui.Box { h: .Fixed(PAD + top), pad: ui.Insets { left: PAD, right: PAD, top: PAD } }) { mut v => draw_connection(s.world, ways, t, b, mut v) }
     }
 }
 
-priv fn Theme.link_style(t: Theme, id: ui.Id, chosen: bool) -> ui.Style {
+fn Theme.link_style(t: Theme, id: ui.Id, chosen: bool) -> ui.Style {
     ui.Style { radius: RADIUS_CONTROL, corners: .Squircle, clip_children: true, bg: .Some(if chosen { t.c.hover } else { ui.Color.clear() }), hover_bg: .Some(if chosen { t.c.hover } else { t.c.hover.with_alpha(0.6) }), pressed_bg: .Some(t.c.hover), focus_for: id }
 }
 
@@ -58,12 +62,18 @@ priv fn Theme.link(t: Theme, mut v: ui.View<Msg>, b: Bar, name: str, icon: Icon,
             if b.open > 0.02 || name != "Search" { extra(mut v) }
         }
         takes_ring(mut v)
-        if b.folded && v.is_hovered(id) { t.tip(mut v, name, .Beside, b.w, b.link) }
+        if b.folded && (v.is_hovered(id) || t.held == v.scope_id()) { t.tip(mut v, name, .Beside, b.w, b.link) }
     }
 }
 
 priv fn Theme.faded(t: Theme, mut v: ui.View<Msg>, key: str, words: str, width: f32, kind: Type, ink: Ink, open: f32) {
     v.text_box(key, words, .Fixed(width), .Fixed(kind.line()), v.style(ui.Style { opacity: open, ..t.type_style(kind, ink) }))
+}
+
+fn State.waiting(s: State, screen: Screen) -> u64 {
+    if screen is .Files && s.screen != screen { return s.files.waiting().len() }
+    if screen is .Overview && s.world.journey() is .Connected { return s.world.watch.pressing() }
+    0
 }
 
 priv fn Theme.count(t: Theme, mut v: ui.View<Msg>, b: Bar, count: u64, fill: ui.Color) {
@@ -79,7 +89,7 @@ priv fn Theme.count(t: Theme, mut v: ui.View<Msg>, b: Bar, count: u64, fill: ui.
     }
 }
 
-priv fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning { .. } || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
+fn World.switch_phase(w: World) -> Phase { if w.turn is .Turning { .. } || w.moving is .Switching { .. } { .Busy } else if w.can_turn() { .Ready } else { .Off } }
 
 pub fn via_menu() -> ui.Id { ui.key("root").child("body").child("sidebar").child("top").child("connection").child("hook").child("via") }
 
@@ -115,8 +125,8 @@ fn open_ways(ways: Vec<Item>, back: ui.Id) -> Ask {
     .Unfold { menu: via_menu(), first: ways.find_index({ item => item.chosen }) ?? 0, back }
 }
 
-priv const NAMES: f32 = 52.0
-priv const ROOM: f32 = WIDE - NAMES - 56.0
+priv const NAMES: f32 = 46.0
+priv const ROOM: f32 = WIDE - NAMES - 46.0
 
 priv fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     let on = w.is_on()
@@ -137,9 +147,9 @@ priv fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.V
             }
         }
         let size = between(b.open, 26.0, 30.0)
-        let lead = between(b.open, (SLIM - 26.0) * 0.5, 10.0)
+        let lead = between(b.open, (SLIM - 26.0) * 0.5, 6.0)
         v.col("place", ui.Box { pad: ui.Insets { top: between(b.open, 2.0, 13.0), left: lead } }) { mut v => t.mark(mut v, "disc", size, w.journey().glow()) }
-        let pad = if b.folded { ui.Insets { top: 37.0, left: 2.0 } } else { ui.Insets { top: 17.0, left: WIDE - 44.0 } }
+        let pad = if b.folded { ui.Insets { top: 37.0, left: 2.0 } } else { ui.Insets { top: 17.0, left: WIDE - 40.0 } }
         v.col("power", ui.Box { pad }) { mut v => t.toggle(mut v, "switch", power, on, w.switch_phase(), .Ask(.Connect(!on))) }
         draw_way_button(w, ways, t, b, mut v)
         if !ways.is_empty() {
@@ -148,11 +158,11 @@ priv fn draw_connection(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.V
                 v.stack("via", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) { mut v => t.menu_from(mut v, via_menu(), .Left, 260.0, 0.0, ways) }
             }
         }
-        if v.is_hovered(id) {
+        if v.is_hovered(id) || t.held == v.scope_id().child("names") {
             let long = v.measure_text(name, Type.Label.font()) > ROOM
             t.tip(mut v, if long { "$name, Accounts" } else { "Accounts" }, .Beside, b.w, 34.0)
         }
-        if v.is_hovered(v.scope_id().child("power").child("switch")) { t.tip(mut v, power, .Beside, b.w, if b.folded { 96.0 } else { TOP }) }
+        if v.is_hovered(v.scope_id().child("power").child("switch")) || t.held == v.scope_id().child("power") { t.tip(mut v, power, .Beside, b.w, if b.folded { 96.0 } else { TOP }) }
     }
 }
 
@@ -176,18 +186,23 @@ priv fn draw_way_button(w: World, ways: Vec<Item>, t: Theme, b: Bar, mut v: ui.V
     let open = t.open == via_menu()
     let over = v.is_hovered(id)
     let way = if w.exit_choice() is .Direct { "Choose an exit node" } else { "via ${exits.now(w).title}" }
-    let pad = if b.folded { ui.Insets { top: RAIL_TOP - 26.0 } } else { ui.Insets { left: NAMES - REACH, top: TOP * 0.5 } }
+    let pad = if b.folded { ui.Insets { top: RAIL_TOP - 30.0 } } else { ui.Insets { left: NAMES - REACH, top: TOP * 0.5 } }
     v.col("reach", ui.Box { pad }) { mut v =>
         let style = v.style(ui.Style { pad: ui.Insets.zero(), ..t.bare(id) })
-        v.row("button", ui.Box { w: .Fixed(if b.folded { SLIM } else { ROOM + REACH * 2.0 }), h: .Fixed(if b.folded { 26.0 } else { 22.0 }), align: .Center, style }) { mut v =>
-            v.on_click(.Ask(if open { .Shut } else { open_ways(ways, if over { ui.Id.none() } else { id }) }))
-            v.on_key(.Down, ui.Mods {}, .Ask(open_ways(ways, id)))
-            v.describe(if open { ui.EXPANDED } else { 0 }, "${w.tailnet_name()}, $way")
+        v.row("button", ui.Box { w: .Fixed(if b.folded { SLIM } else { ROOM + REACH * 2.0 }), h: .Fixed(if b.folded { 30.0 } else { 22.0 }), align: .Center, style }) { mut v =>
+            way_keys(ways, open, "${w.tailnet_name()}, $way", mut v)
             if b.folded { draw_badge(w, t, over || open, mut v) }
         }
         takes_ring(mut v)
     }
-    if over && !open { t.tip(mut v, way, .Beside, b.w, if b.folded { RAIL_TOP * 2.0 - 26.0 } else { TOP + 22.0 }) }
+    if (over || t.held == v.scope_id().child("reach")) && !open { t.tip(mut v, way, .Beside, b.w, if b.folded { RAIL_TOP * 2.0 - 30.0 } else { TOP + 22.0 }) }
+}
+
+fn way_keys(ways: Vec<Item>, open: bool, label: str, mut v: ui.View<Msg>) {
+    let id = via_button()
+    v.on_click(.Ask(if open { .Shut } else { open_ways(ways, if v.is_hovered(id) { ui.Id.none() } else { id }) }))
+    v.on_key(.Down, ui.Mods {}, .Ask(open_ways(ways, id)))
+    v.describe(if open { ui.EXPANDED } else { 0 }, label)
 }
 
 priv fn draw_badge(w: World, t: Theme, over: bool, mut v: ui.View<Msg>) {
@@ -201,38 +216,41 @@ priv fn draw_badge(w: World, t: Theme, over: bool, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_foot(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
-    let folds = !s.world.is_narrow()
-    let height = b.foot + (if folds { b.foot * (1.0 - b.open) } else { 0.0 })
+    let height = b.foot * (2.0 - b.open)
     v.stack("foot", ui.Box { w: .Fixed(b.w), h: .Fixed(height) }) { mut v =>
-        draw_account(s, t, b, folds, mut v)
-        if folds {
-            let size = 18.0 + REACH * 2.0
-            let pad = ui.Insets { left: between(b.open, (SLIM - size) * 0.5, WIDE - size), top: (b.foot - size) * 0.5 + b.foot * (1.0 - b.open) }
-            v.col("fold", ui.Box { pad }) { mut v => t.sign(mut v, "button", .Panel, if b.folded { "Open the sidebar, Ctrl B" } else { "Fold the sidebar, Ctrl B" }, .Ask(.Fold), if b.folded { .Beside } else { .Above }) }
-        }
+        draw_account(s, t, b, mut v)
+        let size = SIGN
+        let pad = ui.Insets { left: between(b.open, (SLIM - size) * 0.5, WIDE - size), top: (b.foot - size) * 0.5 + b.foot * (1.0 - b.open) }
+        let menu = s.world.is_narrow()
+        let label = if menu { "Navigation, Ctrl B" } else if b.folded { "Open the sidebar, Ctrl B" } else { "Fold the sidebar, Ctrl B" }
+        v.col("fold", ui.Box { pad }) { mut v => t.sign(mut v, "button", if menu { .Menu } else { .Panel }, label, .Ask(.Fold), if b.folded { .Beside } else { .Above }) }
     }
 }
 
-priv fn draw_account(s: State, t: Theme, b: Bar, folds: bool, mut v: ui.View<Msg>) {
+priv fn draw_account(s: State, t: Theme, b: Bar, mut v: ui.View<Msg>) {
     let chosen = s.screen is .Accounts
     let id = v.scope_id().child("account").child("go")
-    let width = b.w - (if folds { 36.0 * b.open } else { 0.0 })
+    let width = b.w - 36.0 * b.open
     let (name, known) = s.world.person()
     v.stack("account", ui.Box { w: .Fixed(width), h: .Fixed(b.foot) }) { mut v =>
         v.row("go", ui.Box { w: .Fixed(width), h: .Fixed(b.foot), gap: 10.0, align: .Center, pad: ui.Insets { left: between(b.open, 7.0, 8.0) }, style: v.style(t.link_style(id, chosen)) }) { mut v =>
             v.on_click(.Ask(.Go(.Accounts)))
             v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), if known { "Accounts, ${name}" } else { "Accounts" })
-            if s.world.link is .Looking { t.skeleton(mut v, "avatar", 26.0, 26.0) }
-            else if known { t.avatar(mut v, "avatar", name, 26.0) }
-            else { v.row("nobody", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) } }
+            draw_avatar(s.world, t, name, known, mut v)
             if !(s.world.link is .Looking) { t.faded(mut v, "name", name, 126.0, .Part, if chosen { .Text } else { .Secondary }, b.open) }
         }
         takes_ring(mut v)
-        if b.folded && v.is_hovered(id) { t.tip(mut v, if known { name } else { "Accounts" }, .Beside, b.w, b.foot) }
+        if b.folded && (v.is_hovered(id) || t.held == v.scope_id()) { t.tip(mut v, if known { "Accounts, $name" } else { "Accounts" }, .Beside, b.w, b.foot) }
     }
 }
 
-priv fn World.person(w: World) -> (str, bool) {
+fn draw_avatar(w: World, t: Theme, name: str, known: bool, mut v: ui.View<Msg>) {
+    if w.link is .Looking { t.skeleton(mut v, "avatar", 26.0, 26.0) }
+    else if known { t.avatar(mut v, "avatar", name, 26.0) }
+    else { v.row("nobody", ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center }) { mut v => t.icon(mut v, "icon", .Person, 20.0, t.c.secondary) } }
+}
+
+fn World.person(w: World) -> (str, bool) {
     if w.moving is .Switching { to, .. } { return (to.clone(), true) }
     match w.me() { .Some(me) => (if me.name.is_empty() { me.login.clone() } else { me.name.clone() }, true), .None => ("Accounts", false) }
 }

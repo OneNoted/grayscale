@@ -82,6 +82,7 @@ test "arrows walk the grid by columns and leave it at both ends" {
     items.push(folder("Later"))
     items.push(item("notes.txt"))
     let s = inside(move items)
+    told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 700.0, scale: 1.0 }))
     assert (s.folders.room() ?? grayscale.folders.Room { path: [] }).across == 4
     for (across, down, name) in [
         (0i64, 1i64, "Later"), (0, 1, "p1000.jpg"), (1, 0, "p1001.jpg"), (1, 0, "p1002.jpg"), (0, 1, "p1005.jpg"), (1, 0, "p1005.jpg"), (0, 1, "notes.txt"), (0, 1, "notes.txt")
@@ -477,6 +478,7 @@ test "arrows walk folders side by side, and every kind of file has a plain name"
     let items = [folder("f${10 + i}") for i in 0..5]
     items.push(item("notes.txt"))
     let s = inside(move items)
+    told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 700.0, scale: 1.0 }))
     let .Some(room) = s.folders.room() else { assert false; return }
     assert room.abreast == 3
     for (across, down, name) in [(0i64, 1i64, "f10"), (1, 0, "f11"), (1, 0, "f12"), (0, 1, "f14"), (0, 1, "notes.txt"), (0, -1, "f13"), (0, -1, "f10")] {
