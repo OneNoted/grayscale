@@ -145,3 +145,89 @@ test "Files shows a zero count only after the whole list has been read" {
     wait(mut w, mut s)
     assert w.rect_of(folders).is_some()
 }
+
+fn small() -> ui.WindowInfo { ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} } }
+
+test "a file that wasn’t sent says why on a narrow window and is tried again from the keyboard" {
+    let s = sent(40_000_000)
+    told(mut s, .Ask(.Go(.Files)))
+    told(mut s, .Resized(small()))
+    news(mut s, .Ended { id: 1, ending: .Refused("the device can’t receive files right now") })
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = files_left().child("failed-sends").child("ended-1")
+    let words = w.rect_of(row.child("words").child("detail")) ?? ui.Rect.zero()
+    let again = w.rect_of(row.child("retry")) ?? ui.Rect.zero()
+    assert words.h > grayscale.Type.Fact.line() && words.right() <= again.x && again.right() <= 360.0
+    focused(mut w, mut s, row)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.files.transfers.len() == 1 && s.files.transfers[0].stage is .Queued
+}
+
+test "a long name for the folder of saved files goes below Save all on a narrow window" {
+    for (name, below) in [("Paperwork from the harbour office", true), ("Harbour", false)] {
+        let s = received()
+        s.files.places.saves = "/home/mira/$name"
+        answered(mut s, .Waiting([waiting("tide $i.txt") for i in 100..224u64]))
+        told(mut s, .Resized(small()))
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let folder = w.rect_of(folder_menu_id()) ?? ui.Rect.zero()
+        let all = w.rect_of(files_left().child("save").child("line").child("all")) ?? ui.Rect.zero()
+        assert all.w > 0.0 && folder.w > 0.0 && folder.right() <= 354.0
+        assert (folder.y >= all.bottom()) == below
+    }
+}
+
+test "Tab to More on a shared folder explains only More" {
+    let s = sharing()
+    s.screen = .Files
+    told(mut s, .Files(.Folders(true)))
+    told(mut s, .Resized(small()))
+    s.folders.tailnet = "example.com"
+    s.folders.others = .Ready { shares: [tailscale.RemoteShare { device: "a-server-in-the-harbour-office", name: "tide tables and charts" }], silent: [] }
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = files_left().child("others").child("grid").index(0).child("share-a-server-in-the-harbour-office-tide tables and charts")
+    focused(mut w, mut s, row)
+    wait(mut w, mut s)
+    assert w.rect_of(row.child("words").child("tip")) is .Some(_)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    wait(mut w, mut s)
+    let more = row.child("acts").child("more")
+    assert w.focused() == more.child("button") && w.rect_of(more.child("tip")) is .Some(_)
+    assert w.rect_of(row.child("words").child("tip")) is .None
+}
+
+test "saving a text file keeps its state and Stop whole on a narrow window" {
+    let acts = grayscale.page_id().child("files-space").child("viewing").child("viewer").child("bar").child("acts")
+    let widths: Vec<f32> = []
+    for width in [1100.0f32, 360.0] {
+        let s = at_files([arrived_file("a.txt")])
+        told(mut s, .Files(.Look("a.txt")))
+        for glance in s.folders.running.clone() { if glance.errand is .Read { .. } { came(mut s, glance.errand, .Read(grayscale.folders.Words { text: "Low tide at six.", whole: 16 })) } }
+        told(mut s, .Files(.Save("a.txt")))
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let left = w.rect_of(acts.child("left")) ?? ui.Rect.zero()
+        let stop = w.rect_of(acts.child("stop")) ?? ui.Rect.zero()
+        assert left.w > 0.0 && w.rect_of(acts.child("copy")) is .Some(_) && stop.right() <= width - 14.0
+        widths.push(left.w)
+    }
+    assert widths[0] == widths[1]
+}
+
+test "nothing to pick from fits inside the narrow Send files dialog" {
+    let s = sharing()
+    told(mut s, .Resized(small()))
+    told(mut s, .Files(.Send(.None)))
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.files.search_field())
+    typed_text(mut w, mut s, "no such device in the harbour")
+    wait(mut w, mut s)
+    let panel = ui.key("root").child("files-dialog").child("files").child("place").child("panel")
+    let box = w.rect_of(panel) ?? ui.Rect.zero()
+    let title = w.rect_of(panel.child("body").child("none").child("title")) ?? ui.Rect.zero()
+    assert title.w > 0.0 && title.x >= box.x && title.right() <= box.right()
+}

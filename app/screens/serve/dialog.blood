@@ -47,7 +47,8 @@ priv fn draw_review(s: State, w: grayscale.World, t: grayscale.Theme, changed: b
     let title = if count == 0 { "No shares to stop" } else { "Stop sharing ${grayscale.amount(count, "address", "addresses")}?" }
     v.col("inner", ui.Box { gap: 12.0, pad: ui.Insets.xy(20.0, 20.0) }) { mut v =>
         t.prose(mut v, "title", title, .Title, .Text)
-        if changed { t.prose(mut v, "changed", "The list changed. Only addresses that are still inactive are shown.", .Small, .Warning) }
+        if s.is_blind(w) { t.prose(mut v, "changed", if s.changing { "Grayscale lost contact while stopping these, so it can’t tell yet whether they stopped." } else { "Grayscale can’t check these addresses right now, so nothing was stopped." }, .Small, .Warning) }
+        else if changed { t.prose(mut v, "changed", "The list changed. Only addresses that are still inactive are shown.", .Small, .Warning) }
         if count > 0 {
             v.scroll("addresses", ui.Box { h: .Hug, max_h: std.f32.max(w.window.h - 296.0, 90.0) }) { mut v =>
                 v.col("list", ui.Box { gap: 10.0 }) { mut v =>

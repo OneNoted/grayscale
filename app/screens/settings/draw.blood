@@ -14,7 +14,7 @@ pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Moti
     let split = count == 2 && all.any({ group => group.part.is_left() })
     if !s.query.is_empty() { v.key(.Escape, ui.Mods {}, .EndSearch) }
     let stacked = room.width < 478.0
-    let enter = first_match(all, w, choice, split)
+    let enter = first_match(all, s.typing, w, choice, split)
     grayscale.wide_content(mut v, room, if w.page_height() < 600.0 { 10.0 } else { 18.0 }) { mut v =>
         v.col("header", ui.Box { pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
             let line = if stacked { v.open_col("title", ui.Box { gap: 8.0 }) } else { v.open_row("title", ui.Box { align: .Center }) }
@@ -40,7 +40,7 @@ pub fn draw(s: State, w: grayscale.World, choice: grayscale.Choice, motion: Moti
 
 priv fn Part.column(part: Part, split: bool) -> u64 { if split && !part.is_left() { 1 } else { 0 } }
 
-priv fn first_match(all: Vec<Group>, w: grayscale.World, choice: grayscale.Choice, split: bool) -> Msg {
+priv fn first_match(all: Vec<Group>, typing: Typed, w: grayscale.World, choice: grayscale.Choice, split: bool) -> Msg {
     for group in all {
         let section = section_of(group.part, ["left", "right"][group.part.column(split)])
         for item in group.items {
@@ -48,11 +48,16 @@ priv fn first_match(all: Vec<Group>, w: grayscale.World, choice: grayscale.Choic
                 if item is .Offer && !grayscale.exits.can_offer(prefs) { continue }
                 return .Ask(.Focus(section.child(switch.key)))
             }
+            let typed: Typed = match item { .Name => .Name, .Operator => .Operator, .Relay => .Relay, .NewNetwork => .Route, _ => .Nothing }
+            if !(typed is .Nothing) && typed == typing { return .Ask(.Focus(field_of(typed))) }
             let key = match item {
                 .Name => "name"
                 .Networks => "networks"
+                .Network(route) => route.clone()
                 .Operator => "operator"
                 .Relay => "relay"
+                .WebAddress => "address"
+                .SignsOut => if must_sign_in(w) { "signs-out" } else { continue }
                 .Topic(topic) => std.text.show(topic)
                 .Motion => "motion"
                 .Login => "login"
@@ -82,7 +87,7 @@ priv fn draw_group(s: State, group: Group, w: grayscale.World, choice: grayscale
 
 priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Choice, motion: Motion, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let (title, words) = (item.title(w), item.words(s, w))
-    let hint = if item is .Dns | .Routes | .Relay | .Operator | .Networks | .Stay || item is .Near && !w.uses_vpn() || item is .Topic(.Presence) && w.wishes.presence { std.mem.replace(mut words, "") } else { "" }
+    let hint = if item.rests(s, w) { std.mem.replace(mut words, "") } else { "" }
     match item {
         .Look => { draw_looks(s, choice, t, mut v); return }
         .Motion => {
@@ -108,7 +113,7 @@ priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Ch
         } else { draw_value("name", grayscale.Setting { name: title, words, hint }, if prefs.host_name.is_empty() { "This computer’s own name" } else { prefs.host_name }, .Name, t, mut v) }
         .Operator => if s.typing is .Operator {
             let user = s.operator.clone() ?? prefs.operator.clone()
-            let typing = grayscale.Typing { value: user, sample: "User name on this computer", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
+            let typing = grayscale.Typing { value: user, sample: "User name", changed: user.trim() != prefs.operator, busy: w.is_changing(.Operator("")) }
             t.typed_setting(mut v, "operator", title, words, typing, .SaveOperator, .Type(.Nothing)) { move text => .Operator(move text) }
         } else { draw_value("operator", grayscale.Setting { name: title, words, hint }, if prefs.operator.is_empty() { "Only root" } else { prefs.operator }, .Operator, t, mut v) }
         .SignsOut => draw_signs_out(title, words, w, t, mut v)
@@ -118,11 +123,23 @@ priv fn draw_item(s: State, item: Item, w: grayscale.World, choice: grayscale.Ch
         .Relay => if s.typing is .Relay {
             let port = s.relay.clone() ?? port_text(prefs.relay_port)
             let typing = grayscale.Typing { value: port, sample: "UDP port, such as 40000", problem: s.relay_error.clone(), changed: port.trim() != port_text(prefs.relay_port), busy: w.is_changing(.RelayPort(.None)) }
-            t.typed_setting(mut v, "relay", title, "Leave it empty to turn it off.", typing, .SaveRelay, .Type(.Nothing)) { move text => .Relay(move text) }
+            t.typed_setting(mut v, "relay", title, "An admin has to allow it. Leave it empty to turn it off.", typing, .SaveRelay, .Type(.Nothing)) { move text => .Relay(move text) }
         } else { draw_value("relay", grayscale.Setting { name: title, words, hint }, match prefs.relay_port { .Some(port) => if port == 0 { "Any port" } else { "Port $port" }, .None => "Off" }, .Relay, t, mut v) }
         .WebAddress => t.copyable(mut v, "address", title, w.copied)
         .Updates => t.choice(mut v, "updates", title, words, 196.0, [grayscale.Item { words: mode.1.clone(), chosen: mode.0 == prefs.auto_update, ask: .Change(.AutoUpdate(mode.0)) } for mode in MODES])
         _ => {}
+    }
+}
+
+priv fn Item.rests(item: Item, s: State, w: grayscale.World) -> bool {
+    match item {
+        .Dns | .Routes | .Networks => true
+        .Operator => !(s.typing is .Operator)
+        .Relay => w.prefs() is .Some(prefs) && prefs.relay_port is .None
+        .Stay => !w.wishes.stay
+        .Near => !w.uses_vpn()
+        .Topic(.Presence) => w.wishes.presence
+        _ => false
     }
 }
 
@@ -145,9 +162,11 @@ priv fn draw_value(key: str, about: grayscale.Setting, value: str, what: Typed, 
     t.setting(mut v, key, about.clone(), .Some(.Type(what))) { mut v => t.word(mut v, "value", shown, .Small, .Secondary) }
 }
 
+priv fn must_sign_in(w: grayscale.World) -> bool { w.known.this is .Some(this) && !(grayscale.expiry(w.now, this) is .Later(_)) }
+
 priv fn draw_signs_out(name: str, words: str, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let .Some(this) = w.known.this else { return }
-    let due = !(grayscale.expiry(w.now, this) is .Later(_))
+    let due = must_sign_in(w)
     let press: Option<Msg> = if due { .Some(.Ask(.SignIn)) } else { .None }
     t.setting(mut v, "signs-out", grayscale.Setting { name: name.clone(), words: words.clone(), tail: if due { grayscale.EDGE - grayscale.REACH } else { grayscale.EDGE } }, move press) { mut v =>
         if w.is_running(.SignIn) { t.spinner(mut v, "busy", 16.0, t.c.muted) } else if due { t.act(mut v, "again", "Sign in again", .Label, .Ask(.SignIn)) }

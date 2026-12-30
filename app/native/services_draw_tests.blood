@@ -382,3 +382,32 @@ test "Show folders clears the search and focuses the missing folder on the combi
     assert w.focused() == row && w.rect_of(row).is_some()
     assert !s.serve.searching && w.rect_of(page.child("missing")).is_none()
 }
+
+test "programs are never called unshared while the shares are unknown" {
+    let vite = listening(5173, "vite", .ThisComputer)
+    vite.tcp = true
+    let apps = content("serve").child("main").child("left").child("lists").child("apps")
+    for (unseen, shows) in [(exposure.Unseen.OtherDevices, true), (.ServeEntries, false)] {
+        let s = showing([], exposure.Report { things: [vite.clone()], unseen: [unseen] })
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        assert w.rect_of(apps).is_some() == shows
+    }
+}
+
+test "the keyboard moves to Close when nothing is left to stop" {
+    let s = asked_to_stop([443, 8443])
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let cancel = grayscale.serve.cancel_id("stop")
+    focused(mut w, mut s, cancel)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() != cancel && w.focused() != ui.Id.none()
+    s.serve.shares = .Ready([])
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.serve.dialog is .Stop(true) && changes(s).is_empty()
+    assert w.focused() == cancel
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.serve.dialog is .None
+}

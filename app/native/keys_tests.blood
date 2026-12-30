@@ -1794,3 +1794,95 @@ test "opening operator help from Accounts puts the command within reach of Enter
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.overlay is .None
 }
+
+test "a network is added from a search without losing the field on a short window" {
+    let s = configuring()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.settings.find_field())
+    typed_text(mut w, mut s, "networks you share")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert w.focused() == grayscale.settings.section_of(.Share).child("networks")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    let field = w.rect_of(grayscale.settings.field_of(.Route)) ?? ui.Rect.zero()
+    assert w.focused() == grayscale.settings.field_of(.Route)
+    assert field.h > 0.0 && field.bottom() <= 480.0
+}
+
+test "Enter in the settings search reaches a network, an address and a field being typed in" {
+    let s = configuring()
+    prefer(mut s, tailscale.Prefs { host_name: "workbench", subnets: ["10.1.0.0/16"], web_client: true })
+    let share = grayscale.settings.section_of(.Share)
+    for (query, row) in [("10.1.0.0", share.child("10.1.0.0/16")), (":5252", share.child("address"))] {
+        told(mut s, .Settings(.EndSearch))
+        let w = opened(mut s)
+        focused(mut w, mut s, grayscale.settings.find_field())
+        typed_text(mut w, mut s, query)
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert w.focused() == row
+    }
+    told(mut s, .Settings(.EndSearch))
+    told(mut s, .Settings(.Type(.Name)))
+    let w = opened(mut s)
+    focused(mut w, mut s, grayscale.settings.find_field())
+    typed_text(mut w, mut s, "rename")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert w.focused() == grayscale.settings.field_of(.Name)
+}
+
+test "a setting says what it means while it is on or being changed" {
+    let s = configuring()
+    let stay = grayscale.settings.section_of(.Running, "right").child("stay").child("words").child("detail")
+    let operator = grayscale.settings.section_of(.Share).child("operator").child("words").child("detail")
+    let w = opened(mut s)
+    assert w.rect_of(stay) is .None && w.rect_of(operator) is .None
+    s.world.wishes.stay = true
+    told(mut s, .Settings(.Type(.Operator)))
+    let w = opened(mut s)
+    assert w.rect_of(stay) is .Some(_) && w.rect_of(operator) is .Some(_)
+}
+
+test "closing how to become the operator goes back to what opened it" {
+    let s = connected()
+    belong(mut s, .Barred)
+    s.screen = .Accounts
+    let w = opened(mut s)
+    let how = grayscale.content_id("accounts").child("columns").child("profiles").child("list").child("how")
+    focused(mut w, mut s, how)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.overlay is .Operator(_) && w.focused() != how
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.overlay is .None && w.focused() == how
+}
+
+test "a long tailnet name folds instead of running off a narrow window" {
+    let s = connected()
+    let status = network(.Stopped)
+    status.tailnet = "someone.with.a.long.name@harbour-finch-workshop.example.com"
+    synced(mut s, move status)
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    let inner = grayscale.page_id().child("journey").child("journey").child("inner")
+    assert w.rect_of(inner.child("words").child("title").child("line-2")) is .Some(_)
+    let connect = w.rect_of(inner.child("step").child("connect")) ?? ui.Rect.zero()
+    assert connect.h > 0.0 && connect.bottom() <= 480.0
+}
+
+test "what a message offers stays whole on a narrow window" {
+    let widths: Vec<f32> = []
+    for width in [1100.0f32, 360.0] {
+        let s = connected()
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        told(mut s, .Ask(.Say { words: "Grayscale now keeps running, so it can tell you.", ink: .Accent, offer: .Some(grayscale.Offer { label: "Don’t keep running", icon: .Close, ask: .Dismiss }) }))
+        let number = if s.toast is .Some(toast) { toast.id } else { 0 }
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let offer = w.rect_of(ui.key("root").child("toasts").index(number).child("said").child("way").child("offer")) ?? ui.Rect.zero()
+        assert offer.w > 0.0 && offer.right() <= width - 24.0
+        widths.push(offer.w)
+    }
+    assert widths[0] == widths[1]
+}

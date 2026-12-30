@@ -81,9 +81,9 @@ priv fn draw_failed(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg
         for x in failed {
             let id = x.load.id
             let refused = x.stage is .Over(.Refused(_))
-            t.row(mut v, "ended-$id", grayscale.Row {
-                icon: .Some(if refused { .Failed } else { .Close }), ink: if refused { .Danger } else { .Muted }, name: plain_name(x.load.name), name_type: .Label
-                fact: "To ${x.load.peer}, ${x.fact(false)}", fact_ink: if refused { .Danger } else { .Muted }, value: x.value(), acts: .Always, width
+            t.setting(mut v, "ended-$id", grayscale.Setting {
+                name: plain_name(x.load.name), words: "To ${x.load.peer}${if refused { ":" } else { "," }} ${x.fact(false)}"
+                ink: if refused { .Danger } else { .Muted }, tail: grayscale.EDGE - grayscale.REACH
             }, .Some(.Retry(id))) { mut v => t.act(mut v, "retry", "Try again", .Label, .Retry(id)) }
         }
     }

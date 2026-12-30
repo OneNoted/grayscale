@@ -53,7 +53,7 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
             v.col("select", ui.Box { w: .Fixed(30.0), h: if s.grid { .Fixed(30.0) } else { .Fill }, align: .Center, justify: .Center }) { mut v =>
                 v.on_click(.Select(file.clone()))
                 v.describe(if checked { ui.CHECKED } else { 0 }, "Select $shown")
-                t.check_box(mut v, checked)
+                t.check_box(mut v, checked, check)
                 if on_check && t.open.is_none() { t.tip(mut v, if checked { "Deselect $shown" } else { "Select $shown" }, .BelowLeft, 30.0, 4.0) }
             }
             grayscale.holds(mut v, check)

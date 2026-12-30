@@ -115,8 +115,8 @@ pub fn Theme.copy_icon<Msg>(t: Theme, mut v: ui.View<Msg>, id: ui.Id, done: bool
     }
 }
 
-pub fn Theme.check_box<Msg>(t: Theme, mut v: ui.View<Msg>, checked: bool) {
-    let box = v.style(ui.Style { radius: 4.0, bg: .Some(if checked { t.c.accent } else { t.c.canvas }), border_w: if checked { 0.0 } else { 1.5 }, border: .Some(t.c.muted) })
+pub fn Theme.check_box<Msg>(t: Theme, mut v: ui.View<Msg>, checked: bool, id: ui.Id = ui.Id.none()) {
+    let box = v.style(ui.Style { radius: 4.0, bg: .Some(if checked { t.c.accent } else { t.c.canvas }), border_w: if checked { 0.0 } else { 1.5 }, border: .Some(t.c.muted), focus_for: id })
     v.row("check", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: box }) { mut v =>
         if checked { t.icon(mut v, "icon", .Check, 13.0, t.c.on_accent) }
     }

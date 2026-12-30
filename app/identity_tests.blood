@@ -101,7 +101,7 @@ test "learning which account this is keeps what the person was typing" {
     let s = connected()
     told(mut s, .Serve(.Type("3000")))
     told(mut s, .Settings(.Route("10.9.0.0/16")))
-    told(mut s, .Ask(.ShowOperator))
+    told(mut s, .Ask(.ShowOperator(ui.Id.none())))
     belong(mut s, .Barred)
     assert s.overlay is .Operator(false)
     belong(mut s, .Known { all: [account("a", "example.com")], current: "a" })
@@ -139,4 +139,14 @@ test "signing in elsewhere later never opens the browser by itself" {
     s.jobs.clear()
     synced(mut s, tailscale.Status { backend: .NeedsLogin, auth_url: "https://login.example.com/a/1" })
     assert !asked(s).any { job => job is .OpenPage(_) }
+}
+
+test "closing a dialog leaves the message behind it alone" {
+    let s = connected()
+    told(mut s, .Ask(.Say { words: "Copied.", ink: .Success, offer: .None }))
+    told(mut s, .Ask(.ShowOperator(ui.Id.none())))
+    told(mut s, .Ask(.Dismiss))
+    assert s.overlay is .None && s.toast is .Some(_)
+    told(mut s, .Ask(.Dismiss))
+    assert s.toast is .None
 }

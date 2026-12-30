@@ -298,3 +298,23 @@ test "a window closed in the middle of a resize moves as usual when it is back" 
     told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 700.0, ..ui.WindowInfo {} }))
     assert !s.world.window.resized
 }
+
+test "a row that is gone or scrolled away no longer holds the preview or the order" {
+    let s = grayscale.State {}
+    synced(mut s, busy_network())
+    told(mut s, .Ask(.Go(.Devices)))
+    told(mut s, .Devices(.Show(.Online)))
+    let nas = grayscale.devices.row_id("n2")
+    told(mut s, .Devices(.Point(nas)))
+    synced(mut s, busy_network())
+    assert s.devices.pointed == nas
+    let changed = busy_network()
+    changed.peers[0].online = false
+    synced(mut s, move changed)
+    assert s.devices.pointed.is_none()
+    for leave in [grayscale.Msg.Devices(.Scroll(40.0)), .Devices(.Step(1)), .Seen(false)] {
+        s.devices.pointed = nas
+        told(mut s, leave.clone())
+        assert s.devices.pointed.is_none()
+    }
+}

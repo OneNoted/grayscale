@@ -74,7 +74,8 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
         .Confirm => if s.dialog is .Share(entry) { return s.change(.Add(entry.clone())) }
         .Remove(entry) => return s.change(.Remove([entry]))
         .StopDead(entries) => {
-            if !(s.dialog is .Stop(_)) || s.check_selection(w) || entries != s.selected || entries.is_empty() { return [] }
+            if !(s.dialog is .Stop(_)) { return [] }
+            if s.check_selection(w) || entries != s.selected || entries.is_empty() { return s.refocus() }
             return s.change(.StopIdle { entries: move entries, proc: proc.clone() })
         }
         .Restore(removed) => if removed.any({ gone => s.is_public_port(gone.entry) }) { return s.ask_first(.Restore(move removed), "restore") } else { return s.change(.Restore(move removed)) }
@@ -97,6 +98,12 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
             s.find_tab(w)
         }
         .ShowEmpty => {
+            let groups = s.groups(w)
+            if groups.empty.is_empty() && !groups.gone.is_empty() {
+                let asks = update(mut s, .Show(.Local), w, proc)
+                asks.insert(0, .Go(.Serve)) ?? ()
+                return move asks
+            }
             s.show(.Shares)
             s.reviewing = true
             return [.Go(.Serve), .FocusSoon(s.review_action(w))]
@@ -187,15 +194,22 @@ pub fn State.look(mut s: State, w: grayscale.World, shown: bool) -> Vec<grayscal
 
 pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move answer {
-        .Shares(entries) => { s.shares = .Ready(move entries); let _ = s.check_selection(w) }
+        .Shares(entries) => {
+            s.shares = .Ready(move entries)
+            if s.check_selection(w) { return s.refocus() }
+        }
         .StillIdle(entries) => {
             s.changing = false
             s.selected.retain { entry => entries.contains(entry) }
             if s.dialog is .Stop(_) { s.dialog = .Stop(true) }
+            return s.refocus()
         }
         .Looked(look) => if typed_path(s.draft.words, s.home) is .Some(path) && path == look.path { s.draft.look = move look }
         .Services(all) => s.services = move all
-        .Unread(why) => { s.shares = .Failed(move why); let _ = s.check_selection(w) }
+        .Unread(why) => {
+            s.shares = .Failed(move why)
+            if s.check_selection(w) { return s.refocus() }
+        }
         .Changed { change, entries, removed } => {
             s.changing = false
             s.shares = .Ready(move entries)
@@ -207,7 +221,9 @@ pub fn State.settle(mut s: State, move answer: Answer, w: grayscale.World) -> Ve
         }
         .Refused { change, refusal } => {
             s.changing = false
-            return s.refuse(change, move refusal)
+            let asks = s.refuse(change, move refusal)
+            let _ = s.check_selection(w)
+            return move asks
         }
     }
     []
@@ -221,6 +237,8 @@ priv fn State.report(s: State, change: Change, removed: Vec<tailscale.Removed>, 
         }
         .Restore(back) => {
             let private = [gone.entry.clone() for gone in back if gone.entry.funnel && !s.is_public_port(gone.entry)]
+            let open = [1u64 for gone in back if s.is_public_port(gone.entry)].len()
+            if back.len() > 1 && open > 0 { return [.Say { words: "Sharing ${back.len()} addresses again. Anyone on the internet can open ${if open == 1 { "one" } else { "$open" }} of them.", ink: .Success, offer: .None }] }
             if private.is_empty() { return [.Say { words: "Sharing ${addresses([gone.entry.clone() for gone in back], w)} again.", ink: .Success, offer: .None }] }
             let publish: Option<grayscale.Offer> = if back.len() == 1 { .Some(grayscale.Offer { label: "Make public", icon: .Globe, ask: .Serve(.AskPublish(private[0].clone())) }) } else { .None }
             [.Say { words: "Shared again, only with your tailnet.", ink: .Success, offer: move publish }]

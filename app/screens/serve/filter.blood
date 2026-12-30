@@ -84,6 +84,12 @@ fn State.eligible(s: State, w: grayscale.World) -> Vec<tailscale.Served> {
     s.stops([share.clone() for share in idle if s.matches(share, w)])
 }
 
+pub fn State.refocus(s: State) -> Vec<grayscale.Ask> {
+    if s.dialog is .Stop(_) && s.selected.is_empty() { [.FocusSoon(cancel_id("stop"))] } else { [] }
+}
+
+fn State.is_blind(s: State, w: grayscale.World) -> bool { !(w.journey() is .Connected) || w.watch.failed || !(s.shares is .Ready(_)) }
+
 pub fn State.check_selection(mut s: State, w: grayscale.World) -> bool {
     if s.selected.is_empty() || s.changing { return false }
     let allowed = s.eligible(w)

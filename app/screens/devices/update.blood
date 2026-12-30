@@ -56,7 +56,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             s.query = ""
         }
         .Step(by) => return s.step(by, w)
-        .Scroll(dy) => { let _ = s.list.scroll_by(dy); return [] }
+        .Scroll(dy) => { s.pointed = ui.Id.none(); let _ = s.list.scroll_by(dy); return [] }
     }
     s.begin_again(w)
     [.Focus(field())]
@@ -116,6 +116,7 @@ pub fn State.arrange(mut s: State, w: grayscale.World, held: Map<str, u64> = Map
     s.fit(w, offset)
     if s.chosen is .Some(id) && s.row_of(id, w) is .None { s.chosen = .None }
     if s.cursor is .Some(id) && s.row_of(id, w) is .None { s.cursor = .None }
+    if !s.pointed.is_none() && !s.rows.any({ row => row_id(devices[row].id) == s.pointed }) { s.pointed = ui.Id.none() }
 }
 
 pub fn State.fit(mut s: State, w: grayscale.World, offset: i64) {
@@ -209,6 +210,7 @@ priv fn State.step(mut s: State, by: i64, w: grayscale.World) -> Vec<grayscale.A
         .None => if by > 0 { 0 } else { last }
     }
     let device = w.devices()[s.rows[to.to_u64()]].id
+    s.pointed = ui.Id.none()
     s.cursor = .Some(device.clone())
     if s.chosen is .Some(_) { s.back = .None; s.chosen = .Some(device.clone()) }
     s.show(to.to_u64())

@@ -183,7 +183,7 @@ priv fn State.preview_row(s: State) -> ui.Id {
 
 priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
     if !s.opening.is_empty() { cmds.after(std.time.millis(150), .OpenFirst) }
-    let refresh = event is .Synced { .. } | .Lost { .. } | .Suggested(_) | .Finished { .. }
+    let refresh = event is .Synced { .. } | .Lost { .. } | .Suggested(_)
     match move event {
         .Synced { look, now, asked, tick } => {
             s.world.now = now
@@ -224,6 +224,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         .Lost { error, now } => {
             s.bell.rest()
             s.world.lose(move error, now)
+            if s.serve.check_selection(s.world) { s.grant_all(s.serve.refocus(), mut cmds) }
             s.devices.arrange(s.world)
             s.exits.arrange(s.world)
         }
@@ -231,7 +232,8 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
         .Suggested(device) => { s.world.suggested = move device; s.exits.arrange(s.world) }
         .Finished { ticket, answer, at } => {
             let .Some(job) = s.world.finish(ticket) else { return }
-            if job.is_change() || job is .Accounts(_) { s.world.changed_at = at }
+            if job.is_change() || job is .Accounts(_) { s.world.changed_at = at; refresh = true }
+            if job is .StartAtLogin(_) { refresh = true }
             s.settle(job, answer, at, mut cmds)
             if job.unsettles() { s.survey_again() }
             s.exits.arrange(s.world)
@@ -262,6 +264,7 @@ priv fn State.be_seen(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
     s.bell.front = false
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
+    s.devices.pointed = ui.Id.none()
     if s.toast is .Some(toast) && toast.ink != .Danger { s.toast = .None }
     if !s.bell.files.is_empty() { cmds.after(std.time.millis(FILES_MS), .Settle(s.bell.batch)) }
     if on { s.look(mut cmds) }
@@ -293,7 +296,7 @@ priv fn State.make_room(mut s: State) {
     let shown = s.screen is .Files && !s.world.journey().has_page()
     if !shown { s.folders.rest() }
     else if s.folders.room() is .None {
-        if s.files.folders && !files.is_split(s.world.room_width()) { s.folders.lay([], 0) }
+        if s.files.folders && !files.is_split(s.world.room_width()) { s.folders.set_aside() }
         else { let shelf = s.files.shelf(s.world); s.folders.lay(shelf.laid(), (shelf.tile.w * s.world.window.scale).to_u64()) }
     }
     if s.folders.is_viewing() == s.world.window.viewing { return }
@@ -308,8 +311,9 @@ pub fn State.moor(mut s: State, found: Option<ui.Rect>) -> Option<Msg> {
     if s.theme.moored == s.theme.open && s.theme.mooring == at { .None } else { .Some(.Moor { menu: s.theme.open, at }) }
 }
 
-priv fn State.show_operator(mut s: State, refused: bool, mut cmds: ui.Cmds<Msg>) {
+priv fn State.show_operator(mut s: State, refused: bool, back: ui.Id, mut cmds: ui.Cmds<Msg>) {
     s.shut(mut cmds)
+    s.opener = back
     s.overlay = .Operator(refused)
     cmds.focus(ui.key("root").child("operator").child("place").child("panel").child("inner").child("command").child("copy"))
 }
@@ -361,7 +365,7 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
     cmds.focus(ui.Id.none())
     if parts[0] == "palette" { s.grant(.OpenPalette, mut cmds) }
     if parts[0] == "shortcuts" { s.overlay = .Shortcuts(0.0) }
-    if parts[0] == "operator" { s.show_operator(false, mut cmds) }
+    if parts[0] == "operator" { s.show_operator(false, ui.Id.none(), mut cmds) }
     if parts[0] == "sign-out" { s.grant(accounts.ask_to_sign_out(s.world), mut cmds) }
     if Screen.named(parts[0]) is .Some(screen) { s.visit(screen, mut cmds) }
     if parts.len() < 2 { return }
@@ -401,7 +405,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.still_desktop = calm
             s.wear()
         }
-        .Forbidden => s.show_operator(job.is_change(), mut cmds)
+        .Forbidden => s.show_operator(job.is_change(), ui.Id.none(), mut cmds)
         .Elsewhere => {
             s.forget()
             s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
@@ -420,7 +424,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             if inner is .Checked(report) { s.world.take_bearings(report) }
             s.network.settle(inner.clone(), s.world.now)
         }
-        .Surveyed(surveyed) => s.see(surveyed)
+        .Surveyed(surveyed) => { s.see(surveyed); s.grant_all(s.serve.refocus(), mut cmds) }
         .Rang(heard) => s.bell.deaf = !heard
         .Titled(words) => s.keep_title(job, words)
         .Pulses(heard) => {
@@ -524,10 +528,16 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.overlay = .Palette(palette.State.open(s))
             focus_when_shown(palette.field(), mut cmds)
         }
-        .ShowOperator => s.show_operator(false, mut cmds)
+        .ShowOperator(back) => s.show_operator(false, back, mut cmds)
         .ShowShortcuts => s.overlay = .Shortcuts(0.0)
         .Dismiss => {
-            if s.overlay is .Confirm(question) { cmds.focus(question.back) } else if s.overlay is .Navigation { cmds.focus(navigation_button(s.world)) } else { s.toast = .None }
+            match s.overlay {
+                .Confirm(question) => cmds.focus(question.back)
+                .Navigation => cmds.focus(navigation_button(s.world))
+                .Operator(_) => if !s.opener.is_none() { cmds.focus(s.opener) }
+                .None => s.toast = .None
+                _ => {}
+            }
             s.overlay = .None
         }
         .Focus(id) => cmds.focus(id)

@@ -420,3 +420,62 @@ test "the last known Funnel can only describe past access after contact is lost"
     assert headed(s) == "localhost:3000 was public"
     assert led(s).contains("could open it without signing in")
 }
+
+fn idling(ports: [u64], running: [u64] = []) -> grayscale.State {
+    let things: Vec<exposure.Thing> = []
+    let entries: Vec<tailscale.Served> = []
+    for port in ports {
+        let entry = shared(port, "/", false)
+        things.push(exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: entry.url(), listens: port }, behind: .None }, reach: .Tailnet, about: exposure.About { life: if running.any({ other => other == port }) { .Running } else { .Nothing } } })
+        entries.push(move entry)
+    }
+    showing(entries, report_of(things))
+}
+
+fn asked_to_stop(ports: [u64]) -> grayscale.State {
+    let s = idling(ports)
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    told(mut s, .Serve(.AskStop))
+    move s
+}
+
+test "nothing stays checked when contact is lost, and nothing can be stopped then" {
+    let s = asked_to_stop([443, 8443])
+    let checked = s.serve.selected.clone()
+    assert checked.len() == 2 && s.serve.dialog is .Stop(false)
+    lost(mut s, .Offline)
+    assert s.serve.selected.is_empty() && s.serve.is_blind(s.world)
+    told(mut s, .Serve(.StopDead(checked)))
+    assert changes(s).is_empty()
+}
+
+test "a refused stop never leaves a share checked that runs again" {
+    let s = asked_to_stop([443, 8443])
+    told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
+    let job = changes(s)[0].clone()
+    let .Serve(.Change { change, .. }) = job else { assert false; return }
+    s.world.watch.exposed = idling([443, 8443], [443]).world.watch.exposed.clone()
+    finished(mut s, job, .Serve(.Refused { change: change.clone(), refusal: .Said("Tailscale isn’t answering.") }))
+    assert s.serve.selected == [shared(8443, "/", false)]
+}
+
+fn amounts(s: grayscale.State) -> Vec<str> { [step.amount() for step in s.serve.steps(s.serve.groups(s.world), s.world)] }
+
+test "a number is only exact when everything could be checked" {
+    assert amounts(showing([shared(443, "/", true)], report_of([])))[0] == "1"
+    assert amounts(showing([shared(443, "/", true)], report_of([tunnelling()])))[0] == "1 or more"
+    assert amounts(showing([], report_of([tunnelling()])))[0] == "Unknown"
+    assert amounts(showing([shared(443, "/", false)], report_of([])))[1] == "1"
+    let partly = exposure.Report { things: [], unseen: [.OtherDevices, .OpenPorts] }
+    assert amounts(showing([shared(443, "/", false)], partly))[1] == "1 or more"
+    assert amounts(showing([], partly))[1] == "Unknown"
+}
+
+test "Review on Overview leads to the missing folder when no address is inactive" {
+    let music = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "music", path: "/home/mira/Music" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } }
+    let s = showing([], report_of([music]))
+    s.screen = .Overview
+    told(mut s, .Ask(.Serve(.ShowEmpty)))
+    assert s.screen is .Serve && s.serve.tab is .Local && !s.serve.reviewing
+}

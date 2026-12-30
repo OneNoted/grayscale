@@ -76,7 +76,7 @@ priv fn draw_others(w: grayscale.World, t: grayscale.Theme, width: f32, mut v: u
     t.heading(mut v, "head", if w.me() is .None { "Your accounts" } else { "Other accounts" }, "") { _v => () }
     if w.accounts is .Barred {
         t.remark(mut v, "barred", "Only the Tailscale operator can see the other accounts.")
-        t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator))
+        t.act(mut v, "how", "Become the operator", .Label, .Ask(.ShowOperator(v.scope_id().child("how"))))
         return
     }
     for account in others {

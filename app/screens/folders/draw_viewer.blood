@@ -53,21 +53,26 @@ priv fn draw_bar(viewer: Viewer, subject: Subject, s: State, f: grayscale.files.
     let plain = !(subject.kind is .Picture | .Words) || viewer.fates.contains(key_of(subject.source))
     let stack = !plain && w.page_width() < 660.0
     let place = if plain || subject.kind is .Words { subject.place.clone() } else if viewer.subjects.len() > 1 { "${viewer.at + 1} of ${viewer.subjects.len()}" } else { "" }
+    let load = load_of(subject, f)
+    let going = load is .Some(x) && !x.is_over()
+    let saved = load is .Some(x) && x.stage is .Over(.Saved(_))
+    let gone = !going && !saved && subject.source is .Waiting { name, turn } && !f.holds(name, turn)
     let box = ui.Box { h: .Fixed(BAR), pad: ui.Insets { left: 14.0, right: 14.0 }, style: seen }
     let bar = if stack { v.open_col("bar", box) } else { v.open_row("bar", ui.Box { align: .Center, gap: 16.0, ..box }) }
     v.row("line", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
         t.sign(mut v, "back", .ChevronLeft, "Back", .Eye(.Close), .Below)
         if plain { t.line(mut v, "where", place, .Fact, .Muted) }
         else {
-            let room = w.page_width() - (if stack { 68.0 } else { 460.0 })
+            let room = w.page_width() - (if stack { 68.0 } else if going || saved { 530.0 } else { 460.0 })
             t.short_name(mut v, "name", grayscale.files.plain_name(subject.name), .Name, .Text, room)
         }
     }
     v.row("acts", ui.Box { w: if stack { .Fill } else { .Hug }, h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
         if !plain {
-            if stack { t.line(mut v, "where", place, .Fact, .Muted) }
+            if stack && going && subject.kind is .Words { v.space() }
+            else if stack { t.line(mut v, "where", place, .Fact, .Muted) }
             else if !place.is_empty() { let label = grayscale.shortened(mut v, place, grayscale.Type.Fact.font(), 140.0); t.word(mut v, "where", label, .Fact, .Muted) }
-            t.word(mut v, "weight", grayscale.bytes(subject.size.to_f64()), .Fact, .Muted)
+            if !going && !gone { t.word(mut v, "weight", grayscale.bytes(subject.size.to_f64()), .Fact, .Muted) }
             if viewer.words is .Some(words) && subject.kind is .Words {
                 if w.copied == words.text { t.word(mut v, "done", "Copied", .Label, .Success) }
                 else { t.quiet_act(mut v, "copy", "Copy", .Label, .Ask(.Copy(words.text.clone()))) }
@@ -99,8 +104,12 @@ priv fn opening(path: Vec<str>, s: State) -> grayscale.Ask {
     if s.has_dav { .Files(.Open(tailscale.dav_address(s.at, path))) } else { .OpenPage(tailscale.web_address(s.at, path)) }
 }
 
+priv fn load_of(subject: Subject, f: grayscale.files.State) -> Option<view grayscale.files.Transfer> {
+    match subject.source { .Shared(path) => f.fetching(path), .Waiting { name, turn } => f.try_at(name, turn) }
+}
+
 priv fn draw_save(subject: Subject, s: State, f: grayscale.files.State, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let x = match subject.source { .Shared(path) => f.fetching(path), .Waiting { name, turn } => f.try_at(name, turn) }
+    let x = load_of(subject, f)
     if x is .Some(going) && !going.is_over() {
         t.word(mut v, "left", going.value(), .Fact, .Secondary)
         t.act(mut v, "stop", "Stop", .Label, .Ask(.Files(.Stop(going.load.id))))
@@ -237,7 +246,7 @@ priv fn draw_words(viewer: Viewer, subject: Subject, w: grayscale.World, t: gray
                 for i in shown.first..shown.end {
                     v.row_at("line", i, ui.Box { h: .Fixed(LINE), align: .Center }) { mut v =>
                         if i < viewer.strips.len() { draw_strip(words, viewer.strips[i], 14.0, 20.0, t, mut v) }
-                        else if words.is_cut() { t.word(mut v, "cut", "This is the first 1 MB. Save the file to read the rest.", .Small, .Muted) }
+                        else if words.is_cut() { t.word(mut v, "cut", "Save the file to read the rest.", .Small, .Muted) }
                     }
                 }
             }
