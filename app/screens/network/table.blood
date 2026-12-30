@@ -77,7 +77,7 @@ priv fn draw_table(s: State, w: grayscale.World, t: grayscale.Theme, width: f32,
             labels(cells, t, mut v)
             for i in 0..shown {
                 let peer = w.devices()[rows[i]]
-                connection_row(peer, w, t, cells, span, peer.id == s.pointed, mut v)
+                connection_row(peer, w, t, cells, span, peer.id == s.pointed, .Connection(i), mut v)
             }
         }
         if quiet > 0 || more {
@@ -90,16 +90,15 @@ priv fn draw_table(s: State, w: grayscale.World, t: grayscale.Theme, width: f32,
     }
 }
 
-pub fn connection_row<Msg: grayscale.Asks>(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: Columns, span: grayscale.TimeSpan, pointed: bool, mut v: ui.View<Msg>) {
+pub fn connection_row<Msg: grayscale.Asks>(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, cells: Columns, span: grayscale.TimeSpan, pointed: bool, from: grayscale.Origin, mut v: ui.View<Msg>) {
     let path = w.path_of(peer)
     let now = w.traffic.now(peer.id)
     let down = if now is .Some(sample) { grayscale.speed_words(sample.down) } else { "" }
     let up = if now is .Some(sample) { grayscale.speed_words(sample.up) } else { "" }
     let endpoint = match peer.route { .Direct(address) | .PeerRelay(address) => address.clone(), .Derp(_) | .Idle => "" }
-    let id = v.scope_id().child(peer.id)
     let delay = w.delay(peer)
     let spoken = "${peer.name}, ${w.link(peer)}${if now.is_some() { ", $down from it, $up to it" } else { "" }}"
-    t.table_row(mut v, peer.id, spoken, pointed, Msg.asking(.Inspect { device: peer.id.clone(), back: id })) { mut v =>
+    t.table_row(mut v, peer.id, spoken, pointed, Msg.asking(.Inspect { device: peer.id.clone(), from })) { mut v =>
         if cells.icon > 0.0 { t.icon(mut v, "icon", grayscale.system_icon(peer), cells.icon, t.c.muted) }
         v.col("name", ui.Box { w: .Fixed(cells.name) }) { mut v =>
             t.short_name(mut v, "text", peer.name, .Label, .Text, cells.name)

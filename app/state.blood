@@ -438,11 +438,15 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
     match move ask {
         .Go(screen) => s.visit(screen, mut cmds)
         .Reveal(device) => { s.visit(.Devices, mut cmds); s.devices.reveal(device, s.world) }
-        .Inspect { device, back } => {
-            let from = s.screen
+        .Inspect { device, from } => {
             s.visit(.Devices, mut cmds)
             s.devices.reveal(device, s.world)
-            s.devices.back = .Some((from, back))
+            s.devices.back = .Some(from)
+        }
+        .ReturnTo { from, device } => {
+            s.visit(from.screen(), mut cmds)
+            let id = if from is .Overview { s.overview.resume(device, s.world) } else { s.network.resume(device, from, s.world) }
+            focus_when_shown(id, mut cmds)
         }
         .Connect(on) => if s.world.can_turn() {
             s.world.turn = .Turning { on, landed: .None }

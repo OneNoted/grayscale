@@ -23,7 +23,7 @@ pub fn draw(s: State, w: grayscale.World, network: grayscale.network.State, upda
             }
             v.row("current", ui.Box { gap: 40.0 - 2.0 * grayscale.EDGE, align: .Start }) { mut v =>
                 v.col("busy", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0) }) { mut v =>
-                    let few = s.busy.is_empty() && w.devices().len() <= MOST_BUSY + 1
+                    let few = s.few(w)
                     if !few || grayscale.peak(w.traffic.total) > 0.0 {
                         draw_traffic(s, w, t, width, span, mut v)
                         v.spacer("air", .Fixed(1.0), .Fixed(gap))
@@ -133,8 +133,7 @@ priv fn draw_busy(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
         for peer in w.devices() {
             if w.is_this(peer) { continue }
             let seen = grayscale.seen(w.now, peer)
-            let back = v.scope_id().child(peer.id)
-            t.table_row(mut v, peer.id, "${peer.name}, $seen", false, .Ask(.Inspect { device: peer.id.clone(), back })) { mut v =>
+            t.table_row(mut v, peer.id, "${peer.name}, $seen", false, .Ask(.Inspect { device: peer.id.clone(), from: .Overview })) { mut v =>
                 t.icon(mut v, "system", grayscale.system_icon(peer), 18.0, t.c.muted)
                 t.short_name(mut v, "name", peer.name, .Label, .Text, width - 162.0)
                 t.cell(mut v, "seen", 116.0, seen, .Fact, .Muted, true)
@@ -148,7 +147,7 @@ priv fn draw_busy(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
         grayscale.network.labels(cells, t, mut v)
         for i in 0..shown {
             let .Some(peer) = w.device(s.busy[i]) else { continue }
-            grayscale.network.connection_row(peer, w, t, cells, span, false, mut v)
+            grayscale.network.connection_row(peer, w, t, cells, span, false, .Overview, mut v)
         }
     }
 }

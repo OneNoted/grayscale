@@ -27,7 +27,7 @@ priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size
         v.on_key(.Left, ui.Mods {}, .Mark(s.spots[(at + count - 1) % count].device.clone()))
         v.on_key(.Right, ui.Mods {}, .Mark(s.spots[(at + 1) % count].device.clone()))
         if current == s.pointed {
-            for key in [ui.KeyIn.Enter, .Space] { v.on_key(key, ui.Mods {}, .Ask(.Inspect { device: current.clone(), back })) }
+            for key in [ui.KeyIn.Enter, .Space] { v.on_key(key, ui.Mods {}, .Ask(.Inspect { device: current.clone(), from: .Map })) }
         }
         draw_rings(t, dial, marks, mut v)
         draw_lines(s, w, t, dial, dots, over, mut v)
@@ -44,10 +44,13 @@ priv fn draw_map(s: State, w: grayscale.World, t: grayscale.Theme, size: ui.Size
     }
     v.on_input { move e => match e.kind {
         .Focus => .Send(.Mark(current.clone()))
-        .Blur => .Send(.Point(""))
-        .Move => { let under = device_under(s, dots, e.x, e.y); if under == s.pointed { .Pass } else { .Send(.Point(under)) } }
-        .Leave => if s.pointed.is_empty() { .Pass } else { .Send(.Point("")) }
-        .Down { button: .Left, .. } => { let under = device_under(s, dots, e.x, e.y); if under.is_empty() { .Pass } else { .Send(.Ask(.Inspect { device: under, back })) } }
+        .Blur => .Send(.Mark(""))
+        .Move | .Leave => {
+            let under = if e.kind is .Move { device_under(s, dots, e.x, e.y) } else { "" }
+            let target = if under.is_empty() { s.mark.clone() } else { under }
+            if target == s.pointed { .Pass } else { .Send(.Point(target)) }
+        }
+        .Down { button: .Left, .. } => { let under = device_under(s, dots, e.x, e.y); if under.is_empty() { .Pass } else { .Send(.Ask(.Inspect { device: under, from: .Map })) } }
         _ => .Pass
     } }
 }

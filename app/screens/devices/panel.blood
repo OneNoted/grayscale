@@ -6,7 +6,7 @@ priv const FRESH_NS: i64 = 20_000_000_000
 priv fn draw_alone(s: State, peer: tailscale.Peer, w: grayscale.World, folders: grayscale.folders.State, t: grayscale.Theme, room: grayscale.Room, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
     v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
         v.col("alone", ui.Box { w: .Fixed(room.width + grayscale.EDGE * 2.0), h: .Fill }) { mut v =>
-            v.row("back", ui.Box { h: .Fixed(44.0), align: .End, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.back(mut v, "list", if s.back is .Some(place) { place.0.title() } else { "Devices" }, .Close) }
+            v.row("back", ui.Box { h: .Fixed(44.0), align: .End, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v => t.back(mut v, "list", if s.back is .Some(place) { place.screen().title() } else { "Devices" }, .Close) }
             draw_panel(s, peer, w, folders, t, room.width, span, mut v)
         }
     }

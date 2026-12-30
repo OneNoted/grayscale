@@ -45,9 +45,10 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         }
         .Close => {
             if s.chosen is .Some(id) {
-                let back = (s.cursor ?? id).clone()
+                let device = id.clone()
                 s.chosen = .None
-                if s.back is .Some(place) { return [.Go(place.0), .FocusSoon(place.1)] }
+                if s.back is .Some(from) { return [.ReturnTo { from, device }] }
+                let back = s.cursor ?? device
                 if s.row_of(back, w) is .Some(row) { s.show(row) }
                 return [.Focus(row_id(back))]
             }

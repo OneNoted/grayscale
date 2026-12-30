@@ -68,7 +68,7 @@ pub struct State {
     pub preview: ui.Id = ui.Id.none()
     pub unfolded: bool = false
     pub chosen: Option<str> = .None
-    pub back: Option<(grayscale.Screen, ui.Id)> = .None
+    pub back: Option<grayscale.Origin> = .None
     pub cursor: Option<str> = .None
     pub tags: Vec<(str, u64)> = []
     pub owners: Vec<(u64, str)> = []

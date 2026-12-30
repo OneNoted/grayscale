@@ -22,6 +22,16 @@ pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
 
 pub const MOST_BUSY: u64 = 6
 
+fn State.few(s: State, w: grayscale.World) -> bool { s.busy.is_empty() && w.devices().len() <= MOST_BUSY + 1 }
+
+pub fn State.resume(s: State, device: str, w: grayscale.World) -> ui.Id {
+    let page = grayscale.content_id("overview")
+    if s.few(w) || s.busy.find_index({ id => id == device }) is .Some(at) && at < MOST_BUSY {
+        return page.child("body").child("current").child("busy").child(device)
+    }
+    page.child("header").child("title").child("devices")
+}
+
 pub fn State.refresh(mut s: State, w: grayscale.World) {
     let busy = [(peer.id.clone(), flow(w.traffic.of(peer.id))) for peer in w.devices() if grayscale.talking(peer) && !w.is_this(peer)]
     busy.sort_by { a, b => b.1.cmp(a.1) }
