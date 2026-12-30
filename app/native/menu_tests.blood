@@ -32,14 +32,14 @@ fn unfolded(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, menu: ui.Id)
 }
 
 test "the menu of every share in sight is whole, the first below its row and the last above it" {
-    let s = serving([shared(8000 + i, "/", false) for i in 0..5])
+    let s = serving([shared(8000 + i, "/", false) for i in 0..8])
     s.world.watch.exposed = .Some(report_of([]))
     let w = opened(mut s)
     wait(mut w, mut s)
     let rows = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists").child("shares")
     let window = ui.Size { w: s.world.window.w, h: s.world.window.h }
     let ups: Vec<bool> = []
-    for i in 0..5u64 {
+    for i in 0..8u64 {
         let id = rows.child("share https://$HOST:${8000 + i}/")
         let row = w.rect_of(id) ?? ui.Rect.zero()
         assert row.h == 70.0
@@ -48,4 +48,34 @@ test "the menu of every share in sight is whole, the first below its row and the
         if row.bottom() <= window.h { assert is_inside(panel, window); ups.push(panel.y < row.y) }
     }
     assert ups.len() >= 4 && !ups[0] && ups[ups.len() - 1]
+}
+
+test "the tag menu scrolls to the keyboard choice with Close always in reach" {
+    let status = network(.Running)
+    status.peers[0].tags = ["tag:team-${i + 10}" for i in 0..28u64]
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    let menu = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("whose")
+    let button = menu.child("button")
+    focused(mut w, mut s, button)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
+    w.invalidate()
+    wait(mut w, mut s)
+    let panel = menu.child("menu").child("hang").child("edge").child("panel")
+    let close = panel.child("close").child("act")
+    let start = w.rect_of(close) ?? ui.Rect.zero()
+    assert start.h > 0.0 && is_inside(start, ui.Size { w: 360.0, h: 480.0 })
+    for at in 0..26u64 {
+        press(mut w, mut s, .Down, ui.Mods {})
+        let target = grayscale.menu_item_id(menu, at + 1)
+        let row = w.rect_of(target) ?? ui.Rect.zero()
+        assert w.focused() == target && row.y >= start.bottom() && row.bottom() <= 480.0
+        assert w.rect_of(close) == .Some(start)
+    }
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open.is_none() && s.devices.whose is .Tag(_)
+    assert names(s) == ["nas"]
 }

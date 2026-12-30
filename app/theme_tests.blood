@@ -12,6 +12,15 @@ test "without colour every surface is grey, and warnings and errors are not" {
     }
 }
 
+test "the off switch stands out on the sidebar, the page and a menu" {
+    for scheme in [grayscale.Scheme.Dark, .Light] {
+        for colour in [0.0f32, 1.0] {
+            let c = grayscale.Palette.of(scheme).tinted(colour)
+            for surface in [c.panel, c.canvas, c.raised, c.knob] { assert grayscale.contrast(c.track, surface) >= 3.0 }
+        }
+    }
+}
+
 fn unreadable(c: grayscale.Palette) -> str {
     for ground in [c.canvas, c.panel, c.hover, c.raised, c.selected] {
         if grayscale.contrast(c.text, ground) < 7.0 { return "text" }

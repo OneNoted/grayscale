@@ -6,8 +6,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let (w, h) = (v.width(), v.height())
     if w == s.world.window.w && h == s.world.window.h { draw_window(s, mut v); return }
     let turned = s.clone()
-    turned.world.window = Viewport { w, h, resized: true, ..s.world.window }
-    turned.arrange()
+    turned.resize(w, h)
     draw_window(turned, mut v)
 }
 
@@ -18,13 +17,14 @@ priv fn draw_window(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: canvas }) { mut v =>
         let ways = s.ways_out()
         shortcuts(ways, mut v)
-        v.row("body", ui.Box.fill()) { mut v =>
-            draw_sidebar(s, ways, t, mut v)
-            v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                if s.world.link is .Lost { draw_banner(s, t, mut v) }
-                draw_page(s, ways, t, mut v)
-            }
+        let top = s.world.top_height()
+        let body = if top > 0.0 { v.open_col("body", ui.Box.fill()) } else { v.open_row("body", ui.Box.fill()) }
+        if top > 0.0 { draw_bar(s, ways, t, top, mut v) } else { draw_sidebar(s, ways, t, mut v) }
+        v.col("page", ui.Box.fill()) { mut v =>
+            if s.world.link is .Lost { draw_banner(s, t, mut v) }
+            draw_page(s, ways, t, mut v)
         }
+        v.end(move body)
         draw_overlay(s, t, mut v)
         if s.toast is .Some(toast) { draw_toast(toast, s.world, t, mut v) }
     }
@@ -89,6 +89,7 @@ priv fn draw_overlay(s: State, t: Theme, mut v: ui.View<Msg>) {
     match s.overlay {
         .None => {}
         .Palette(state) => palette.draw(state, s.world, t, mut v)
+        .Navigation => draw_navigation(s, t, mut v)
         .Operator => draw_operator(s, t, mut v)
         .Shortcuts => draw_shortcuts(s, t, mut v)
         .Confirm(question) => draw_question(question, s.world, t, mut v)
@@ -114,7 +115,7 @@ priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
 
 priv const ANYWHERE: [(str, str); 8] = [
     ("Search or run a command", "Ctrl K"), ("Find a device, place or setting", "Ctrl F"), ("Switch exit node", "Ctrl E"), ("Go to a screen", "Ctrl 1, 2, …")
-    ("Fold or open the sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Shift W")
+    ("Navigation or sidebar", "Ctrl B"), ("Close what’s open", "Esc"), ("Show this list", "Ctrl /"), ("Quit Grayscale", "Ctrl Shift W")
 ]
 
 priv const LISTS: [(str, str); 5] = [("Move through it", "Arrows"), ("Open a country", "Right"), ("Open or choose", "Enter"), ("Go back a folder", "Alt Up"), ("Show hidden files to send", "Ctrl H")]

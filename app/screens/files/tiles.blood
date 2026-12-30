@@ -43,7 +43,7 @@ priv fn draw_cell(cell: Cell, s: State, f: grayscale.folders.State, t: grayscale
             }
             v.on_input { move e => match e.kind {
                 .Down { button: .Right, .. } => .Send(.Ask(.Unfold { menu: tile, first: 0, back: id }))
-                .Focus => .Send(.Ask(.Hold(signs)))
+                .Focus => .Send(.Ask(.Hold { id: signs }))
                 .Blur => .Send(.Ask(.Release))
                 _ => .Pass
             } }

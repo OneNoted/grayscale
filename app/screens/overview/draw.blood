@@ -7,6 +7,7 @@ pub fn draw(s: State, w: grayscale.World, ways: Vec<grayscale.Item>, network: gr
     let span = w.span(mut v)
     t.wide_page(mut v, room, title(w), exit.words, gap, { mut v =>
         if w.exit_phase() is .Busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
+        if w.top_height() > 0.0 { return }
         let name = if exit.choice { grayscale.shortened(mut v, exit.title, grayscale.Type.Label.font(), 142.0) } else { "No exit node" }
         t.value(mut v, "exit", grayscale.Value { words: name, kind: .Label, ink: if exit.choice { w.way_ink() } else { .Secondary }, name: "Exit node", icon: .Some(.Exit) }, .Right, 260.0, ways)
     }) { mut v =>

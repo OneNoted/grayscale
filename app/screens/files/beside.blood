@@ -51,7 +51,7 @@ priv fn draw_spot(spot: Spot, t: grayscale.Theme, width: f32, in_panel: bool, mo
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Right, .. } => if has_menu { .Send(.Ask(.Unfold { menu: id, first: 0, back: id })) } else { .Pass }
-        .Focus => .Send(.Ask(.Hold(acts)))
+        .Focus => .Send(.Ask(.Hold { id: acts }))
         .Blur => .Send(.Ask(.Release))
         _ => .Pass
     } }

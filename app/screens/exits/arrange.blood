@@ -15,7 +15,16 @@ priv fn Country.count(c: Country) -> u64 {
 
 priv fn Country.holds(c: Country, node: u64) -> bool { c.cities.any { city => city.nodes.contains(node) } }
 
-pub fn head_height(w: grayscale.World) -> f32 { w.page_pad() + 80.0 + (if w.saved is .Some(_) { 36.0 } else { 0.0 }) }
+fn separate_actions(w: grayscale.World) -> bool {
+    w.window.w < 600.0 && !(w.picked() is .Direct) && w.trouble() is .Some(trouble) && !(trouble.way is .Straight)
+}
+
+pub fn head_height(w: grayscale.World) -> f32 {
+    let narrow = w.window.w < 600.0
+    let controls: f32 = if separate_actions(w) { 72.0 } else if narrow { 40.0 } else { 0.0 }
+    let lan: f32 = if w.saved is .None { 0.0 } else if narrow { 76.0 } else { 36.0 }
+    w.page_pad() + (if narrow { 100.0 } else { 80.0 }) + controls + lan
+}
 
 pub fn list_height(w: grayscale.World) -> f32 { std.f32.max(w.page_height() - head_height(w), grayscale.TABLE_ROW) }
 
@@ -23,7 +32,6 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     let words = words_of(s.query)
     let countries = by_place(w.servers(), [i for i in 0..w.servers().len()])
     s.towns = towns(w, countries)
-    s.settle_spots(w)
     if !s.pointed.is_empty() && !s.towns.any({ town => town.key() == s.pointed }) { s.pointed = "" }
     let rows: Vec<Row> = []
     if w.trouble() is .Some(trouble) && !(trouble.way is .Straight) { rows.push(.Trouble) }
@@ -35,6 +43,11 @@ pub fn State.arrange(mut s: State, w: grayscale.World) {
     if held is .Some(key) { s.at = s.rows.find_index { row => row.is_choice() && row.key(0) == key } }
     if s.at is .Some(at) && (at >= s.rows.len() || !s.rows[at].is_choice()) { s.at = .None }
     if !words.is_empty() && s.at is .None { s.at = s.rows.find_index { row => row.is_choice() && !(row is .Trouble | .Straight) } }
+    s.fit(w)
+}
+
+pub fn State.fit(mut s: State, w: grayscale.World) {
+    s.settle_spots(w)
     let offset = s.list.offset()
     s.list = ui.VList.from(1, 0, [ui.engine.units(s.plan_at_rest(w).height)], [false], list_height(w), 0.0)
     let _ = s.list.scroll_to(offset)

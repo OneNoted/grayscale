@@ -30,7 +30,7 @@ priv fn is_changing(w: grayscale.World, entry: tailscale.Served) -> bool {
 priv fn reacts(mut v: ui.View<Msg>, id: ui.Id, acts: ui.Id, has_menu: bool) {
     v.on_input { move e => match e.kind {
         .Down { button: .Right, .. } => if has_menu { .Send(.Ask(.Unfold { menu: id, first: 0, back: id })) } else { .Pass }
-        .Focus => .Send(.Ask(.Hold(acts)))
+        .Focus => .Send(.Ask(.Hold { id: acts }))
         .Blur => .Send(.Ask(.Release))
         _ => .Pass
     } }
@@ -94,13 +94,11 @@ priv fn draw_acts(share: Share, address: str, w: grayscale.World, t: grayscale.T
     if entry.owner is .Device && (can_publish(entry) || entry.funnel) {
         t.value(mut v, "reach", grayscale.Value { words: if entry.funnel { "Anyone" } else { "Your tailnet" }, name: "Who can open it", ink: if entry.funnel { PUBLIC } else { .Secondary } }, .Right, REACH_MENU, reach_menu(entry.funnel, .Some(entry.clone()), w))
     }
-    if roomy {
-        if opens(entry) { t.act(mut v, "open", "Open", .Part, .Ask(.OpenPage(address.clone()))) }
-        t.act(mut v, "copy", if done { "Copied" } else { "Copy" }, .Part, .Ask(.Copy(address.clone())))
-        if can_change(entry) { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Remove(entry.clone())) }
-    } else {
-        t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))
-        if can_change(entry) { t.sign(mut v, "stop", .Trash, "Stop sharing", .Remove(entry.clone())) }
+    if roomy && opens(entry) { t.act(mut v, "open", "Open", .Part, .Ask(.OpenPage(address.clone()))) }
+    t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))
+    if can_change(entry) {
+        if roomy { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Remove(entry.clone())) }
+        else { t.sign(mut v, "stop", .Trash, "Stop sharing", .Remove(entry.clone())) }
     }
 }
 

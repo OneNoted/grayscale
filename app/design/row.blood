@@ -61,7 +61,7 @@ pub fn Theme.row<Msg: Asks + std.Storable>(t: Theme, mut v: ui.View<Msg>, key: s
         animate: r.moves, fade_enter: r.moves, fade_exit: r.moves, snap_children: true
     })
     v.stack(key, ui.Box { h: .Fixed(if r.tall { TALL } else { r.height }), style }) { mut v =>
-        if live { v.on_click(move press ?? Asks.asking<Msg>(.Hold(side))) }
+        if live { v.on_click(move press ?? Asks.asking<Msg>(.Hold { id: side })) }
         v.describe((if r.chosen || r.picked { ui.SELECTED } else { 0 }) | (if r.phase is .Off { ui.DISABLED } else { 0 }), r.spoken())
         v.row("main", ui.Box { h: .Fill, gap: GAP, align: .Center, pad: ui.Insets { left: EDGE + r.inset } }) { mut v =>
             t.row_sign(mut v, r)

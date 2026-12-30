@@ -2,7 +2,7 @@ namespace grayscale.exits
 
 priv const LONGEST: u64 = 100
 
-pub fn field() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("find").child("search").child("field") }
+pub fn field() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("tools").child("find").child("search").child("field") }
 
 pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.Ask> {
     match move msg {

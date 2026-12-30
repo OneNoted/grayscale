@@ -24,20 +24,18 @@ priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v
             v.space()
             if !s.tags.is_empty() || !(s.whose is .Anyone) {
                 let name = grayscale.shortened(mut v, s.whose.title(), grayscale.Type.Fact.font(), 118.0)
-                t.value(mut v, "whose", grayscale.Value { words: name, name: "Tag", ink: if s.whose is .Anyone { .Secondary } else { .Accent } }, .Right, 208.0, tag_items(s, w))
+                t.value(mut v, "whose", grayscale.Value { words: name, name: "Tag", ink: if s.whose is .Anyone { .Secondary } else { .Accent } }, .Right, 208.0, tag_items(s))
             }
             t.value(mut v, "order", grayscale.Value { words: s.order.title(), name: "Order" }, .Right, 176.0, [grayscale.Item { words: order.title(), chosen: s.order == order, ask: .Devices(.Sort(order)) } for order in ORDERS])
         }
     }
 }
 
-priv fn tag_items(s: State, w: grayscale.World) -> Vec<grayscale.Item> {
+priv fn tag_items(s: State) -> Vec<grayscale.Item> {
     let items = [grayscale.Item { words: whose.title(), chosen: s.whose == whose, ask: .Devices(.Narrow(whose.clone())) } for whose in [Whose.Anyone, .Mine, .Tagged]]
-    let fits = std.f32.clamp((w.page_height() - head_height(w) - 40.0) / 36.0 - 4.0, 2.0, 16.0).to_u64()
-    for i in 0..std.num.min(s.tags.len(), fits) {
-        let (tag, count) = s.tags[i]
+    for (tag, count) in s.tags {
         items.push(grayscale.Item { words: bare(tag), note: "$count", chosen: s.whose == Whose.Tag(tag.clone()), ask: .Devices(.Narrow(.Tag(tag.clone()))) })
     }
-    if s.tags.len() > fits { items.push(grayscale.Item { words: "Search for another…", ask: .Devices(.Seek) }) }
+    if !s.tags.is_empty() { items.push(grayscale.Item { words: "Find a tag…", ask: .Devices(.Seek) }) }
     move items
 }

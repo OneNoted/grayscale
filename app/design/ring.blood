@@ -1,8 +1,8 @@
 namespace grayscale
 
-pub fn holds<Msg: Asks>(mut v: ui.View<Msg>, id: ui.Id, rolls: bool = false) {
+pub fn holds<Msg: Asks>(mut v: ui.View<Msg>, id: ui.Id, rolls: bool = false, button: ui.Id = ui.Id.none()) {
     v.on_input { move e => match e.kind {
-        .Focus => .Send(Msg.asking(.Hold(id)))
+        .Focus => .Send(Msg.asking(.Hold { id, button }))
         .Blur => .Send(Msg.asking(.Release))
         .Wheel { dy, .. } if rolls => .Send(Msg.asking(.Roll(dy)))
         _ => .Pass

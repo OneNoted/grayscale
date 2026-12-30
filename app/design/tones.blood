@@ -143,7 +143,7 @@ pub fn Palette.dressed(t: Tones) -> Palette {
     let warning = settled(listed_tones(t.warn, t.warmer, warnings(t.scheme())), own.warning, YELLOWS, accent, [danger, text], grounds, pole)
     let green = reaching(hex(t.good ?? 0), grounds, READS, pole)
     let success = if t.good is .Some(rgb) && looks_good(green) && (vividness(green) >= COLOURLESS || vividness(hex(rgb)) < COLOURLESS) { green } else { reaching(own.success, grounds, READS, pole) }
-    let track = reaching(ui.Color.mix_srgb(canvas, ink, 0.24), [canvas, panel], if dark { 1.7 } else { 1.5 }, pole)
+    let track = reaching(ui.Color.mix_srgb(canvas, ink, 0.24), [canvas, panel, raised], 3.2, pole)
     Palette {
         canvas, panel, layer, raised, hover, selected, track, text, secondary, muted, accent, success, warning, danger
         pressed: ui.Color.mix_srgb(nearer, ink, if dark { 0.13 } else { 0.09 })

@@ -23,7 +23,7 @@ fn crowd() -> grayscale.State {
 }
 
 fn opened(mut s: grayscale.State) -> ui.Scene<grayscale.Msg> {
-    let w = ui.Scene.open<grayscale.Msg>(1024, 1100.0, s.world.window.h)
+    let w = ui.Scene.open<grayscale.Msg>(1024, s.world.window.w, s.world.window.h)
     let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
     move w
 }
@@ -64,6 +64,7 @@ test "Tab walks the sidebar before it can reach the switch" {
 
 test "Ctrl B folds the sidebar, and a narrow window folds it without forgetting" {
     let s = connected()
+    s.world.window.w = 1400.0
     let w = opened(mut s)
     let ctrl = ui.Mods { cmd: true }
     press(mut w, mut s, .Char { ch: 'b' }, ctrl)
@@ -74,8 +75,9 @@ test "Ctrl B folds the sidebar, and a narrow window folds it without forgetting"
     told(mut s, .Resized(ui.WindowInfo { w: 720.0, h: 480.0, ..ui.WindowInfo {} }))
     assert s.world.is_folded()
     press(mut w, mut s, .Char { ch: 'b' }, ctrl)
-    told(mut s, .Resized(ui.WindowInfo { w: 1100.0, h: 720.0, ..ui.WindowInfo {} }))
-    assert !s.world.is_folded()
+    assert s.overlay is .Navigation
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 720.0, ..ui.WindowInfo {} }))
+    assert s.overlay is .None && !s.world.is_folded()
 }
 
 fn click(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, x: f32, y: f32) {
@@ -152,7 +154,8 @@ test "a received file stops offering its actions once the keyboard has left it" 
 test "clicking a received file opens it without saving it, and Escape returns to its tile" {
     let s = received()
     let w = opened(mut s)
-    click(mut w, mut s, 340.0, 180.0)
+    let (x, y) = middle(w, tile_of(s, "a.txt"))
+    click(mut w, mut s, x, y)
     let .Some(viewer) = s.folders.viewer else { assert false; return }
     assert viewer.subject().name == "a.txt"
     assert s.files.saving("a.txt") is .None
@@ -312,14 +315,15 @@ fn configuring() -> grayscale.State {
 test "clicking a name makes it a field in place, Enter saves it and Escape leaves it as it was" {
     let s = configuring()
     let w = opened(mut s)
-    click(mut w, mut s, 620.0, 140.0)
+    let (x, y) = middle(w, grayscale.settings.section_of(.This).child("name"))
+    click(mut w, mut s, x, y)
     wait(mut w, mut s)
     assert w.focused() == grayscale.settings.field_of(.Name)
     typed_text(mut w, mut s, "2")
     assert s.settings.name is .Some(_)
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.settings.typing is .Nothing && s.settings.name is .None && asked(s).is_empty()
-    click(mut w, mut s, 620.0, 140.0)
+    click(mut w, mut s, x, y)
     wait(mut w, mut s)
     typed_text(mut w, mut s, "2")
     press(mut w, mut s, .Enter, ui.Mods {})
@@ -744,6 +748,7 @@ fn page_x(w: ui.Scene<grayscale.Msg>) -> f32 { (w.rect_of(grayscale.page_id()) ?
 
 test "the sidebar glides when it is folded by hand, and is right at once when the window is resized" {
     let s = connected()
+    s.world.window.w = 1400.0
     let w = opened(mut s)
     assert page_x(w) == grayscale.SIDEBAR
     press(mut w, mut s, .Char { ch: 'b' }, ui.Mods { cmd: true })
@@ -754,13 +759,13 @@ test "the sidebar glides when it is folded by hand, and is right at once when th
     press(mut w, mut s, .Char { ch: 'b' }, ui.Mods { cmd: true })
     for _ in 0..4 { wait(mut w, mut s) }
     assert page_x(w) == grayscale.SIDEBAR
-    let widths: Vec<f32> = [800.0, 1100.0, 900.0]
+    let widths: Vec<f32> = [799.0, 800.0, 1100.0, 1299.0, 1300.0, 800.0, 799.0]
     for wide in widths {
         feed(mut w, mut s, .Resize { width: wide, height: 720.0 })
         told(mut s, .Resized(ui.WindowInfo { w: wide, h: 720.0, ..ui.WindowInfo {} }))
         w.invalidate()
         let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
-        assert page_x(w) == (if wide < 940.0 { grayscale.RAIL } else { grayscale.SIDEBAR })
+        assert page_x(w) == (if wide < 800.0 { 0.0 } else if wide < 1300.0 { 64.0 } else { 220.0 })
     }
 }
 
@@ -797,10 +802,56 @@ test "the first frame after the window changes size is already laid out for it" 
             let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, grayscale.draw)
             let first = w.rect_of(id) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
             assert s.world.window.w != wide
-            assert first.x == (if wide < 940.0 { grayscale.RAIL } else { grayscale.SIDEBAR })
-            assert first.x + first.w == wide && first.h == tall
+            assert first.y == (if wide < 800.0 { 46.0 } else { 0.0 })
+            assert first.x == (if wide < 800.0 { 0.0 } else if wide < 1300.0 { 64.0 } else { 220.0 })
+            assert first.x + first.w == wide && first.y + first.h == tall
         }
     }
+}
+
+test "a new device above a scrolled search leaves the first visible device in place" {
+    let s = crowd()
+    told(mut s, .Devices(.Search("edge")))
+    told(mut s, .Devices(.Choose("m100")))
+    let w = opened(mut s)
+    let id = grayscale.devices.row_id("m100")
+    let .Some(before) = w.rect_of(id) else { assert false; return }
+    let look = same(s)
+    look.status.peers.push(device("extra", "edge-0000", true))
+    caught_up(mut s, move look, 11)
+    w.invalidate()
+    feed(mut w, mut s, .Tick { now_ns: w.now_ns + 16_000_000 })
+    assert w.rect_of(id) == .Some(before)
+    assert s.devices.chosen == .Some("m100")
+}
+
+test "widening through 940 never hides the list and Back restores the filtered row" {
+    let s = crowd()
+    told(mut s, .Devices(.Show(.Online)))
+    told(mut s, .Devices(.Search("edge")))
+    told(mut s, .Devices(.Choose("m100")))
+    let w = opened(mut s)
+    let offset = s.devices.list.offset()
+    assert offset > 0
+    let page = grayscale.page_id().child("devices").child("page")
+    for width in [939.0f32, 940.0, 1011.0, 1012.0, 1299.0, 1300.0, 1299.0, 1012.0, 1011.0, 940.0, 939.0, 800.0, 799.0, 600.0, 599.0, 420.0, 419.0, 360.0, 419.0, 420.0, 599.0, 600.0, 799.0, 800.0] {
+        feed(mut w, mut s, .Resize { width, height: 720.0 })
+        let first = w.rect_of(grayscale.page_id()) ?? ui.Rect.zero()
+        let beside = width >= 1012.0
+        assert (w.rect_of(page.child("list")) is .Some(_)) == beside
+        assert (w.rect_of(page.child("alone")) is .Some(_)) == !beside
+        assert first.y == (if width < 600.0 { 52.0 } else if width < 800.0 { 46.0 } else { 0.0 })
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 720.0, ..ui.WindowInfo {} }))
+        w.invalidate()
+        feed(mut w, mut s, .Tick { now_ns: w.now_ns + 16_000_000 })
+        assert w.rect_of(grayscale.page_id()) == .Some(first)
+        assert s.devices.chosen == .Some("m100") && s.devices.list.offset() == offset
+    }
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.devices.query == "edge" && s.devices.filter is .Online
+    assert s.devices.chosen is .None && s.devices.cursor == .Some("m100")
+    assert s.devices.list.offset() == offset && w.focused() == grayscale.devices.row_id("m100")
 }
 
 test "movement comes back once the size of the window is steady" {
@@ -958,7 +1009,23 @@ test "the wheel scrolls exit nodes over the map, the switches and the order as w
     }
 }
 
-fn turn_off() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("acts").child("whole").child("straight").child("act") }
+fn turn_off() -> ui.Id { grayscale.page_id().child("exits").child("page").child("head").child("title").child("tools").child("acts").child("whole").child("straight").child("act") }
+
+test "on a narrow window the current city has its own line above search and Turn off" {
+    let s = on_map(vpn())
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-mma-wg-001") })
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    s.exits.arrange(s.world)
+    let w = opened(mut s)
+    let head = grayscale.page_id().child("exits").child("page").child("head")
+    let .Some(city) = w.rect_of(head.child("title").child("words")) else { assert false; return }
+    let .Some(find) = w.rect_of(grayscale.exits.field()) else { assert false; return }
+    let .Some(off) = w.rect_of(turn_off()) else { assert false; return }
+    assert city.w >= 300.0 && city.y + city.h <= find.y
+    assert find.w > 90.0 && find.x + find.w <= off.x && off.x + off.w <= 360.0
+    press(mut w, mut s, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    assert w.focused() == grayscale.exits.field()
+}
 
 test "Turn off is on screen from the moment an exit node is chosen, and so is what Down picks" {
     let s = on_map(vpn())
@@ -1048,13 +1115,11 @@ test "a row menu can open before the first hover frame" {
 
 test "the menu still opens when the device list has no room for traffic" {
     let s = connected()
-    told(mut s, .Resized(ui.WindowInfo { w: 992.0, h: 720.0, ..ui.WindowInfo {} }))
-    told(mut s, .Ask(.Reveal("n2")))
-    let w = ui.Scene.open<grayscale.Msg>(1024, 992.0, 720.0)
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
     wait(mut w, mut s)
     let row = grayscale.devices.row_id("n4")
-    let chosen = grayscale.devices.row_id("n2").child("main").child("side").child("buttons")
-    assert w.rect_of(chosen.child("more").child("button")) is .Some(_)
     let more = row.child("main").child("side").child("buttons").child("more").child("button")
     let rect = w.rect_of(row) ?? ui.Rect.zero()
     assert rect.w > 0.0 && rect.w < 420.0
@@ -1081,6 +1146,10 @@ test "walking to another row never runs a shortcut on the open device" {
     press(mut w, mut s, .Enter, ctrl)
     assert s.clipboard is .None && !asked(s).any({ job => job is .OpenTerminal { .. } })
     assert s.devices.chosen == .Some("n2")
+    for device in ["n2", "n4"] {
+        let actions = grayscale.devices.row_id(device).child("main").child("side").child("buttons")
+        assert w.rect_of(actions.child("more").child("button")) is .Some(_)
+    }
     press(mut w, mut s, .Down, ui.Mods {})
     assert w.focused() == grayscale.devices.row_id("n2")
 }
@@ -1140,6 +1209,81 @@ test "a letter on a device row starts a search and the rest goes into the field"
     assert s.devices.chosen == .Some("n2")
 }
 
+test "the top bar reaches every control with Tab and Escape returns to the menu button" {
+    for width in [360.0f32, 420.0, 599.0, 600.0, 799.0] {
+        let s = connected()
+        s.world.known.tailnet = "a-long-name-for-the-harbour-finch-tailnet.example.com"
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        let bar = ui.key("root").child("body").child("sidebar")
+        let menu = bar.child("menu").child("button")
+        let connection = bar.child("top").child("connection")
+        let power = connection.child("power").child("switch")
+        let route = connection.child("reach").child("button")
+        let search = bar.child("search").child("button")
+        press(mut w, mut s, .Tab, ui.Mods {})
+        assert w.focused() == menu
+        press(mut w, mut s, .Space, ui.Mods {})
+        wait(mut w, mut s)
+        assert s.overlay is .Navigation
+        let links = ui.key("root").child("navigation").child("place").child("panel").child("links")
+        for screen in grayscale.screens() {
+            assert w.focused() == links.child(screen.title())
+            press(mut w, mut s, .Down, ui.Mods {})
+        }
+        press(mut w, mut s, .Escape, ui.Mods {})
+        wait(mut w, mut s)
+        assert s.overlay is .None && w.focused() == menu
+        let right = 0.0f32
+        for id in [connection.child("account"), power, route, search] {
+            press(mut w, mut s, .Tab, ui.Mods {})
+            let box = w.rect_of(id) ?? ui.Rect.zero()
+            assert w.focused() == id && box.w >= 30.0 && box.x >= right && box.right() <= width
+            right = box.right()
+            if id == route {
+                press(mut w, mut s, .Enter, ui.Mods {})
+                wait(mut w, mut s)
+                assert w.focused() == grayscale.menu_item_id(grayscale.via_menu(), 0)
+                press(mut w, mut s, .Escape, ui.Mods {})
+                wait(mut w, mut s)
+                assert w.focused() == route
+            }
+        }
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert s.overlay is .Palette(_)
+        assert !asked(s).any({ job => job is .Connect(_) })
+    }
+}
+
+test "Ctrl B opens labels on the rail and the top bar without changing the saved fold" {
+    for width in [360.0f32, 720.0, 800.0, 1299.0] {
+        let s = connected()
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        press(mut w, mut s, .Char { ch: 'b' }, ui.Mods { cmd: true })
+        wait(mut w, mut s)
+        press(mut w, mut s, .Up, ui.Mods {})
+        press(mut w, mut s, .Enter, ui.Mods {})
+        assert s.screen is .Settings && s.overlay is .None
+        assert !asked(s).any { job => job is .RememberFold(_) }
+    }
+}
+
+test "a resize dismisses the route menu before moving its button" {
+    let s = connected()
+    let w = opened(mut s)
+    for width in [1300.0f32, 1299.0, 1012.0, 1011.0, 940.0, 939.0, 800.0, 799.0, 600.0, 599.0, 420.0, 419.0, 420.0, 599.0, 600.0, 799.0, 800.0, 939.0, 940.0, 1011.0, 1012.0, 1299.0, 1300.0] {
+        press(mut w, mut s, .Char { ch: 'e' }, ui.Mods { cmd: true })
+        wait(mut w, mut s)
+        let first = grayscale.menu_item_id(grayscale.via_menu(), 0)
+        assert w.focused() == first
+        feed(mut w, mut s, .Resize { width, height: 480.0 })
+        assert w.rect_of(first) is .None
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        assert s.theme.open.is_none()
+    }
+}
+
 test "the rail mark leaves the connection alone and the switch disconnects" {
     let s = connected()
     s.world.window.folded = true
@@ -1153,6 +1297,7 @@ test "the rail mark leaves the connection alone and the switch disconnects" {
 
 test "the tailnet name opens Accounts and the route below it opens the exit menu" {
     let s = connected()
+    s.world.window.w = 1400.0
     let w = opened(mut s)
     click(mut w, mut s, 93.0, 30.0)
     assert s.screen is .Accounts && s.theme.open.is_none()
@@ -1190,4 +1335,22 @@ test "local network access stays visible during an empty search and Enter leaves
     assert !asked(s).any({ job => job is .Change { .. } | .UseExit { .. } })
     click(mut w, mut s, x, y)
     assert asked(s).contains(.Change { edit: .AllowLan(true), undo: .Some(.AllowLan(false)) })
+}
+
+test "copying twice keeps the address in place and the check lasts from the second copy" {
+    let s = connected()
+    told(mut s, .Ask(.Reveal("n2")))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let facts = grayscale.page_id().child("devices").child("page").child("detail").child("surface").child("about-n2").child("inner").child("facts")
+    let value = facts.child("Address").child("value")
+    let initial = w.rect_of(value) ?? ui.Rect.zero()
+    assert initial.w > 0.0
+    for _ in 0..2 {
+        press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
+        feed(mut w, mut s, .Tick { now_ns: w.now_ns + 900_000_000 })
+        assert s.world.copied == "100.64.0.2" && w.rect_of(value) == .Some(initial)
+    }
+    feed(mut w, mut s, .Tick { now_ns: w.now_ns + 750_000_000 })
+    assert s.world.copied.is_empty() && w.rect_of(value) == .Some(initial)
 }

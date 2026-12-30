@@ -190,7 +190,7 @@ pub fn World.owner_name(w: World, peer: tailscale.Peer) -> str {
 }
 
 pub const BANNER: f32 = 44.0
-pub const SIDEBAR: f32 = 232.0
+pub const SIDEBAR: f32 = 220.0
 pub const RAIL: f32 = 64.0
 
 pub const AT_ONCE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.001, bounce: 0.0 }, exit: motion.Spring { duration: 0.001, bounce: 0.0 } }
@@ -200,30 +200,32 @@ pub fn World.eased<Msg>(w: World, mut v: ui.View<Msg>, key: str, to: f32) -> f32
     if w.window.resized { to } else { at }
 }
 
-pub fn World.is_narrow(w: World) -> bool { w.window.w < 940.0 }
+pub fn World.is_narrow(w: World) -> bool { w.window.w < 1300.0 }
 
 pub fn World.is_folded(w: World) -> bool { w.window.folded || w.window.viewing || w.is_narrow() }
 
 pub fn World.is_short(w: World) -> bool { w.window.h < 600.0 }
 
-pub fn World.page_width(w: World) -> f32 { w.window.w - (if w.is_folded() { RAIL } else { SIDEBAR }) }
+pub fn World.top_height(w: World) -> f32 { if w.window.w < 600.0 { 52.0 } else if w.window.w < 800.0 { 46.0 } else { 0.0 } }
 
-pub fn World.page_pad(w: World) -> f32 { pad_for(w.resting_width()) }
+pub fn World.page_width(w: World) -> f32 { if w.window.viewing && w.top_height() == 0.0 { w.window.w - RAIL } else { w.resting_width() } }
 
-priv fn pad_for(page: f32) -> f32 { if page < 768.0 { 24.0 } else { 32.0 } }
+pub fn World.page_pad(w: World) -> f32 {
+    let width = w.window.w
+    if width < 420.0 { 12.0 } else if width < 600.0 { 16.0 } else if width < 800.0 { 20.0 } else if w.is_narrow() { 24.0 } else { 32.0 }
+}
 
-pub fn World.resting_width(w: World) -> f32 { w.window.w - (if w.window.folded || w.is_narrow() { RAIL } else { SIDEBAR }) }
+pub fn World.resting_width(w: World) -> f32 {
+    w.window.w - (if w.top_height() > 0.0 { 0.0 } else if w.window.folded || w.is_narrow() { RAIL } else { SIDEBAR })
+}
 
 pub fn World.room_width(w: World) -> f32 { std.f32.clamp(w.resting_width() - 2.0 * w.page_pad(), 1.0, WIDEST) }
 
 pub fn World.steady_width(w: World) -> f32 {
-    let page = w.window.w - (if w.is_narrow() { RAIL } else { SIDEBAR })
-    std.f32.clamp(page - 2.0 * pad_for(page), 1.0, WIDEST)
+    if w.is_narrow() { w.room_width() } else { std.f32.min(w.window.w - SIDEBAR - 2.0 * w.page_pad(), WIDEST) }
 }
 
-pub fn World.page_height(w: World) -> f32 {
-    if w.link is .Lost { w.window.h - BANNER } else { w.window.h }
-}
+pub fn World.page_height(w: World) -> f32 { w.window.h - w.top_height() - (if w.link is .Lost { BANNER } else { 0.0 }) }
 
 pub fn World.me(w: World) -> Option<view tailscale.User> {
     match w.known.this { .Some(this) => w.owner(this.user_id), .None => .None }

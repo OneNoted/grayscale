@@ -136,7 +136,7 @@ priv fn draw_folder(room: Room, item: Item, s: State, t: grayscale.Theme, width:
 priv fn reacts(mut v: ui.View<Msg>, id: ui.Id, acts: ui.Id) {
     v.on_input { move e => match e.kind {
         .Down { button: .Right, .. } => .Send(.Ask(.Unfold { menu: id, first: 0, back: id }))
-        .Focus => .Send(.Ask(.Hold(acts)))
+        .Focus => .Send(.Ask(.Hold { id: acts }))
         .Blur => .Send(.Ask(.Release))
         .Wheel { dy, .. } => .Send(.Ask(.Roll(dy)))
         _ => .Pass

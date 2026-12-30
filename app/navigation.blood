@@ -1,0 +1,97 @@
+namespace grayscale
+
+fn navigation_button(w: World) -> ui.Id {
+    let bar = ui.key("root").child("body").child("sidebar")
+    if w.top_height() > 0.0 { bar.child("menu").child("button") } else { bar.child("links").child("foot").child("fold").child("button").child("button") }
+}
+
+fn navigation_link(screen: Screen) -> ui.Id { ui.key("root").child("navigation").child("place").child("panel").child("links").child(screen.title()) }
+
+fn draw_navigation(s: State, t: Theme, mut v: ui.View<Msg>) {
+    let all = screens()
+    t.dialog(mut v, "navigation", std.f32.min(v.width() - 24.0, 304.0), .None, .Ask(.Dismiss)) { mut v =>
+        v.key(.Char { ch: 'b' }, ui.Mods { cmd: true }, .Ask(.Dismiss))
+        v.col("links", ui.Box { gap: 2.0, pad: ui.Insets.all(10.0) }) { mut v =>
+            v.row("top", ui.Box { h: .Fixed(38.0), pad: ui.Insets { left: 10.0 }, align: .Center }) { mut v =>
+                t.line(mut v, "name", "Go to", .Label, .Text)
+                t.sign(mut v, "close", .Close, "Close", .Ask(.Dismiss), .Below)
+            }
+            for at in 0..all.len() {
+                let screen = all[at]
+                let chosen = s.screen == screen
+                let name = screen.title()
+                let id = navigation_link(screen)
+                if screen is .Accounts { v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(t.c.line) }) }) }
+                v.row(name, ui.Box { h: .Fixed(40.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(t.link_style(id, chosen)) }) { mut v =>
+                    v.on_click(.Ask(.Go(screen)))
+                    v.on_key(.Up, ui.Mods {}, .Ask(.Focus(navigation_link(all[(at + all.len() - 1) % all.len()]))))
+                    v.on_key(.Down, ui.Mods {}, .Ask(.Focus(navigation_link(all[(at + 1) % all.len()]))))
+                    v.describe(ui.SELECTABLE | (if chosen { ui.SELECTED } else { 0 }), name)
+                    t.icon(mut v, "icon", screen.icon(), 20.0, if chosen { t.c.text } else { t.c.secondary })
+                    t.word(mut v, "label", name, .Label, .Text)
+                    let waiting = s.waiting(screen)
+                    if waiting > 0 { t.word(mut v, "count", "$waiting", .Part, if screen is .Overview { .Warning } else { .Accent }) }
+                    v.space()
+                    t.word(mut v, "keys", "Ctrl ${at + 1}", .Note, .Muted)
+                }
+                takes_ring(mut v)
+            }
+        }
+    }
+}
+
+fn draw_bar(s: State, ways: Vec<Item>, t: Theme, height: f32, mut v: ui.View<Msg>) {
+    let w = s.world
+    let name = w.tailnet_name()
+    let power = if w.is_on() { "Disconnect Tailscale" } else { "Connect Tailscale" }
+    let small = w.window.w < 420.0
+    let gap: f32 = if small { 4.0 } else { 8.0 }
+    let edge = w.page_pad() - REACH
+    let route = if w.exit_choice() is .Direct { "No exit node" } else { exits.now(w).title }
+    let width = if ways.is_empty() { 0.0 } else { std.f32.min(v.measure_text(route, Type.Fact.font()) + (if small { 30.0 } else { 54.0 }), if small { 116.0 } else { 166.0 }) }
+    let fixed = 2.0 * (edge + SIGN) + 36.0 + gap * 4.0
+    let room = w.window.w - fixed - (if small { 0.0 } else { 26.0 + gap }) - (if ways.is_empty() { 0.0 } else { width + gap * 2.0 })
+    let label = std.f32.min(room, std.f32.max(v.measure_text(name, Type.Label.font()), v.measure_text(w.journey().short(), Type.Note.font())) + 2.0)
+    v.row("sidebar", ui.Box { h: .Fixed(height), align: .Center, gap, pad: ui.Insets.xy(edge, 0.0), style: v.style(ui.Style { bg: .Some(t.c.panel) }) }) { mut v =>
+        t.sign(mut v, "menu", .Menu, "Navigation, Ctrl B", .Ask(.Fold), .BelowLeft)
+        v.row("top", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.row("connection", ui.Box { h: .Fill, gap, align: .Center }) { mut v =>
+                if !small { t.mark(mut v, "disc", 26.0, w.journey().glow()) }
+                let id = v.scope_id().child("account")
+                v.col("account", ui.Box { w: .Fixed(label), h: .Fixed(40.0), justify: .Center, style: v.style(ui.Style { pad: ui.Insets.zero(), ..t.bare(id) }) }) { mut v =>
+                    v.on_click(.Ask(.Go(.Accounts)))
+                    v.describe(0, "$name, Accounts")
+                    t.short_name(mut v, "tailnet", name, .Label, .Text, label)
+                    t.line(mut v, "status", w.journey().short(), .Note, .Muted)
+                    if v.is_hovered(id) || t.held == id { t.tip(mut v, if label >= room { "$name, Accounts" } else { "Accounts" }, .BelowLeft, label, 6.0) }
+                }
+                holds(mut v, id)
+                v.stack("power", ui.Box.fixed(36.0, 22.0)) { mut v =>
+                    t.toggle(mut v, "switch", power, w.is_on(), w.switch_phase(), .Ask(.Connect(!w.is_on())))
+                    if t.held == v.scope_id() || v.hover_within(v.scope_id()) { t.tip(mut v, power, .Below, 36.0, 32.0) }
+                }
+                v.space()
+                if !ways.is_empty() {
+                    let open = t.open == via_menu()
+                    let route_id = via_button()
+                    v.stack("reach", ui.Box.fixed(width, 32.0)) { mut v =>
+                        let over = v.is_hovered(route_id) || t.held == v.scope_id()
+                        let ink: Ink = if over || open { .Text } else if w.exit_choice() is .Direct { .Secondary } else { w.way_ink() }
+                        v.row("button", ui.Box { h: .Fill, gap: 4.0, align: .Center, style: v.style(t.bare(route_id)) }) { mut v =>
+                            way_keys(ways, open, "$route, choose an exit node", mut v)
+                            if !small { t.icon(mut v, "icon", .Exit, 16.0, t.ink(ink)) }
+                            t.line(mut v, "title", route, .Fact, ink)
+                            t.icon(mut v, "arrow", .ChevronDown, 12.0, t.ink(ink))
+                        }
+                        takes_ring(mut v)
+                        if over && !open { t.tip(mut v, if w.exit_choice() is .Direct { "Choose an exit node" } else { route }, .BelowRight, width, 36.0) }
+                    }
+                    v.stack("hook", ui.Box.fixed(0.0, 0.0)) { mut v =>
+                        v.stack("via", ui.Box.fixed(0.0, 0.0)) { mut v => t.menu_from(mut v, via_menu(), .Right, 260.0, height * 0.5 + 2.0, ways) }
+                    }
+                }
+            }
+        }
+        t.sign(mut v, "search", .Search, "Search, Ctrl K", .Ask(.OpenPalette), .BelowRight)
+    }
+}
