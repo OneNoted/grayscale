@@ -125,7 +125,7 @@ Each screen has a folder in `app/screens` with its own `State`, `Msg`, `update` 
 
 `devices.search_text` supplies the device names, addresses, tags and other terms for Devices and Ctrl K. The palette prepares the text when it opens. Literal matches are ranked before the list is cut to 50. A fuzzy search runs if there are no literal matches.
 
-Settings is a list of `Item`s in `app/screens/settings/parts.blood`. The search field matches each title, explanation and the other words people use for it. Ctrl K opens the matching setting and shows the value of a switch beside its name. Local network access in the exit menu and above the map uses the same `AllowLan` preference as Settings.
+Settings is a list of `Item`s in `app/screens/settings/parts.blood`. The search field matches each title, explanation and the other words people use for it. Ctrl K shows the current value of a switch. For simple switches it uses the same edit as Settings and offers Undo when the switch is out of sight. Other choices open in Settings so you can read what they do first. Local network access in the exit menu and above the map uses the same `AllowLan` preference as Settings.
 
 A focused field takes Left, Right, Home, End, Backspace and Delete before `v.key` sees them, also while it is empty. A page that wants one of them back lists it once, for `page_keys` and for its `find`, `finder` or `seek`. Test such keys with the keyboard in the field, because that is where it is when someone uses the page.
 

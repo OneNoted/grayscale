@@ -33,7 +33,7 @@ Tailscale on Linux comes with a command line. Grayscale puts it in one calm wind
 - **Find a device** by name, tag, owner or address. Move with the arrow keys and press <kbd>Enter</kbd> for details. Right-click a row or use its menu to copy an address, send a file or open a terminal.
 - **See how your network connects,** as a map where closer is faster, with a plain answer about your router, relays and direct connections.
 - **Set up Tailscale without commands:** DNS, shared networks, SSH, relaying, app connectors, or this computer as an exit node.
-- **Press <kbd>Ctrl</kbd> <kbd>K</kbd>** to copy your IP, find a device by address, send files or look up a setting. Type `lan` to see the local network switch. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.
+- **Press <kbd>Ctrl</kbd> <kbd>K</kbd>** to copy your IP, find a device by address, send files or change a setting. Type `lan` and press <kbd>Enter</kbd> to turn local network access on or off without leaving the page. <kbd>Ctrl</kbd> <kbd>/</kbd> lists the other shortcuts.
 
 <table>
   <tr>

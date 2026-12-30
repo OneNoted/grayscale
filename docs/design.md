@@ -48,7 +48,7 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Search
 
-- Ctrl K starts with what you can do here. Show current values beside the actions. Enter on a setting opens it so you can read what it does before changing it.
+- Ctrl K starts with what you can do here. Show current values beside the actions. Enter flips a simple switch in place. If the switch is out of sight, say what changed and offer Undo. Open Settings first when a choice needs explanation or has no Undo.
 - A name or an address should find the same device in Ctrl K and Devices. In Devices, typing from a row starts a search. Tab goes to the row’s actions.
 
 ## Motion

@@ -73,7 +73,7 @@ priv fn State.rank(mut s: State) {
             let device = entry.ask is .Reveal(_)
             let rank: u64 = if text.starts_with(exact) { 0 }
                 else if device && (text.contains(field) || text.contains(ending)) { 1 }
-                else if entry.ask is .FindSetting(_) | .Leave(.Straight) && entry.also.split(" ").contains(typed) { 2 }
+                else if entry.ask is .FindSetting(_) | .Change(_) | .Leave(.Straight) && entry.also.split(" ").contains(typed) { 2 }
                 else if text.starts_with(typed) || text.starts_with(using) { 3 }
                 else if device { 4 }
                 else if entry.ask is .Go(_) { 6 }
@@ -103,9 +103,7 @@ priv fn entries(s: grayscale.State) -> Vec<Entry> {
     if !w.journey().has_page() {
         out.push(Entry { icon: .Exit, title: "Choose exit node", hint: if w.exit_choice() is .Direct { "None" } else { grayscale.exits.now(w).title }, also: "route vpn", ask: .BrowseExits })
     }
-    if prefs is .Some(now) {
-        out.push(Entry { icon: .Settings, title: grayscale.exits.NEAR, hint: if now.allow_lan { "On" } else { "Off" }, also: grayscale.settings.Item.Near.also(), ask: .FindSetting(grayscale.exits.NEAR) })
-    }
+    let lan = out.len()
     let sent: Vec<str> = []
     if w.journey() is .Connected {
         out.push(Entry { icon: .Send, title: "Send files", hint: "Taildrop", ask: .Files(.Send(.None)) })
@@ -133,17 +131,21 @@ priv fn entries(s: grayscale.State) -> Vec<Entry> {
         out.push(Entry { icon: .Exit, title: "Use Tailscale’s pick", hint: w.long_name_of(best), also: "automatic closest nearest exit node VPN on", ask: .Leave(.Automatic) })
     }
     for item in grayscale.settings.findable(w) {
-        if item is .Near { continue }
         let title = if item is .Look { "Appearance" } else { item.title(w) }
+        let ask: grayscale.Ask = .FindSetting(title.clone())
         let on: Option<bool> = match item {
             .Motion => .Some(s.motion is .Reduced)
             .Topic(topic) => .Some(w.wishes.wants(topic))
             .Stay => .Some(w.wishes.stay)
             .Login => .Some(w.at_login)
-            _ => if prefs is .Some(now) && item.switch(now) is .Some(switch) { .Some(switch.on) } else { .None }
+            _ => if prefs is .Some(now) && item.switch(now) is .Some(switch) {
+                if item is .Near | .Shields | .Dns | .Routes | .Ssh | .Web { ask = .Change(switch.edit.clone()) }
+                .Some(switch.on)
+            } else { .None }
         }
         let hint = match on { .Some(true) => "On", .Some(false) => "Off", .None => "Settings" }
-        out.push(Entry { icon: .Settings, title: title.clone(), hint, also: item.also(), ask: .FindSetting(move title) })
+        let entry = Entry { icon: .Settings, title, hint, also: item.also(), ask }
+        if item is .Near { out.insert(lan, move entry) ?? () } else { out.push(move entry) }
     }
     let next = s.choice.next()
     out.push(Entry { icon: next.icon(), title: next.invitation(), hint: "Appearance", ask: .Paint(next) })

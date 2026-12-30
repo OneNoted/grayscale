@@ -378,12 +378,15 @@ test "letting the local network in while Mullvad is on says what may leak, where
     s.screen = .Overview
     let used = tailscale.Prefs { exit: .Device("se-got-wg-002") }
     prefer(mut s, used.clone())
+    let near = grayscale.settings.Item.Near
+    assert near.words(s.settings, s.world).contains("If you turn this on, DNS requests may leak past Mullvad.")
     s.jobs.clear()
     told(mut s, .Ask(.Change(.AllowLan(true))))
     let job = asked(s)[0].clone()
     finished(mut s, job, .Changed(tailscale.Prefs { allow_lan: true, ..used.clone() }))
     let .Some(toast) = s.toast.clone() else { assert false; return }
     assert toast.words == "Turned on “Local network access”. DNS requests may leak past Mullvad."
+    assert near.words(s.settings, s.world).ends_with(". DNS requests may leak past Mullvad.")
 }
 
 test "a menu closes when Tailscale refuses its switch, so it never covers the explanation" {

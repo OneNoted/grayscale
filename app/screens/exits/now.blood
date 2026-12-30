@@ -4,6 +4,10 @@ pub const MULLVAD: str = "https://login.tailscale.com/admin/settings/general/mul
 pub const HOW: str = "https://tailscale.com/kb/1103/exit-nodes"
 pub const NEAR: str = "Local network access"
 
+pub fn dns_warning(allow_lan: bool) -> str {
+    if allow_lan { "DNS requests may leak past Mullvad." } else { "If you turn this on, DNS requests may leak past Mullvad." }
+}
+
 pub struct Now { pub title: str, pub words: str, pub ink: grayscale.Ink, pub choice: bool }
 
 pub fn now(w: grayscale.World) -> Now {

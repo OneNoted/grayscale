@@ -108,7 +108,7 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
         v.row("lead", ui.Box { h: .Fixed(20.0), pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v => t.line(mut v, "words", head.words, .Small, head.ink) }
         if w.prefs() is .Some(prefs) {
             let vpn = w.uses_vpn()
-            let words = if vpn { "DNS requests may leak past Mullvad." } else if w.exit_choice() is .Direct { "Applies next time you use an exit node." } else { "Reach printers and other devices on this network." }
+            let words = if vpn { dns_warning(prefs.allow_lan) } else if w.exit_choice() is .Direct { "Applies next time you use an exit node." } else { "Reach printers and other devices on this network." }
             v.row("lan", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
                 t.word(mut v, "name", NEAR, .Label, .Text)
                 t.toggle(mut v, "switch", NEAR, prefs.allow_lan, if w.is_changing(.AllowLan(true)) { .Busy } else { .Ready }, .Ask(.Change(.AllowLan(!prefs.allow_lan))))

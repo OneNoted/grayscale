@@ -36,12 +36,11 @@ fn picked(mut s: grayscale.State, query: str) {
     told(mut s, .Palette(.PickCurrent))
 }
 
-test "the quick switch says what changed and offers to undo it" {
+test "the palette turns a switch, says so and can undo it" {
     let s = connected()
     prefer(mut s, tailscale.Prefs { exit: .Device("n4") })
     s.jobs.clear()
-    let ways = s.ways_out()
-    told(mut s, .Ask(ways[ways.len() - 1].ask.clone()))
+    picked(mut s, "local network")
     assert s.overlay is .None && s.world.prefs() is .Some(prefs) && prefs.allow_lan
     let job = asked(s)[0].clone()
     finished(mut s, job, .Changed(tailscale.Prefs { exit: .Device("n4"), allow_lan: true }))
@@ -138,7 +137,7 @@ test "an exact address wins over all prefixes, and device search words also work
     }
 }
 
-test "lan finds the switch before lantern and opens it without changing the saved value" {
+test "lan turns on local network access in place even with a device named lantern" {
     let status = network(.Running)
     status.peers.push(device("n6", "lantern", true))
     status.peers[0].name = "attic-nas"
@@ -147,10 +146,28 @@ test "lan finds the switch before lantern and opens it without changing the save
     prefer(mut s, tailscale.Prefs {})
     s.jobs.clear()
     picked(mut s, "lan")
-    assert s.screen is .Settings && s.settings.query == "Local network access"
-    assert !asked(s).any({ job => job is .Change { .. } })
+    assert s.screen is .Overview && s.overlay is .None
+    assert asked(s) == [grayscale.Job.Change { edit: .AllowLan(true), undo: .Some(.AllowLan(false)) }]
     picked(mut s, "nas")
     assert s.screen is .Devices && s.devices.chosen == .Some("n2")
+}
+
+test "a simple switch in the palette shows the current value and can be turned back" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs { magic_dns: true })
+    s.jobs.clear()
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("magicdns")))
+    let .Palette(state) = s.overlay else { assert false; return }
+    assert state.entries[state.hits[0]].hint == "On"
+    told(mut s, .Palette(.PickCurrent))
+    let job = grayscale.Job.Change { edit: .MagicDns(false), undo: .Some(.MagicDns(true)) }
+    assert asked(s) == [job.clone()]
+    finished(mut s, job, .Changed(tailscale.Prefs { magic_dns: false }))
+    let .Some(toast) = s.toast else { assert false; return }
+    let .Some(undo) = toast.undo else { assert false; return }
+    told(mut s, .Ask(undo.clone()))
+    assert s.world.prefs() is .Some(prefs) && prefs.magic_dns
 }
 
 test "setting aliases open the same item you can find in Settings" {
