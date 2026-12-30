@@ -69,7 +69,10 @@ priv fn State.turns(s: State) -> Vec<(ui.KeyIn, ui.Mods, Msg)> {
 priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: grayscale.Room, mut v: ui.View<Msg>) {
     let head = headline(w)
     let busy = w.exit_phase() is .Busy
-    if busy { head.words = if w.picked() is .Direct { "Turning off the exit node…" } else { "Connecting to ${w.via()}…" } }
+    if busy {
+        head.words = if w.picked() is .Direct { "Turning off the exit node…" } else { "Connecting to ${w.via()}…" }
+        head.ink = .Muted
+    }
     let acts: Vec<(Row, str)> = []
     for row in s.rows {
         if row is .Trouble && w.trouble() is .Some(trouble) { acts.push((row.clone(), trouble.verb.clone())) }

@@ -712,3 +712,25 @@ test "the map and the LAN warning follow the confirmed exit while another one co
     settled(mut s, .Device("n4"))
     assert !s.world.uses_vpn() && !s.exits.towns.any({ town => town.used })
 }
+
+test "Tailscale’s pick is named as such while it connects, not as the exit node it replaces" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    choose(mut s, .Automatic)
+    assert s.world.via() == "Tailscale’s pick"
+    assert grayscale.exits.headline(s.world).title == "You’re in Gothenburg, Sweden"
+}
+
+test "a broken exit node stays broken on every screen until Tailscale has left it" {
+    for exit in [tailscale.ExitChoice.Device("se-got-wg-002"), .Device("nobody")] {
+        let s = vpn()
+        for server in mut s.world.known.servers { server.online = false }
+        prefer(mut s, tailscale.Prefs { exit: exit.clone() })
+        choose(mut s, .Straight)
+        assert s.world.picked() is .Direct
+        assert grayscale.exits.headline(s.world).title == "You can’t reach the internet"
+        assert grayscale.exits.now(s.world).ink is .Warning
+        settled(mut s, .Direct)
+        assert s.world.trouble() is .None
+    }
+}

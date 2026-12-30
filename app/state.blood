@@ -144,7 +144,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Seen(on) => s.be_seen(on, mut cmds)
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(text) => if s.world.copied == text { s.world.copied = "" }
-        .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none() }
+        .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none(); s.devices.lose_focus() }
         .Settle(batch) => match s.bell.settle_files(batch, s.world, s.files.arriving.any({ file => !file.done })) {
             .Ring(notice) => s.issue(.Ring(move notice))
             .Wait => cmds.after(std.time.millis(FILES_MS), .Settle(batch))
@@ -581,6 +581,7 @@ priv fn State.visit(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>) {
     s.theme.open = ui.Id.none()
     s.theme.held = ui.Id.none()
     if screen is .Exits { s.exits.visit(s.world, s.habits) }
+    if screen is .Devices { s.devices.lose_focus() }
     if !(screen is .Settings) { s.settings.typing = .Nothing; s.settings.query = "" }
     s.look(mut cmds)
     if screen is .Exits && !(s.world.journey().has_page()) {
