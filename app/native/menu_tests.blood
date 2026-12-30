@@ -152,3 +152,24 @@ test "the combined menu separates view, order and filtering without extra keyboa
         assert (w.rect_of(item.child("split")) is .Some(_)) == (i == 3 || i == 8)
     }
 }
+
+test "the wide filter returns to the selected tag after the tag list changes" {
+    let status = network(.Running)
+    status.peers[0].tags = ["tag:team-${i + 10}" for i in 0..28u64]
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, status.clone())
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Devices(.Narrow(.Tag("tag:team-32"))))
+    status.peers[0].tags.push("tag:build")
+    synced(mut s, move status)
+    let w = opened(mut s)
+    let menu = grayscale.page_id().child("devices").child("page").child("list").child("head").child("tools").child("whose")
+    focused(mut w, mut s, menu.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    let row = w.rect_of(w.focused()) ?? ui.Rect.zero()
+    assert row.h > 0.0 && row.bottom() <= 480.0
+    press(mut w, mut s, .Down, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.devices.whose == grayscale.devices.Whose.Tag("tag:team-33")
+}
