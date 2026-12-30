@@ -88,8 +88,8 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
         head.title = head.short.clone()
         title = v.measure_text(head.title, grayscale.Type.Heading.font()) + 2.0
     }
-    let narrow = w.window.w < 600.0
-    let separate = separate_actions(w)
+    let narrow = stack_head(w)
+    let separate = w.window.w < 600.0 && two_actions(w)
     let find = if separate { room.width } else if narrow { room.width - taken } else { std.f32.clamp(room.width - taken - title - gap, 170.0, FIND) }
     let words = if narrow { room.width } else { room.width - taken - find }
     let available = words - gap
@@ -116,7 +116,7 @@ priv fn draw_head(s: State, w: grayscale.World, t: grayscale.Theme, room: graysc
         }
         v.end(move tools)
         v.end(move bar)
-        v.row("lead", ui.Box { h: .Fixed(if narrow { 40.0 } else { 20.0 }), pad: edge }) { mut v => t.prose(mut v, "words", head.words, .Small, head.ink) }
+        v.row("lead", ui.Box { h: .Fixed(lead_height(w)), pad: edge }) { mut v => t.prose(mut v, "words", head.words, .Small, head.ink) }
         if w.prefs() is .Some(prefs) {
             let vpn = w.uses_vpn()
             let words = if vpn { dns_warning(prefs.allow_lan) } else if w.exit_choice() is .Direct { "Applies next time you use an exit node." } else { "Reach printers and other devices on this network." }

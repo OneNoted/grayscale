@@ -51,6 +51,6 @@ pub fn State.ranked(s: State, w: grayscale.World) -> Vec<str> {
 }
 
 pub fn whose(w: grayscale.World, peer: tailscale.Peer) -> str {
-    if !peer.tags.is_empty() { return std.text.join([grayscale.devices.bare(tag) for tag in peer.tags], ", ") }
+    if !peer.tags.is_empty() { return std.text.join(peer.tags, ", ") }
     if w.is_mine(peer) { "Yours" } else { w.owner_name(peer) }
 }

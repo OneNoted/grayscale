@@ -88,7 +88,7 @@ fn click(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, x: f32, y: f32)
 
 fn tile_of(s: grayscale.State, name: str) -> ui.Id { s.files.tile_id(name, s.world) }
 
-fn folder_menu_id() -> ui.Id { grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("header").child("title").child("save").child("folder") }
+fn folder_menu_id() -> ui.Id { grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("main").child("left").child("save").child("folder") }
 
 fn received() -> grayscale.State {
     let s = sharing()
@@ -131,10 +131,11 @@ test "a received file shows what else it can do to the keyboard, and Tab reaches
     let tile = tile_of(s, "a.txt")
     wait(mut w, mut s)
     focused(mut w, mut s, tile)
-    assert s.theme.held == tile.child("signs").child("line")
     press(mut w, mut s, .Tab, ui.Mods {})
-    press(mut w, mut s, .Tab, ui.Mods {})
-    assert w.focused() == tile.child("signs").child("line").child("delete")
+    assert w.focused() == tile.child("actions").child("more").child("button")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    press(mut w, mut s, .Up, ui.Mods {})
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.overlay is .Confirm(_)
     assert s.files.saving("a.txt") is .None
@@ -173,6 +174,8 @@ test "a received file is saved from its tile with the keyboard" {
     wait(mut w, mut s)
     focused(mut w, mut s, tile_of(s, "a.txt"))
     press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
     press(mut w, mut s, .Enter, ui.Mods {})
     assert s.files.saving("a.txt") is .Some(_)
 }
@@ -320,7 +323,7 @@ fn configuring() -> grayscale.State {
 test "clicking a name makes it a field in place, Enter saves it and Escape leaves it as it was" {
     let s = configuring()
     let w = opened(mut s)
-    let (x, y) = middle(w, grayscale.settings.section_of(.This).child("name"))
+    let (x, y) = middle(w, grayscale.settings.section_of(.Connection).child("name"))
     click(mut w, mut s, x, y)
     wait(mut w, mut s)
     assert w.focused() == grayscale.settings.field_of(.Name)
@@ -353,7 +356,7 @@ test "a choice in settings opens and is made from the keyboard" {
 test "Space turns a switch with the keyboard on its row" {
     let s = configuring()
     let w = opened(mut s)
-    focused(mut w, mut s, grayscale.settings.section_of(.This).child("shields"))
+    focused(mut w, mut s, grayscale.settings.section_of(.Connection).child("shields"))
     press(mut w, mut s, .Space, ui.Mods {})
     assert asked(s).any { job => job is .Change { edit, .. } && edit == tailscale.Edit.ShieldsUp(true) }
 }
@@ -364,15 +367,27 @@ test "clicking an account switches to it, and removing one or signing out still 
     s.screen = .Accounts
     let w = opened(mut s)
     let other = grayscale.accounts.row_of("b")
-    for (row, act) in [(grayscale.accounts.sign_out_id(), grayscale.accounts.sign_out_id()), (other, other.child("main").child("side").child("remove").child("button"))] {
-        focused(mut w, mut s, row)
-        focused(mut w, mut s, act)
-        press(mut w, mut s, .Enter, ui.Mods {})
-        assert s.overlay is .Confirm(_)
-        told(mut s, .Ask(.Dismiss))
-        assert asked(s).is_empty()
-    }
     wait(mut w, mut s)
+    focused(mut w, mut s, grayscale.accounts.sign_out_id())
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .Confirm(q) && q.verb == "Sign out"
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    focused(mut w, mut s, other)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    let menu = other.child("actions").child("more")
+    assert w.focused() == menu.child("button")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    press(mut w, mut s, .Down, ui.Mods {})
+    assert w.focused() == grayscale.menu_item_id(menu, 1)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.overlay is .Confirm(q) && q.verb == "Remove account"
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.overlay is .None
+    assert asked(s).is_empty()
+    assert w.focused() == other
     let spot = w.rect_of(other) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
     click(mut w, mut s, spot.x + 100.0, spot.y + 30.0)
     assert asked(s) == [grayscale.Job.Accounts(grayscale.accounts.switching(s.world.others()[0]))]
@@ -570,7 +585,7 @@ test "sending works from the keyboard alone" {
     press(mut w, mut s, .Enter, ui.Mods { cmd: true })
     assert s.files.dialog is .None
     assert s.files.transfers.len() == 2
-    assert s.files.transfers[0].load.peer == "pebble"
+    assert s.files.transfers[0].load.peer == "pebble, Yours"
 }
 
 test "Backspace in an empty search goes up a folder, and Escape closes the picker" {
@@ -690,7 +705,7 @@ test "Ctrl / and the digits work where they need Shift" {
         press(mut w, mut s, .Char { ch: '3' }, mods)
         assert s.screen is .Exits
         press(mut w, mut s, .Char { ch: '/' }, mods)
-        assert s.overlay is .Shortcuts
+        assert s.overlay is .Shortcuts(_)
     }
 }
 
@@ -985,11 +1000,11 @@ test "typing finds a setting, and Escape brings them all back" {
     focused(mut w, mut s, grayscale.settings.find_field())
     typed_text(mut w, mut s, "shields")
     assert s.settings.query == "shields"
-    assert w.rect_of(grayscale.settings.section_of(.This).child("shields")) is .Some(_)
-    assert w.rect_of(grayscale.settings.section_of(.Network).child("dns")) is .None
+    assert w.rect_of(grayscale.settings.section_of(.Connection).child("shields")) is .Some(_)
+    assert w.rect_of(grayscale.settings.section_of(.Connection).child("dns")) is .None
     press(mut w, mut s, .Escape, ui.Mods {})
     assert s.settings.query.is_empty()
-    assert w.rect_of(grayscale.settings.section_of(.Network).child("dns")) is .Some(_)
+    assert w.rect_of(grayscale.settings.section_of(.Connection).child("dns")) is .Some(_)
     let (x, y) = middle(w, grayscale.settings.section_of(.Look, "right").child("looks").child("light"))
     click(mut w, mut s, x, y)
     assert s.choice is .Light
@@ -1626,4 +1641,156 @@ test "quiet devices keep their measured delay when the delay column does not fit
     let path = grayscale.devices.row_id("n2").child("path")
     assert w.rect_of(path.child("delay")) is .Some(_) && w.rect_of(path.child("icon")) is .None
     assert w.rect_of(grayscale.devices.row_id("n4").child("path").child("delay")) is .None
+}
+
+test "Enter after searching Settings focuses the matching switch and explains it without turning it on" {
+    for (query, key) in [("printer", "near"), ("LAN", "near"), ("DNS", "dns")] {
+        let s = configuring()
+        s.jobs.clear()
+        told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        focused(mut w, mut s, grayscale.settings.find_field())
+        typed_text(mut w, mut s, query)
+        press(mut w, mut s, .Enter, ui.Mods {})
+        wait(mut w, mut s)
+        let row = grayscale.settings.section_of(if key == "near" { .Exits } else { .Connection }).child(key)
+        assert w.focused() == row
+        assert w.rect_of(row.child("words").child("tip")) is .Some(_)
+        assert !asked(s).any { job => job is .Change { .. } }
+    }
+}
+
+test "the top bar leaves room for both names when the exit node name is long" {
+    let s = vpn()
+    s.world.known.tailnet = "Harbour Finch Workshop"
+    for server in mut s.world.known.servers {
+        if server.location is .Some(place) { server.location = .Some(tailscale.Location { city: "Summer at the harbour", ..place.clone() }) }
+    }
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    let top = ui.key("root").child("body").child("sidebar").child("top").child("connection")
+    for width in [420.0f32, 465.0] {
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let account = w.rect_of(top.child("account")) ?? ui.Rect.zero()
+        let route = w.rect_of(top.child("reach").child("button").child("title")) ?? ui.Rect.zero()
+        assert account.w >= 118.0 && route.w >= 112.0 && account.right() < route.x
+    }
+}
+
+test "No internet is readable beside two recovery choices" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    for server in mut s.world.known.servers { if server.id == "se-got-wg-002" { server.online = false } }
+    told(mut s, .Exits(.Search("")))
+    let title = grayscale.page_id().child("exits").child("page").child("head").child("title")
+    for width in [600.0f32, 640.0, 695.0] {
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let name = w.rect_of(title.child("words").child("name")) ?? ui.Rect.zero()
+        let find = w.rect_of(title.child("tools").child("find")) ?? ui.Rect.zero()
+        assert name.w >= 146.0 && name.bottom() <= find.y
+        assert w.rect_of(turn_off()) is .Some(button) && button.right() <= width
+    }
+}
+
+test "the third line of an exit node warning fits above local network access" {
+    let s = vpn()
+    prefer(mut s, tailscale.Prefs { exit: .Device("se-got-wg-002") })
+    for server in mut s.world.known.servers {
+        if server.id == "se-got-wg-002" && server.location is .Some(place) {
+            server.online = false
+            server.location = .Some(tailscale.Location { city: "Harbour Finch Workshop, Summer at the harbour, Harbour Finch Workshop, Summer at the harbour", ..place.clone() })
+        }
+    }
+    told(mut s, .Exits(.Search("")))
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let head = grayscale.page_id().child("exits").child("page").child("head")
+    let lead = w.rect_of(head.child("lead")) ?? ui.Rect.zero()
+    let lan = w.rect_of(head.child("lan")) ?? ui.Rect.zero()
+    assert lead.h >= 60.0 && lead.bottom() <= lan.y
+}
+
+test "find a setting has a full line in a small window" {
+    let s = configuring()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let field = w.rect_of(grayscale.settings.find_field()) ?? ui.Rect.zero()
+    assert field.w > 230.0 && field.right() < 360.0
+}
+
+test "the other account is visible before sign out on a short screen" {
+    for width in [360.0f32, 720.0] {
+        let s = member()
+        s.screen = .Accounts
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let other = w.rect_of(grayscale.accounts.row_of("b")) ?? ui.Rect.zero()
+        let out = w.rect_of(grayscale.accounts.sign_out_id()) ?? ui.Rect.zero()
+        assert other.h > 0.0 && other.bottom() <= 480.0 && other.y < out.y
+    }
+}
+
+test "the shortcut list stacks and leaves enough room to read the search shortcut" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.ShowShortcuts))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let inner = ui.key("root").child("shortcuts").child("place").child("panel").child("inner")
+    let list = inner.child("body").child("keys").child("columns")
+    let words = w.rect_of(list.child("left").child("Anywhere").index(0).child("what")) ?? ui.Rect.zero()
+    assert words.w >= 173.0
+    press(mut w, mut s, .PageDown, ui.Mods {})
+    wait(mut w, mut s)
+    let last = w.rect_of(list.child("right").child("In a picture").index(1).child("what")) ?? ui.Rect.zero()
+    assert last.h > 0.0 && last.bottom() <= 468.0
+}
+
+test "a long removal explanation leaves both choices on screen" {
+    let s = member()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let profile = account("b", "Paper Kite Studio and Boat House Workshop at the Harbour, East Quay")
+    told(mut s, .Ask(grayscale.accounts.ask_to_remove(profile)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let cancel = w.rect_of(grayscale.cancel_id()) ?? ui.Rect.zero()
+    let go = w.rect_of(ui.key("root").child("confirm").child("place").child("panel").child("inner").child("actions").child("go")) ?? ui.Rect.zero()
+    assert cancel.w > 0.0 && go.w > 0.0 && cancel.right() <= go.x
+    assert cancel.y >= 12.0 && go.right() <= 348.0 && go.bottom() <= 468.0
+}
+
+test "a small window leaves room to edit the computer name beside Save" {
+    let s = configuring()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    focused(mut w, mut s, grayscale.settings.section_of(.Connection).child("name"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    typed_text(mut w, mut s, "-workshop")
+    let field = w.rect_of(grayscale.settings.field_of(.Name)) ?? ui.Rect.zero()
+    let save = w.rect_of(grayscale.settings.section_of(.Connection).child("name").child("edit").child("save")) ?? ui.Rect.zero()
+    assert field.w > 185.0 && save.w > 40.0 && field.right() <= save.x
+}
+
+test "opening operator help from Accounts puts the command within reach of Enter" {
+    let s = connected()
+    s.screen = .Accounts
+    s.world.accounts = .Barred
+    let w = opened(mut s)
+    let how = content("accounts").child("columns").child("profiles").child("list").child("how")
+    focused(mut w, mut s, how)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.overlay is .Operator(false) && s.clipboard.is_none()
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.world.copied == grayscale.OPERATOR
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.overlay is .None
 }

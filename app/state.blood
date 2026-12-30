@@ -3,9 +3,9 @@ namespace grayscale
 pub enum Overlay {
     None
     Palette { state: palette.State }
-    Operator
+    Operator { refused: bool }
     Navigation
-    Shortcuts
+    Shortcuts { offset: f32 }
     Confirm { question: Question }
 }
 
@@ -79,6 +79,7 @@ pub enum Msg {
     Rest { count: u64 }
     Expire { toast: u64 }
     Uncopy { copy: u64 }
+    ReadKeys { offset: f32 }
     Lapse { hold: u64 }
     Preview { ticket: u64 }
     Settle { batch: u64 }
@@ -154,6 +155,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Expire(toast) => if s.toast is .Some(shown) && shown.id == toast { s.toast = .None }
         .Uncopy(copy) => if s.copies == copy { s.world.copied = "" }
         .Preview(ticket) => if ticket == s.previews { s.devices.preview = before }
+        .ReadKeys(offset) => if s.overlay is .Shortcuts(_) { s.overlay = .Shortcuts(offset) }
         .Lapse(hold) => if s.holds == hold { s.theme.held = ui.Id.none(); s.devices.lose_focus() }
         .Settle(batch) => match s.bell.settle_files(batch, s.world, s.files.arriving.any({ file => !file.done })) {
             .Ring(notice) => s.issue(.Ring(move notice))
@@ -201,7 +203,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
                 for i in 0..s.devices.rows.len() { held.insert(s.world.devices()[s.devices.rows[i]].id.clone(), i) }
             }
             s.world.arrive(move look, asked, tick)
-            if was_barred && s.world.accounts is .Known { .. } && s.overlay is .Operator { s.overlay = .None }
+            if was_barred && s.world.accounts is .Known { .. } && s.overlay is .Operator(_) { s.overlay = .None }
             if someone_else {
                 let screen = s.screen
                 s.visit(screen, mut cmds)
@@ -289,7 +291,11 @@ priv fn State.fit(mut s: State) {
 
 priv fn State.make_room(mut s: State) {
     let shown = s.screen is .Files && !s.world.journey().has_page()
-    if !shown { s.folders.rest() } else if s.folders.room() is .None { let shelf = s.files.shelf(s.world); s.folders.lay(shelf.laid(), (shelf.tile.w * s.world.window.scale).to_u64()) }
+    if !shown { s.folders.rest() }
+    else if s.folders.room() is .None {
+        if s.files.folders && !files.is_split(s.world.room_width()) { s.folders.lay([], 0) }
+        else { let shelf = s.files.shelf(s.world); s.folders.lay(shelf.laid(), (shelf.tile.w * s.world.window.scale).to_u64()) }
+    }
     if s.folders.is_viewing() == s.world.window.viewing { return }
     s.world.window.viewing = s.folders.is_viewing()
     s.world.window.resized = false
@@ -302,6 +308,12 @@ pub fn State.moor(mut s: State, found: Option<ui.Rect>) -> Option<Msg> {
     if s.theme.moored == s.theme.open && s.theme.mooring == at { .None } else { .Some(.Moor { menu: s.theme.open, at }) }
 }
 
+priv fn State.show_operator(mut s: State, refused: bool, mut cmds: ui.Cmds<Msg>) {
+    s.shut(mut cmds)
+    s.overlay = .Operator(refused)
+    cmds.focus(ui.key("root").child("operator").child("place").child("panel").child("inner").child("command").child("copy"))
+}
+
 priv fn State.shut(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.theme.open.is_none() { return }
     s.theme.open = ui.Id.none()
@@ -311,13 +323,17 @@ priv fn State.shut(mut s: State, mut cmds: ui.Cmds<Msg>) {
 priv fn State.forget(mut s: State) {
     let old = std.mem.replace(mut s.world, World {})
     s.world = World {
-        now: old.now, known_at: old.known_at, copied: old.copied, window: old.window, changed_at: old.changed_at
+        now: old.now, known_at: old.known_at, window: old.window, changed_at: old.changed_at
         traffic: Traffic { every_ns: old.traffic.every_ns }, wishes: old.wishes.clone(), at_login: old.at_login, east: old.east
         relays: old.relays.clone(), nearest: old.nearest
         running: [ticket.clone() for ticket in old.running if !ticket.job.is_tied()]
     }
     s.jobs.retain { ticket => !ticket.job.is_tied() }
     s.bell.rest()
+    s.theme.open = ui.Id.none()
+    s.theme.held = ui.Id.none()
+    s.theme.button = ui.Id.none()
+    s.opener = ui.Id.none()
     s.overview = overview.State {}
     s.devices = devices.State { order: s.devices.order, view: s.devices.view }
     s.exits = exits.State {}
@@ -344,8 +360,8 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.overlay = .None
     cmds.focus(ui.Id.none())
     if parts[0] == "palette" { s.grant(.OpenPalette, mut cmds) }
-    if parts[0] == "shortcuts" { s.overlay = .Shortcuts }
-    if parts[0] == "operator" { s.overlay = .Operator }
+    if parts[0] == "shortcuts" { s.overlay = .Shortcuts(0.0) }
+    if parts[0] == "operator" { s.show_operator(false, mut cmds) }
     if parts[0] == "sign-out" { s.grant(accounts.ask_to_sign_out(s.world), mut cmds) }
     if Screen.named(parts[0]) is .Some(screen) { s.visit(screen, mut cmds) }
     if parts.len() < 2 { return }
@@ -385,7 +401,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.still_desktop = calm
             s.wear()
         }
-        .Forbidden => { s.shut(mut cmds); s.overlay = .Operator }
+        .Forbidden => s.show_operator(job.is_change(), mut cmds)
         .Elsewhere => {
             s.forget()
             s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
@@ -508,8 +524,8 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.overlay = .Palette(palette.State.open(s))
             focus_when_shown(palette.field(), mut cmds)
         }
-        .ShowOperator => s.overlay = .Operator
-        .ShowShortcuts => s.overlay = .Shortcuts
+        .ShowOperator => s.show_operator(false, mut cmds)
+        .ShowShortcuts => s.overlay = .Shortcuts(0.0)
         .Dismiss => {
             if s.overlay is .Confirm(question) { cmds.focus(question.back) } else if s.overlay is .Navigation { cmds.focus(navigation_button(s.world)) } else { s.toast = .None }
             s.overlay = .None
@@ -552,7 +568,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.issue(.RememberFold(s.world.window.folded))
         }
         .Change(edit) => if s.world.prefs() is .Some(prefs) && !s.world.is_changing(edit) { s.start_job(.Change { undo: undoing(prefs, edit), edit: move edit }) }
-        .Confirm(question) => { s.overlay = .Confirm(move question); focus_when_shown(cancel_id(), mut cmds) }
+        .Confirm(question) => { s.overlay = .Confirm(move question); cmds.focus(cancel_id()) }
         .Exits(job) => if job is .Measure { .. } && !(s.shows(.Exits) && s.world.journey() is .Connected) { s.exits.rest() } else { s.start_job(.Exits(move job)) }
         .Settings(job) => { settings.begin(mut s.settings, job); s.start_job(.Settings(move job)) }
         .Accounts(job) => { accounts.begin(mut s.world, job); s.start_job(.Accounts(move job)) }
@@ -562,6 +578,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
         .Say { words, ink, offer } => s.show(Toast { id: 0, words: move words, ink, undo: .None, offer: move offer }, mut cmds)
         .Files(msg) => s.grant_all(files.update(mut s.files, move msg, s.world), mut cmds)
         .Folders(msg) => {
+            if msg is .Front | .Enter(_) { s.files.folders = true }
             if msg is .Front | .Enter(_) && !(s.screen is .Files) { s.visit(.Files, mut cmds) }
             s.grant_all(folders.update(mut s.folders, move msg, s.world), mut cmds)
         }

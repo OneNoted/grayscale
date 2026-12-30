@@ -12,14 +12,19 @@ pub struct Question {
 pub fn cancel_id() -> ui.Id { ui.key("root").child("confirm").child("place").child("panel").child("inner").child("actions").child("cancel") }
 
 pub fn draw_question(q: Question, w: World, t: Theme, mut v: ui.View<Msg>) {
-    t.dialog(mut v, "confirm", std.f32.min(480.0, w.window.w - 48.0), .None, .Ask(.Dismiss)) { mut v =>
-        v.col("inner", ui.Box { gap: 10.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 24.0, bottom: 20.0 } }) { mut v =>
-            t.prose(mut v, "title", q.title, .Title, .Text)
-            t.prose(mut v, "words", q.words, .Small, .Secondary)
-            v.row("actions", ui.Box { gap: 8.0, justify: .End, pad: ui.Insets { top: 14.0 } }) { mut v =>
-                t.button(mut v, "cancel", "Cancel", Button { tone: .Plain }, .Ask(.Dismiss))
-                t.button(mut v, "go", q.verb, Button { tone: .Danger }, .Ask(q.ask.get()))
+    let width = std.f32.min(480.0, w.window.w - 24.0)
+    let stack = v.measure_text(q.verb, Type.Label.font()) + v.measure_text("Cancel", Type.Label.font()) + 112.0 > width
+    t.dialog(mut v, "confirm", width, .None, .Ask(.Dismiss)) { mut v =>
+        v.col("inner", ui.Box { gap: 16.0, pad: ui.Insets.all(20.0) }) { mut v =>
+            v.scroll("body", ui.Box { gap: 10.0, h: .Hug, max_h: w.window.h - (if stack { 160.0 } else { 118.0 }) }) { mut v =>
+                t.prose(mut v, "title", q.title, if width < 400.0 { .Strong } else { .Title }, .Text)
+                t.prose(mut v, "words", q.words, .Small, .Secondary)
             }
+            let actions = if stack { v.open_col("actions", ui.Box { gap: 8.0, align: .End }) } else { v.open_row("actions", ui.Box { gap: 8.0, align: .Center }) }
+            t.act(mut v, "cancel", "Cancel", .Label, .Ask(.Dismiss))
+            if !stack { v.space() }
+            t.button(mut v, "go", q.verb, Button { tone: .Danger }, .Ask(q.ask.get()))
+            v.end(move actions)
         }
     }
 }

@@ -398,7 +398,7 @@ test "a menu closes when Tailscale refuses its switch, so it never covers the ex
     assert s.theme.open == grayscale.via_menu()
     let job = asked(s)[0].clone()
     finished(mut s, job, .Forbidden)
-    assert s.overlay is .Operator && s.theme.open.is_none()
+    assert s.overlay is .Operator(true) && s.theme.open.is_none()
     assert s.world.prefs() is .Some(prefs) && !prefs.allow_lan
 }
 

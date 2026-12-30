@@ -20,8 +20,8 @@ pub fn State.hear(mut s: State, move news: News, w: grayscale.World) -> Vec<gray
 priv fn State.hang(mut s: State, errand: Errand, image: ui.ImageId, wide: u64, tall: u64, from_w: u64, from_h: u64, soft: bool, w: grayscale.World) {
     if image.is_none() { s.judge(errand, .Silent("This picture couldn’t be shown right now.")); return }
     match errand {
-        .Tile { source, .. } => {
-            let shot = Shot { key: key_of(source), image, w: wide, h: tall, from_w, from_h, soft }
+        .Tile { source, side, .. } => {
+            let shot = Shot { key: key_of(source), image, w: wide, h: tall, from_w, from_h, side, soft }
             if s.album.keep(move shot) is .Some(old) { s.freed.push(old) }
         }
         .Sheet { source, size, .. } => {
@@ -34,9 +34,9 @@ priv fn State.hang(mut s: State, errand: Errand, image: ui.ImageId, wide: u64, t
 
 priv fn State.judge(mut s: State, errand: Errand, move fate: Fate) {
     match errand {
-        .Tile { source, .. } => {
+        .Tile { source, side, .. } => {
             let key = key_of(source)
-            for shot in mut s.album.shots { if shot.key == key { shot.soft = false; return } }
+            for shot in mut s.album.shots { if shot.key == key { shot.soft = false; shot.side = side; return } }
             s.album.fates.insert(key, move fate)
         }
         .Sheet { source, size, .. } => {

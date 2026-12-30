@@ -14,7 +14,7 @@ pub fn told_apart(name: str, turn: u64) -> str { if turn == 0 { name.clone() } e
 
 pub fn Cell.key(cell: Cell) -> str { "file-${told_apart(cell.name, cell.turn)}" }
 
-pub struct Shelf { pub cells: Vec<Cell>, pub across: u64, pub first: u64, pub end: u64, pub tile: ui.Size }
+pub struct Shelf { pub cells: Vec<Cell>, pub across: u64, pub per_page: u64, pub first: u64, pub end: u64, pub tile: ui.Size }
 
 pub fn is_split(room: f32) -> bool { room - SIDE - BETWEEN >= LEAST }
 
@@ -24,12 +24,13 @@ pub fn State.shelf(s: State, w: grayscale.World) -> Shelf {
     let cells = [Cell { name: file.name.clone(), turn: s.turn_of(file.name), size: file.size } for file in s.waiting()]
     for x in s.transfers { if x.is_save() && x.stage is .Over(.Saved(path)) { cells.push(Cell { name: x.load.name.clone(), turn: x.turn, size: x.size, path: path.clone() }) } }
     let width = main_width(w.room_width())
-    let across = grayscale.columns(width, TILE_LEAST, TILE_GAP, MOST_ACROSS)
-    let tile = grayscale.column_width(width, across, TILE_GAP)
-    let most = across * (if w.page_height() < 800.0 { 1 } else { 2 })
-    let leaves = std.num.max((cells.len() + most - 1) / most, 1)
-    let first = std.num.min(s.leaf, leaves - 1) * most
-    Shelf { end: std.num.min(first + most, cells.len()), cells, across, first, tile: ui.Size { w: tile, h: std.f32.round(tile * 0.72) } }
+    let across = if s.grid { grayscale.columns(width, TILE_LEAST, TILE_GAP, MOST_ACROSS) } else { 1 }
+    let per_page = if s.grid { across * (if w.page_height() < 800.0 { 2 } else { 3 }) } else { std.num.clamp((w.page_height() / 90.0).to_u64(), 4, 12) }
+    let leaves = std.num.max((cells.len() + per_page - 1) / per_page, 1)
+    let first = std.num.min(s.leaf, leaves - 1) * per_page
+    let size = grayscale.column_width(width, across, TILE_GAP)
+    let tile = if s.grid { ui.Size { w: size, h: std.f32.round(size * 0.62) } } else if width < 420.0 { ui.Size { w: 34.0, h: 28.0 } } else { ui.Size { w: 48.0, h: 36.0 } }
+    Shelf { end: std.num.min(first + per_page, cells.len()), cells, across, first, per_page, tile }
 }
 
 pub fn Shelf.laid(shelf: Shelf) -> Vec<grayscale.folders.Laid> {
@@ -38,7 +39,7 @@ pub fn Shelf.laid(shelf: Shelf) -> Vec<grayscale.folders.Laid> {
 
 pub fn State.turn_leaf(mut s: State, by: i64, w: grayscale.World) {
     let shelf = s.shelf(w)
-    let most = std.num.max(shelf.across * (if w.page_height() < 800.0 { 1 } else { 2 }), 1)
+    let most = shelf.per_page
     let last = if shelf.cells.is_empty() { 0 } else { (shelf.cells.len() - 1) / most }
     s.leaf = std.num.clamp((shelf.first / most).to_i64() + by, 0, last.to_i64()).to_u64()
 }
@@ -48,11 +49,5 @@ priv fn left_id() -> ui.Id { grayscale.page_id().child("files-space").child("fil
 pub fn State.tile_id(s: State, name: str, w: grayscale.World) -> ui.Id {
     let shelf = s.shelf(w)
     let at = shelf.cells.find_index({ cell => cell.name == name && cell.path.is_empty() }) ?? shelf.first
-    left_id().child("arrived").index((at - std.num.min(at, shelf.first)) / shelf.across).child(Cell { name: name.clone(), turn: s.turn_of(name), size: 0 }.key()).child("tile").child("picture")
-}
-
-pub fn State.head(s: State) -> str {
-    let count = s.waiting().len()
-    if count == 0 { return "Files your devices send here show up by themselves." }
-    if count == 1 { "1 file has arrived. Look at it here before you save it." } else { "$count files have arrived. Look at them here before you save them." }
+    left_id().child("arrived").index((at - std.num.min(at, shelf.first)) / shelf.across).child(Cell { name: name.clone(), turn: s.turn_of(name), size: 0 }.key())
 }

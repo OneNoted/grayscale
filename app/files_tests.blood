@@ -121,7 +121,7 @@ test "without a device, sending starts by asking for one" {
     told(mut s, .Files(.Go))
     assert s.files.dialog is .None
     assert s.files.transfers.len() == 2
-    assert s.files.transfers[0].load.peer == "lantern"
+    assert s.files.transfers[0].load.peer == "lantern, Yours"
     assert s.files.commands.len() == 2
     assert !asked(s).any { job => job is .Connect(_) }
 }
@@ -134,14 +134,14 @@ test "changing the device keeps the files" {
     assert chosen(s) == ["Boat plan.pdf"]
     assert rows(s).len() == 3
     told(mut s, .Files(.Go))
-    assert s.files.transfers[0].load.peer == "lantern"
+    assert s.files.transfers[0].load.peer == "lantern, Yours"
 }
 
 test "starting from a device skips choosing one" {
     let s = choosing()
     press_row(mut s, 1)
     told(mut s, .Files(.Go))
-    assert s.files.transfers[0].load.peer == "pebble"
+    assert s.files.transfers[0].load.peer == "pebble, Yours"
 }
 
 fn reach_of(s: grayscale.State, id: str) -> grayscale.files.Reach {
@@ -180,8 +180,8 @@ test "a transfer shows the time left, and its speed to who looks closer" {
     news(mut s, .Moved { id: 1, bytes: 0, tick: 1_000_000_000 })
     news(mut s, .Moved { id: 1, bytes: 8_000_000, tick: 2_000_000_000 })
     assert s.files.transfers[0].value() == "4 seconds left"
-    assert s.files.transfers[0].fact(false) == "to pebble"
-    assert s.files.transfers[0].fact(true) == "to pebble, 8.0 MB of 40 MB, 8.0 MB/s"
+    assert s.files.transfers[0].fact(false) == "to pebble, Yours"
+    assert s.files.transfers[0].fact(true) == "to pebble, Yours, 8.0 MB of 40 MB, 8.0 MB/s"
 }
 
 test "stopping waits for the transfer to say it stopped" {
@@ -254,7 +254,8 @@ test "one failed look at the inbox is tried again, and forgets nothing" {
 test "saving several files reports once" {
     let s = sharing()
     answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt")]))
-    told(mut s, .Files(.SaveAll))
+    let batch = s.files.waiting()
+    told(mut s, .Files(.SaveBatch(move batch)))
     news(mut s, .Ended { id: 1, ending: .Saved("/home/mira/Downloads/a.txt") })
     assert s.toast is .None
     news(mut s, .Ended { id: 2, ending: .Saved("/home/mira/Downloads/b.txt") })
@@ -496,15 +497,15 @@ test "files sent together are one line in the history, once they have arrived" {
     news(mut s, .Ended { id: 2, ending: .Refused("pebble didn’t answer") })
     s.world.now.ns += 60_000_000_000
     news(mut s, .Ended { id: 3, ending: .Sent })
-    assert in_history(s) == ["pebble: file-1, file-3, 40"]
+    assert in_history(s) == ["pebble, Yours: file-1, file-3, 40"]
     assert s.files.sent[0].at == s.world.now && s.files.sent[0].device == "n6"
     told(mut s, .Files(.Retry(2)))
     let again = s.files.transfers[0].load.id
     news(mut s, .Ended { id: again, ending: .Sent })
-    assert in_history(s) == ["pebble: file-1, file-3, file-2, 60"]
+    assert in_history(s) == ["pebble, Yours: file-1, file-3, file-2, 60"]
     news(mut s, .Ended { id: again, ending: .Sent })
     news(mut s, .Ended { id: 99, ending: .Sent })
-    assert in_history(s) == ["pebble: file-1, file-3, file-2, 60"]
+    assert in_history(s) == ["pebble, Yours: file-1, file-3, file-2, 60"]
 }
 
 test "what was sent stays with its account, and Clear only clears that one" {
@@ -512,13 +513,46 @@ test "what was sent stays with its account, and Clear only clears that one" {
     belong(mut s, .Known { all: [], current: "a" })
     s.files.transfers[0].load.account = "a"
     news(mut s, .Ended { id: 1, ending: .Sent })
-    assert in_history(s) == ["pebble: Boat plan.pdf, 5"]
+    assert in_history(s) == ["pebble, Yours: Boat plan.pdf, 5"]
     belong(mut s, .Known { all: [], current: "b" })
     assert in_history(s).is_empty() && s.files.sent.len() == 1
     told(mut s, .Files(.Forget(false)))
     assert s.files.sent.len() == 1
     belong(mut s, .Known { all: [], current: "a" })
-    assert in_history(s) == ["pebble: Boat plan.pdf, 5"]
+    assert in_history(s) == ["pebble, Yours: Boat plan.pdf, 5"]
     told(mut s, .Files(.Forget(false)))
     assert s.files.sent.is_empty()
+}
+
+test "find a recipient by tag when the device name does not match" {
+    let s = sharing()
+    let status = mine()
+    status.peers.push(tailscale.Peer { accepts_files: true, tags: ["tag:server"], ..device("n8", "attic-nas", true) })
+    synced(mut s, status)
+    told(mut s, .Files(.Send(.None)))
+    told(mut s, .Files(.Aim(.Search("SERVER"))))
+    assert s.files.dialog is .Send(sending) && sending.step is .Device(choice) && choice.current() == .Some("n8")
+}
+
+test "a batch skips changed files and ignores files that arrived after the click" {
+    let s = sharing()
+    let files = [waiting("a.txt"), waiting("b.txt"), waiting("c.txt")].to_vec()
+    answered(mut s, .Waiting(files.clone()))
+    for file in files { told(mut s, .Files(.Select(file.clone()))) }
+    answered(mut s, .Waiting([waiting("b.txt"), tailscale.WaitingFile { name: "a.txt", size: 38 }, waiting("d.txt")]))
+    assert s.files.selected == [waiting("b.txt")]
+    told(mut s, .Files(.SaveBatch(files.clone())))
+    assert s.files.transfers.len() == 1 && s.files.saving("b.txt") is .Some(_)
+    assert s.files.selected.is_empty()
+}
+
+test "switching to shared folders stops reading previews from the inbox" {
+    let s = received()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    answered(mut s, .Waiting([waiting("IMG_2041.jpg")]))
+    assert s.folders.tray.len() == 1
+    told(mut s, .Files(.Folders(true)))
+    assert s.folders.tray.is_empty()
+    told(mut s, .Files(.Folders(false)))
+    assert s.folders.tray.len() == 1
 }

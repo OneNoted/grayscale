@@ -70,7 +70,7 @@ overview-light overview light 1400x1230 move:4,4 wait:112000
 devices devices/attic-nas dark 1400x960 move:4,4 wait:112000
 network network dark 1400x1230 move:4,4 wait:112000
 files files dark 1400x960 move:4,4 wait:3000
-folders files dark 1400x960 wait:1500 press:1100,265 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
+folders files dark 1400x960 wait:1500 press:1100,250 wait:1500 press:375,165 wait:5000 move:4,4 wait:300
 settings settings light 1400x960 move:4,4 wait:900
 accounts accounts light 1400x960 move:4,4 wait:900
 LIST

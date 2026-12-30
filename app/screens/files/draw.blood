@@ -7,27 +7,60 @@ pub fn draw(s: State, f: grayscale.folders.State, w: grayscale.World, t: graysca
     let split = is_split(room.width)
     let width = main_width(room.width)
     let shelf = s.shelf(w)
-    let waiting = s.waiting().len()
-    let saved = shelf.cells.len() > waiting
-    t.wide_page(mut v, room, "Files", s.head(), 20.0, { mut v =>
-        v.row("save", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
-            if waiting > 1 { t.act(mut v, "all", "Save all", .Label, .SaveAll) }
-            t.word(mut v, "to", if waiting > 1 { "to" } else { "Save to" }, .Small, .Muted)
-            t.value(mut v, "folder", grayscale.Value { words: s.places.title(s.places.saves), name: "Folder for saved files", kind: .Label }, .Right, 250.0, folder_menu(s, saved))
-        }
-    }) { mut v =>
+    let folders = !split && s.folders
+    let gap: f32 = if w.page_height() < 600.0 { 10.0 } else { 18.0 }
+    t.wide_page(mut v, room, "Files", "", gap, { mut v => t.act(mut v, "send", "Send files…", .Label, .Send(.None)) }) { mut v =>
         v.row("main", ui.Box { gap: BETWEEN - grayscale.EDGE, align: .Start }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap: 24.0 }) { mut v =>
-                draw_arrived(s, f, shelf, t, width, mut v)
-                draw_send(s, w, t, width, mut v)
+            v.col("left", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), gap }) { mut v =>
                 draw_moving(s, t, width, mut v)
                 draw_failed(s, t, width, mut v)
+                let waiting = s.waiting()
+                v.row("tabs", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
+                    if split {
+                        v.spacer("air", .Fixed(grayscale.REACH), .Fixed(1.0))
+                        t.word(mut v, "title", "Arrivals", .Name, .Text)
+                        if !waiting.is_empty() { t.word(mut v, "count", "  ${waiting.len()}", .Fact, .Muted) }
+                    } else {
+                        let arrivals: Option<u64> = if s.inbox is .Ready(_) { .Some(waiting.len()) } else { .None }
+                        let places: Option<u64> = if f.others is .Ready { shares, silent } && silent.is_empty() && f.own is .Ready(own) { .Some(shares.len() + own.len()) } else { .None }
+                        t.counted_tabs(mut v, "which", ["Arrivals", "Folders"], { i => if i == 0 { arrivals } else { places } }, if folders { 1 } else { 0 }) { at => .Folders(at == 1) }
+                    }
+                    v.space()
+                    if !folders && !shelf.cells.is_empty() { t.layout_buttons(mut v, s.grid) { on => .Grid(on) } }
+                }
+                if folders { draw_folders(s, f, w, t, width, mut v); return }
+                draw_arrived(s, f, shelf, t, width, mut v)
+                let ready = [file.clone() for file in waiting if s.saving(file.name) is .None]
+                draw_save(s, ready, shelf.cells.len() > waiting.len(), t, width, mut v)
+                draw_send(s, w, t, width, mut v)
                 draw_sent(s, w, t, mut v)
-                if !split { draw_folders(s, f, w, t, width, mut v) }
             }
             if split { v.col("side", ui.Box { w: .Fixed(SIDE), gap: 24.0 }) { mut v => draw_folders(s, f, w, t, SIDE - 40.0, mut v) } }
         }
     }
+}
+
+priv fn draw_save(s: State, files: Vec<tailscale.WaitingFile>, saved: bool, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let count = files.len()
+    let selected = s.selected.len()
+    let words = if count == 1 { "Save" } else { "Save all $count" }
+    let folder = s.places.title(s.places.saves)
+    let label = "Save selected ($selected)"
+    let needed = if selected == 0 { 0.0 } else { v.measure_text(label, grayscale.Type.Label.font()) + (if selected < count { v.measure_text(words, grayscale.Type.Label.font()) + 16.0 } else { 0.0 }) + 16.0 }
+    let stack = needed + v.measure_text(folder, grayscale.Type.Fact.font()) + 36.0 > width
+    let pad = ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH }
+    let save = if stack { v.open_col("save", ui.Box { gap: 4.0, pad }) } else { v.open_row("save", ui.Box { align: .Center, pad }) }
+    v.row("line", ui.Box { w: .Hug, h: .Fixed(34.0), gap: 6.0, align: .Center }) { mut v =>
+        if count == 0 { t.word(mut v, "to", "Save to", .Small, .Muted) }
+        else if selected > 0 {
+            t.button(mut v, "selected", label, grayscale.Button { tone: .Primary, compact: width < 420.0 }, .SaveBatch(s.selected.clone()))
+            if selected < count { t.quiet_act(mut v, "all", words, .Label, .SaveBatch(files.clone())) }
+        } else { t.button(mut v, "all", words, grayscale.Button { tone: .Primary }, .SaveBatch(files.clone())) }
+    }
+    if !stack { v.space() }
+    let name = grayscale.shortened(mut v, folder, grayscale.Type.Fact.font(), width - 122.0)
+    t.value(mut v, "folder", grayscale.Value { words: name, name: "Folder for saved files" }, .Right, 250.0, folder_menu(s, saved))
+    v.end(move save)
 }
 
 priv fn folder_menu(s: State, any_saved: bool) -> Vec<grayscale.Item> {
@@ -41,12 +74,12 @@ priv fn folder_menu(s: State, any_saved: bool) -> Vec<grayscale.Item> {
 
 priv fn draw_arrived(s: State, f: grayscale.folders.State, shelf: Shelf, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     if s.inbox is .Failed(why) { t.trouble(mut v, "failed", .Failed, .Danger, "Can’t see received files", why) { _v => () }; return }
-    if shelf.cells.is_empty() { return }
-    v.col("arrived", ui.Box { gap: 16.0, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+    if shelf.cells.is_empty() { t.remark(mut v, "empty", "Files sent to this computer will appear here."); return }
+    v.col("arrived", ui.Box { gap: if s.grid { 12.0 } else { 2.0 }, pad: ui.Insets.xy(if s.grid { grayscale.EDGE } else { 0.0 }, 0.0) }) { mut v =>
         let count = shelf.end - shelf.first
         for r in 0..(count + shelf.across - 1) / shelf.across {
             v.row_ix(r, ui.Box { gap: TILE_GAP }) { mut v =>
-                for i in shelf.first + r * shelf.across..std.num.min(shelf.end, shelf.first + (r + 1) * shelf.across) { draw_cell(shelf.cells[i], s, f, t, shelf.tile, mut v) }
+                for i in shelf.first + r * shelf.across..std.num.min(shelf.end, shelf.first + (r + 1) * shelf.across) { draw_cell(shelf.cells[i], s, f, t, shelf.tile, width, mut v) }
             }
         }
         if count < shelf.cells.len() {
@@ -62,12 +95,12 @@ priv fn draw_arrived(s: State, f: grayscale.folders.State, shelf: Shelf, t: gray
 priv fn draw_send(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let open = s.receivers.view_of()
     let others = w.devices().len() > open.len() + 1
-    let across = grayscale.columns(width, 190.0, APART, 4)
+    let across = grayscale.columns(width, 148.0, APART, 4)
     let cell = grayscale.column_width(width, across, APART)
     let shown = std.num.min(open.len(), across * 2)
     v.col("send", ui.Box {}) { mut v =>
         t.heading(mut v, "head", "Send to", "") { mut v =>
-            if shown < open.len() || (others && !open.is_empty()) { t.act(mut v, "all", if shown < open.len() { "All ${open.len()}" } else { "All devices" }, .Part, .Send(.None)) }
+            if shown < open.len() || (others && !open.is_empty()) { t.act(mut v, "all", if shown < open.len() { "All ${open.len()} devices" } else { "All devices" }, .Part, .Send(.None)) }
         }
         if open.is_empty() { t.remark(mut v, "nobody", if others { "None of your other devices can receive files right now." } else { "Your other devices show up here when they use Tailscale too." }); return }
         t.grid(mut v, "devices", shown, across, APART) { mut v, i => if w.device(open[i]) is .Some(peer) { draw_receiver(peer, w, t, cell, mut v) } }
@@ -76,18 +109,19 @@ priv fn draw_send(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, 
 
 priv fn draw_receiver(peer: tailscale.Peer, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
     let id = v.scope_id().child(peer.id)
-    let over = v.hover_within(id) || t.held == id
-    let lit = v.spring("${peer.id}-lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
-    let style = v.style(ui.Style { radius: grayscale.RADIUS_FLOAT, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: .Some(t.c.pressed) })
-    v.row(peer.id, ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(62.0), gap: 14.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0), style }) { mut v =>
+    let owner = whose(w, peer)
+    let size = width - 32.0
+    v.stack(peer.id, ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(52.0), style: v.style(t.pressable(id)) }) { mut v =>
         v.on_click(.Send(.Some(peer.id.clone())))
-        v.describe(0, "Send files to ${peer.name}")
-        let disc = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.mix_srgb(t.c.layer, t.c.accent, lit)) })
-        v.row("disc", ui.Box { w: .Fixed(42.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: disc }) { mut v => t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, ui.Color.mix_srgb(t.c.text, t.c.on_accent, lit)) }
-        v.col("words", ui.Box { w: .Fill }) { mut v =>
-            t.line(mut v, "name", peer.name, .Label, .Text)
-            t.line(mut v, "fact", if over { "Choose files" } else { whose(w, peer) }, .Fact, .Muted)
+        v.describe(0, "Send files to ${peer.name}, $owner")
+        v.row("main", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+            t.icon(mut v, "icon", grayscale.system_icon(peer), 20.0, t.c.secondary)
+            v.col("words", ui.Box { w: .Fill }) { mut v =>
+                t.short_name(mut v, "name", peer.name, .Label, .Text, size)
+                t.line(mut v, "fact", owner, .Fact, .Muted)
+            }
         }
+        if (v.hover_within(id) || t.held == id) && t.open.is_none() { t.tip(mut v, "Send files to ${peer.name}, $owner", .Above, width, 52.0) }
     }
     grayscale.holds(mut v, id)
 }

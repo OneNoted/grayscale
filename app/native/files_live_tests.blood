@@ -69,7 +69,8 @@ test "saving makes the folder, never overwrites, and empties the waiting list" {
                 assert s.files.waiting().len() == 2
                 std.sys.Fs.make_dir_all(den.path("saved"))?
                 std.sys.write_text(den.path("saved/ferry-tickets.pdf"), "mine")?
-                told(mut s, .Files(.SaveAll))
+                let batch = s.files.waiting()
+                told(mut s, .Files(.SaveBatch(move batch)))
                 carry_on(mut s, den.path(".settings"))
                 assert s.files.waiting().is_empty()
                 assert std.sys.Fs.read_text(den.path("saved/ferry-tickets.pdf"))? == "mine"

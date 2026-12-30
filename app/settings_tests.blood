@@ -58,7 +58,7 @@ test "two different settings can change at the same time" {
     let job = asked(s)[0].clone()
     finished(mut s, job, .Forbidden)
     assert !prefs(s).ssh && !prefs(s).magic_dns
-    assert s.overlay is .Operator
+    assert s.overlay is .Operator(true)
 }
 
 test "removing a network can be undone" {
@@ -246,4 +246,12 @@ test "the time this computer signs out is a setting only when there is one" {
     s.world.now = std.time.Timestamp { ns: 1_798_000_000_000_000_000 }
     assert settings_for(s, "expiry") == ["SignsOut"]
     assert grayscale.settings.Item.SignsOut.words(s.settings, s.world) == "On 4 January, in 12 days."
+}
+
+test "search by section includes both network switches and access settings" {
+    let s = configured()
+    let connection = settings_for(s, "connection")
+    assert connection.contains("Name") && connection.contains("Dns") && connection.contains("Routes")
+    let sharing = settings_for(s, "sharing")
+    assert sharing.contains("Networks") && sharing.contains("Ssh") && sharing.contains("Operator")
 }

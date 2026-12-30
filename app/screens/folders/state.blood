@@ -54,6 +54,7 @@ pub enum Msg {
     Seek
     EndSearch
     Sort { order: Order }
+    Grid { on: bool }
     Scroll { dy: f32 }
     TryTile { path: Vec<str> }
     Settle

@@ -1,0 +1,147 @@
+namespace grayscale.tests
+
+test "four arrivals fit above Save all in a short window" {
+    let s = received()
+    answered(mut s, .Waiting([waiting(name) for name in ["IMG_2041.jpg", "IMG_2044.jpg", "ferry-tickets.pdf", "deploy.log"]]))
+    for width in [360.0f32, 720.0] {
+        told(mut s, .Resized(ui.WindowInfo { w: width, h: 480.0, ..ui.WindowInfo {} }))
+        let w = opened(mut s)
+        wait(mut w, mut s)
+        let last = w.rect_of(tile_of(s, "deploy.log")) ?? ui.Rect.zero()
+        let save = w.rect_of(files_left().child("save").child("line").child("all")) ?? ui.Rect.zero()
+        assert last.h > 0.0 && save.h > 0.0 && last.bottom() <= save.y && save.bottom() <= 480.0
+    }
+}
+
+fn files_left() -> ui.Id { grayscale.page_id().child("files-space").child("files").child("scroll").child("page").child("content").child("main").child("left") }
+
+test "Space marks two arrivals for saving without opening either or saving a third" {
+    let s = received()
+    answered(mut s, .Waiting([waiting("a.txt"), waiting("b.txt"), waiting("c.txt")]))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    for name in ["a.txt", "c.txt"] {
+        focused(mut w, mut s, tile_of(s, name))
+        press(mut w, mut s, .Space, ui.Mods {})
+    }
+    assert !s.folders.is_viewing() && s.files.transfers.is_empty()
+    focused(mut w, mut s, files_left().child("save").child("line").child("selected"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.files.saving("a.txt") is .Some(_) && s.files.saving("c.txt") is .Some(_)
+    assert s.files.saving("b.txt") is .None
+}
+
+test "Tab shows what the action on a received file does" {
+    let s = received()
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    focused(mut w, mut s, tile_of(s, "a.txt"))
+    press(mut w, mut s, .Tab, ui.Mods {})
+    wait(mut w, mut s)
+    let tip = w.rect_of(tile_of(s, "a.txt").child("actions").child("more").child("tip"))
+    assert tip is .Some(_)
+}
+
+test "the title of the recipient picker fits above search on a narrow screen" {
+    let s = sharing()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Files(.Send(.None)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let head = ui.key("root").child("files-dialog").child("files").child("place").child("panel").child("head")
+    let title = w.rect_of(head.child("line").child("title")) ?? ui.Rect.zero()
+    let field = w.rect_of(grayscale.files.search_field()) ?? ui.Rect.zero()
+    assert title.w >= 60.0 && field.w > 200.0 && title.bottom() <= field.y
+}
+
+test "the photo viewer leaves space for the full size and Save on a narrow screen" {
+    let s = received()
+    let name = "boat house after rain.jpg"
+    answered(mut s, .Waiting([waiting(name), waiting("boat house at dawn.jpg")]))
+    told(mut s, .Files(.Look(name)))
+    let acts = grayscale.page_id().child("files-space").child("viewing").child("viewer").child("bar").child("acts")
+    let wide = opened(mut s)
+    wait(mut wide, mut s)
+    let action = wide.rect_of(acts.child("save")) ?? ui.Rect.zero()
+    let weight = wide.rect_of(acts.child("weight")) ?? ui.Rect.zero()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let save = w.rect_of(acts.child("save")) ?? ui.Rect.zero()
+    let size = w.rect_of(acts.child("weight")) ?? ui.Rect.zero()
+    assert save.w > 0.0 && save.w == action.w
+    assert size.w > 0.0 && size.w == weight.w
+    assert size.right() <= save.x && save.right() < 332.0
+}
+
+test "Tab keeps Save visible on a shared file, then reaches More" {
+    let s = inside([item("notes.txt")])
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = grayscale.page_id().child("files-space").child("folders").child("page").child("list").child("rows").child("list").child("row").index(0).child("file-notes.txt")
+    let actions = row.child("main").child("acts")
+    assert w.rect_of(row) is .Some(_)
+    focused(mut w, mut s, row)
+    assert w.focused() == row && w.rect_of(actions.child("deed").child("save")) is .Some(_)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == actions.child("deed").child("save")
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == actions.child("more").child("button")
+}
+
+test "the view hint leaves Send files visible after choosing the grid" {
+    let s = received()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let grid = files_left().child("tabs").child("grid")
+    focused(mut w, mut s, grid.child("choice"))
+    wait(mut w, mut s)
+    assert w.rect_of(grid.child("tip")) is .Some(_)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.files.grid && w.rect_of(grid.child("tip")) is .None
+    assert w.focused() == grid.child("choice")
+}
+
+test "the checkbox explains its action with Tab" {
+    let s = received()
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let tile = tile_of(s, "a.txt")
+    focused(mut w, mut s, tile)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Tab, ui.Mods {})
+    wait(mut w, mut s)
+    let box = tile.child("select")
+    assert w.focused() == box
+    assert w.rect_of(box.child("tip")) is .Some(_)
+    assert w.rect_of(tile.child("actions").child("more").child("tip")) is .None
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert w.focused() == box && w.rect_of(box.child("tip")) is .None
+    assert s.files.selected == [waiting("a.txt")]
+}
+
+test "Files shows a zero count only after the whole list has been read" {
+    let s = received()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    s.files.inbox = .Failed("Tailscale did not answer.")
+    s.folders.own = .Ready([])
+    s.folders.others = .Barred
+    let tabs = files_left().child("tabs").child("which")
+    let arrivals = tabs.index(0).child("count")
+    let folders = tabs.index(1).child("count")
+    let w = opened(mut s)
+    assert w.rect_of(arrivals).is_none() && w.rect_of(folders).is_none()
+    s.files.inbox = .Ready([])
+    s.folders.others = .Ready { shares: [], silent: ["workbench"] }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(arrivals).is_some() && w.rect_of(folders).is_none()
+    s.folders.others = .Ready { shares: [], silent: [] }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(folders).is_some()
+}

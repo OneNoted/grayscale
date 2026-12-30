@@ -1,6 +1,6 @@
 namespace grayscale
 
-pub struct Setting { pub name: str, pub words: str = "", pub ink: Ink = .Muted, pub here: bool = false, pub split: f32 = 0.0, pub tail: f32 = EDGE }
+pub struct Setting { pub name: str, pub words: str = "", pub hint: str = "", pub ink: Ink = .Muted, pub here: bool = false, pub split: f32 = 0.0, pub tail: f32 = EDGE }
 
 @inline
 pub fn Theme.setting<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, s: Setting, move press: Option<Msg>, control: |mut ui.View<Msg>| -> ()) {
@@ -9,19 +9,22 @@ pub fn Theme.setting<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, s: Sett
     let over = s.here || (live && (v.hover_within(id) || t.held == id))
     let lit = v.spring("${key}-lit", if over { 1.0 } else { 0.0 }, POINT)
     let style = v.style(ui.Style { radius: RADIUS_ROW, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: if live { .Some(t.c.pressed) } else { .None } })
-    v.row(key, ui.Box { min_h: if s.words.is_empty() { ROW } else { TALL }, gap: 16.0, align: .Center, pad: ui.Insets { left: EDGE, right: s.tail, top: 9.0, bottom: 9.0 }, style }) { mut v =>
-        if move press is .Some(msg) { v.on_click(move msg) }
-        v.col("words", ui.Box { w: if s.split > 0.0 { .Fixed(s.split) } else { .Fill } }) { mut v =>
-            t.line(mut v, "name", s.name, .Name, .Text)
-            if !s.words.is_empty() { t.prose(mut v, "detail", s.words, .Fact, s.ink) }
-        }
-        control(mut v)
+    let stack = s.split > 0.0 && t.column < 450.0
+    let box = ui.Box { min_h: if s.words.is_empty() { 38.0 } else { TALL }, pad: ui.Insets { left: EDGE, right: s.tail, top: 7.0, bottom: 7.0 }, style }
+    let row = if stack { v.open_col(key, ui.Box { gap: 6.0, ..box }) } else { v.open_row(key, ui.Box { gap: 16.0, align: .Center, ..box }) }
+    if move press is .Some(msg) { v.on_click(move msg) }
+    v.col("words", ui.Box { w: if !stack && s.split > 0.0 { .Fixed(s.split) } else { .Fill } }) { mut v =>
+        t.prose(mut v, "name", s.name, .Label, .Text)
+        if !s.words.is_empty() { t.prose(mut v, "detail", s.words, .Fact, s.ink) }
+        if over && t.open.is_none() && !s.hint.is_empty() { t.tip(mut v, s.hint, .BelowLeft, t.column, 4.0) }
     }
+    control(mut v)
+    v.end(move row)
     if live { holds(mut v, id, t.rolls) }
 }
 
-pub fn Theme.switch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, on: bool, move msg: Msg) {
-    t.switch_with(mut v, key, Setting { name: name.clone(), words: words.clone() }, on, .Ready, move msg) { _v => () }
+pub fn Theme.switch<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, name: str, words: str, on: bool, move msg: Msg, hint: str = "") {
+    t.switch_with(mut v, key, Setting { name: name.clone(), words: words.clone(), hint: hint.clone() }, on, .Ready, move msg) { _v => () }
 }
 
 @inline
@@ -62,7 +65,7 @@ pub fn Theme.typed_setting<Msg: std.Clone + Asks>(t: Theme, mut v: ui.View<Msg>,
     let split = std.f32.min(std.f32.max(v.measure_text(name, Type.Name.font()), v.measure_text(about, Type.Fact.font())) + 2.0, t.column * 0.6)
     t.setting(mut v, key, Setting { name: name.clone(), words: about, ink: if wrong { .Danger } else { .Muted }, here: true, split, tail: if typing.changed && !typing.busy { EDGE - REACH } else { EDGE } }, .None) { mut v =>
         v.row("edit", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-            let input = v.style(ui.Style { font: Type.Fact.font(), text_align: .Some(.Right), ..v.lookup_style(t.field_ink(mut v, typing.value.is_empty())) })
+            let input = v.style(ui.Style { font: Type.Fact.font(), text_align: .Some(if t.column < 450.0 { .Left } else { .Right }), ..v.lookup_style(t.field_ink(mut v, typing.value.is_empty())) })
             v.field("field", if typing.sample.is_empty() { name } else { typing.sample }, typing.value, ui.FieldSpec { h: .Fixed(24.0), style: input }) { move text => send(move text) }
             v.on_key(.Enter, ui.Mods {}, save.clone())
             v.on_key(.Escape, ui.Mods {}, cancel.clone())

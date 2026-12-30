@@ -12,12 +12,12 @@ priv fn draw_picker(p: Picker, s: State, w: grayscale.World, t: grayscale.Theme,
     v.key(.Char { ch: 'h' }, ui.Mods { cmd: true }, .Pick(.ToggleHidden))
     let keys = if p.query.is_empty() { [(ui.KeyIn.Backspace, ui.Mods {}, Msg.Pick(.Up))].to_vec() } else { [] }
     grayscale.page_keys(mut v, keys)
-    draw_head(t, mut v, "Find in ${s.places.title(p.folder)}", p.query, keys, .Pick(.Search("")), .Pick(.PressCurrent), { mut v => title(mut v) }) { move query => .Pick(.Search(move query)) }
+    draw_head(w, t, mut v, "Find in ${s.places.title(p.folder)}", p.query, keys, .Pick(.Search("")), .Pick(.PressCurrent), { mut v => title(mut v) }) { move query => .Pick(.Search(move query)) }
     let height = pick_height(w)
     v.row("body", ui.Box { h: .Fixed(TRAIL + height), gap: 12.0, pad: ui.Insets { left: 12.0, right: 8.0 } }) { mut v =>
-        v.scroll("places", ui.Box { w: .Fixed(PLACES), h: .Fill }) { mut v =>
+        if dialog_width(w) >= STACK { v.scroll("places", ui.Box { w: .Fixed(PLACES), h: .Fill }) { mut v =>
             v.col("list", ui.Box { gap: 2.0 }) { mut v => for place in s.places.list { draw_place(place, place.path == p.folder, t, mut v) } }
-        }
+        } }
         v.col("list", ui.Box.fill()) { mut v =>
             draw_trail(p, s.places, w, t, mut v)
             v.stack("listing", ui.Box { h: .Fixed(height) }) { mut v =>
@@ -42,8 +42,15 @@ priv fn draw_trail(p: Picker, places: Places, w: grayscale.World, t: grayscale.T
     let shown: u64 = if dialog_width(w) < 680.0 { 2 } else { 3 }
     let first = if trail.len() > shown { trail.len() - shown } else { 0 }
     v.row("trail", ui.Box { h: .Fixed(TRAIL), align: .Center, pad: ui.Insets { left: 12.0 - grayscale.REACH, right: 6.0, bottom: 4.0 } }) { mut v =>
-        if first > 0 { draw_crumb(trail[first - 1], "…", false, t, mut v) }
-        for i in first..trail.len() { draw_crumb(trail[i], trail[i].name, i + 1 == trail.len(), t, mut v) }
+        if dialog_width(w) < STACK {
+            let places_menu = [grayscale.Item { words: place.name.clone(), chosen: p.folder == place.path, ask: .Files(.Pick(.Visit(place.path.clone()))) } for place in places.list]
+            if p.folder != "/" { t.sign(mut v, "up", .ArrowUp, "Parent folder", .Pick(.Up), .BelowLeft) }
+            let name = grayscale.shortened(mut v, places.title(p.folder), grayscale.Type.Part.font(), dialog_width(w) - 202.0)
+            t.value(mut v, "places", grayscale.Value { words: name, name: "Places", kind: .Part }, .Left, 224.0, places_menu)
+        } else {
+            if first > 0 { draw_crumb(trail[first - 1], "…", false, t, mut v) }
+            for i in first..trail.len() { draw_crumb(trail[i], trail[i].name, i + 1 == trail.len(), t, mut v) }
+        }
         v.space()
         let items = [
             grayscale.Item { words: "Name", chosen: p.order is .Name, ask: .Files(.Pick(.Sort(.Name))) }
@@ -88,7 +95,7 @@ priv fn draw_no_entries(p: Picker, t: grayscale.Theme, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_entry(p: Picker, entry: Entry, row: u64, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
-    let room = dialog_width(w) - PLACES - 40.0
+    let room = dialog_width(w) - (if dialog_width(w) < STACK { 0.0 } else { PLACES }) - 40.0
     let folder = entry.sort is .Folder
     let on = !folder && p.has(entry)
     let dated = room > 440.0
@@ -97,7 +104,7 @@ priv fn draw_entry(p: Picker, entry: Entry, row: u64, w: grayscale.World, t: gra
         v.on_click(.Pick(.Press(entry.path.clone())))
         if !folder { v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0 }), entry.name) }
         t.icon(mut v, "icon", if folder { .Files } else { .Document }, 20.0, if on { t.c.accent } else { t.c.muted })
-        t.short_name(mut v, "name", entry.name, .Label, ink, room - (if dated { 290.0 } else { 180.0 }))
+        t.short_name(mut v, "name", entry.name, .Label, ink, room - (if folder { 94.0 } else if dated { 290.0 } else { 164.0 }))
         if !folder {
             if dated { t.word(mut v, "changed", grayscale.since(w.now, std.time.Timestamp { ns: entry.changed }), .Fact, .Muted) }
             t.right_cell(mut v, "size", grayscale.bytes(entry.size.to_f64()), 60.0)

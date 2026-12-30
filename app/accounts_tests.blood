@@ -66,3 +66,19 @@ test "someone who is signed out can still reach their other accounts" {
     assert !grayscale.Screen.Devices.works_during(.SignedOut)
     assert !grayscale.Screen.Settings.works_during(.Switching("Paper Kite"))
 }
+
+test "changing tailnets closes the old menu and clears pending choices" {
+    let s = member()
+    s.settings.query = "printer"
+    s.devices.chosen = .Some("n2")
+    s.files.selected = [waiting("notes.txt")]
+    s.files.dialog = .Folder(grayscale.files.Picker.open(.Folder, "/Downloads"))
+    s.world.copied = "lantern"
+    told(mut s, .Ask(.Unfold { menu: ui.key("actions"), first: 0, back: ui.key("other") }))
+    told(mut s, .Ask(.Hold { id: ui.key("other"), button: ui.key("more") }))
+    synced(mut s, elsewhere())
+    assert s.theme.open.is_none() && s.theme.held.is_none()
+    assert s.settings.query.is_empty() && s.world.copied.is_empty()
+    assert s.files.selected.is_empty() && s.files.dialog is .None
+    assert s.devices.chosen is .None
+}

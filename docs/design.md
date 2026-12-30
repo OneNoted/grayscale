@@ -18,13 +18,18 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Use the room
 
-- At 1300 px and up the sidebar is 220 px wide. From 800 to 1299 it becomes a 64 px rail. Below 800 put navigation across the top, 46 px high or 52 px below 600. Leave out the mark below 420.
+- At 1300 px and up the sidebar is 220 px wide. From 800 to 1299 it becomes a 64 px rail. Below 800 put navigation across the top, 46 px high or 52 px below 600. Leave out the mark below 420 and whenever it would crowd the two names.
 - Use 32 px margins beside the sidebar, 24 beside the rail in smaller windows and 20 below the top bar. Narrow them to 16 below 600 and 12 below 420. Centre the page when its content reaches 1600 px.
 - Lead with the answer someone came for. A warning that needs action comes before a graph or a map. Add a second line only if it says something useful.
 - In Overview, put a failed exit node and its remedy before other notices. Each item in the badge has one notice. Keep inactive shares and signed-out devices separate. Keep the online count, local address and both rates in view on a short screen. From 1,000 px tall, let the graph grow and fill the space below the active connections with other online devices.
 - In Services, keep the public verdict, incomplete checks and missing folders in view across tabs and filters. Show the common host once and keep the port, path and target visible when More appears. Label public addresses individually. Leave out the browser action when the target is gone. In a tall, wide window show the shares, ports, folders and tailnet services together. In less space use tabs. The audience counts include local ports and folders as well as shared addresses.
 - Keep inactive addresses folded after running shares. Review puts them first, with nothing checked. Space toggles a row. Changing the audience or search clears the checks. Show the addresses and targets together before stopping them.
 - In Network, show active connections in order of delay before the checks. Keep the delay in its own column. From 416 to 575 points of table width, put the path under the name to fit both rates. Below 416, drop the two rates together.
+- In Files, keep the recipient’s owner or tag with the device name. Check arrivals with the mouse or Space. Enter opens a preview. Show how many files each Save action will take. Keep deletion on individual files.
+- Keep the folder name and search in reach when comparing photos. Show filenames and sizes in both views. Changing views keeps the chosen file in sight.
+- In Settings, show the consequences for privacy, permissions and connectivity on the row. Other explanations appear on hover and keyboard focus. A narrow search field gets its own line.
+- In Accounts, show who is signed in, who else can sign in and how to add an account before sign-out. Give long names and logins room to wrap.
+- Keep 12 px clear around dialogs at 360 × 480. Scroll long explanations above the actions. Put keyboard shortcuts in one column when the two would collide.
 - Count columns from the space left on the page. Devices needs 900 px for the list and details together. When only the details fit, Back returns to the same search, filters and row.
 - Two or three columns when the window allows, one when it doesn't. Everything lines up on the same few edges, also between sections.
 - Most things sit directly on the canvas. One or two soft panels on a page hold what belongs beside the rest, such as the details of a device. A panel has a fill and round corners, never an outline, and never holds another panel.
@@ -71,6 +76,6 @@ Grayscale is grey when Tailscale is off. Connecting brings the colour in, across
 
 ## Before you call it finished
 
-- Look at it with 43 devices and 12 shares (`faked --scene homelab`), at 1400x1390 and at 1100x720. Then with three devices, and with four hundred.
+- Look at it with 43 devices and 12 shares (`faked --scene homelab`), at 1400x1390 and at 1100x720. Then with three devices, and with four hundred. Check every screen at 360 × 480 too.
 - Look at it while it moves and while the window is resized, frame by frame. Nothing may cover words, jump or lag behind.
 - Count the shapes with an outline or a fill. Then remove one.

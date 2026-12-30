@@ -74,7 +74,7 @@ test "a folder shows folders, then pictures, then other files, and leaves out hi
 test "a folder without pictures is folders side by side and a row for each file" {
     let s = inside([item("notes.txt"), folder("Later"), item("film.mp4")])
     let .Some(room) = s.folders.room() else { assert false; return }
-    assert room.rows == [.Heading { sort: .Folders, count: 1 }, .Folders { first: 0, count: 1 }, .Gap(16.0), .Heading { sort: .Files, count: 2 }, .File(1), .File(2), .End]
+    assert room.rows == [.Folders { first: 0, count: 1 }, .Gap(16.0), .Heading { sort: .Files, count: 2 }, .File(1), .File(2), .End]
 }
 
 test "arrows walk the grid by columns and leave it at both ends" {
@@ -500,4 +500,35 @@ test "the grid stays as it was behind an open picture, and a small preview grows
     let (room_w, room_h) = grayscale.folders.frame(s.world)
     assert std.f32.abs(wide - room_w) < 1.0 || std.f32.abs(tall - room_h) < 1.0
     assert grayscale.folders.whole_of(64, 64, 900) == (64, 64)
+}
+
+test "the chosen photo stays in view when switching between names and thumbnails" {
+    let s = inside(pictures(90))
+    told(mut s, .Resized(ui.WindowInfo { w: 900.0, h: 700.0, scale: 1.0 }))
+    for _i in 0..28 { told(mut s, .Folders(.Step { across: 1, down: 0 })) }
+    for grid in [false, true] {
+        told(mut s, .Folders(.Grid(grid)))
+        let .Some(room) = s.folders.room() else { assert false; return }
+        assert room.at == "p1027.jpg" && room.pictures_shown().contains(27)
+        told(mut s, .Folders(.Step { across: 0, down: 1 }))
+        let .Some(next) = s.folders.room() else { assert false; return }
+        if !grid { assert next.at == "p1028.jpg" } else { assert next.at == "p1031.jpg" }
+        told(mut s, .Folders(.Step { across: 0, down: -1 }))
+    }
+    told(mut s, .Folders(.PressCurrent))
+    assert s.folders.viewer is .Some(viewer) && viewer.subject().name == "p1027.jpg"
+}
+
+test "an unfinished list thumbnail is sharpened after opening the grid" {
+    let s = looking_at_folders()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, scale: 1.0 }))
+    told(mut s, .Folders(.Enter(HARBOUR.to_vec())))
+    came(mut s, .List(HARBOUR.to_vec()), .Listed(pictures(1)))
+    assert tiles(s) == ["p1000.jpg"]
+    told(mut s, .Folders(.Grid(true)))
+    hang_all(mut s, 42)
+    assert tiles(s) == ["p1000.jpg"]
+    assert s.folders.running.any { glance => glance.errand is .Tile { side, .. } && side >= 150 }
+    hang_all(mut s, 160)
+    assert tiles(s).is_empty()
 }

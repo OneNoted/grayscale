@@ -4,7 +4,7 @@ fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Grayscale", ui.app.WindowSpec {
         kind: .Standard {
             initial_size: ui.Size { w: s.world.window.w, h: s.world.window.h }
-            min: .Some(ui.Size { w: 720.0, h: 480.0 })
+            min: .Some(ui.Size { w: 360.0, h: 480.0 })
         }
         theme: s.theme.chrome()
         motion: if s.calm { .Reduced } else { .Full }

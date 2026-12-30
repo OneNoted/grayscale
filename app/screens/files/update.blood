@@ -11,7 +11,22 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Pick(pick) => return s.with_picker { mut picker => picker.update(pick, pick_height(w)) }
         .Aim(aim) => s.aim(move aim, w)
         .Save(name) => { s.save(name, s.size_of(name), w.account()); return [.Release] }
-        .SaveAll => for file in s.waiting() { s.save(file.name, file.size, w.account()) }
+        .Select(file) => {
+            if s.selected.contains(file) { s.selected.retain { other => other != file } }
+            else if s.waiting().contains(file) && s.saving(file.name) is .None { s.selected.push(move file) }
+            return [.Release]
+        }
+        .SaveBatch(files) => {
+            let waiting = s.waiting()
+            for file in files { if waiting.contains(file) { s.save(file.name, file.size, w.account()) } }
+        }
+        .Grid(on) => {
+            let first = s.shelf(w).first
+            s.grid = on
+            s.leaf = first / s.shelf(w).per_page
+            return [.Release]
+        }
+        .Folders(show) => s.folders = show
         .Look(name) => {
             let files = s.waiting()
             let .Some(at) = files.find_index { file => file.name == name } else { return [] }
@@ -188,7 +203,7 @@ priv fn State.send(mut s: State, w: grayscale.World) -> Vec<grayscale.Ask> {
     s.places.last = folder.clone()
     s.dialog = .None
     s.groups += 1
-    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, peer.name, w.account(), s.groups) }
+    for file in files { s.start(file.name, .Send { device: device.clone(), path: file.path.clone() }, file.size, "${peer.name}, ${whose(w, peer)}", w.account(), s.groups) }
     s.places.note_receiver(w.account(), device)
     s.receivers = s.ranked(w)
     let asks: Vec<grayscale.Ask> = [.Run(.Files(.KeepReceivers(write_receivers(s.places.receivers))))]
@@ -203,6 +218,7 @@ priv fn State.size_of(s: State, name: str) -> u64 {
 
 priv fn State.save(mut s: State, name: str, size: u64, account: str) {
     if s.saving(name) is .Some(_) { return }
+    s.selected.retain { file => file.name != name }
     s.start(name, .Save(s.places.saves.clone()), size, s.places.title(s.places.saves), account)
     s.transfers[0].turn = s.turn_of(name)
 }

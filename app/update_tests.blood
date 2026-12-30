@@ -51,7 +51,7 @@ test "a refused switch goes back and explains why" {
     told(mut s, .Ask(.Connect(false)))
     finished(mut s, .Connect(false), .Forbidden)
     assert s.world.is_on()
-    assert s.overlay is .Operator
+    assert s.overlay is .Operator(true)
     told(mut s, .Ask(.Dismiss))
     told(mut s, .Ask(.Connect(false)))
     finished(mut s, .Connect(false), .Failed("Tailscale isn’t answering."))

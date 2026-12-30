@@ -4,7 +4,7 @@ pub const BUDGET: u64 = 25_165_824
 pub const SLOTS: u64 = 180
 pub const HANDS: u64 = 3
 
-pub struct Shot { pub key: str, pub image: ui.ImageId, pub w: u64, pub h: u64, pub from_w: u64, pub from_h: u64, pub soft: bool, used: u64 = 0 }
+pub struct Shot { pub key: str, pub image: ui.ImageId, pub w: u64, pub h: u64, pub from_w: u64, pub from_h: u64, pub side: u64, pub soft: bool, used: u64 = 0 }
 
 @derive(Eq, Show)
 pub enum Fate { Unclear, Heavy, Silent { why: str } }
@@ -22,6 +22,10 @@ pub fn Album.weight(a: Album) -> u64 {
 pub fn Album.find(a: Album, key: str) -> Option<view Shot> {
     for i in 0..a.shots.len() { if a.shots[i].key == key { return .Some(a.shots[i]) } }
     .None
+}
+
+priv fn Album.wants(a: Album, key: str, side: u64, sharp: bool) -> bool {
+    match a.find(key) { .Some(shot) => sharp && (shot.soft || shot.side * 2 < side), .None => !sharp }
 }
 
 pub fn Album.is_unclear(a: Album, key: str) -> bool { a.fates.get_view(key) is .Some(fate) && fate is .Unclear }
@@ -75,11 +79,9 @@ pub struct Laid { pub name: str, pub turn: u64 = 0, pub size: u64, pub kind: Kin
 priv fn Laid.source(one: Laid) -> Source { .Waiting { name: one.name.clone(), turn: one.turn } }
 
 pub fn State.lay(mut s: State, move tray: Vec<Laid>, side: u64) {
-    if s.tray == tray { s.side = side; return }
-    let keys = [key_of(one.source()) for one in tray]
-    s.freed.append_copy(s.album.only(keys))
+    let before = std.mem.replace(mut s.side, side)
+    if s.tray == tray && side <= before * 2 { return }
     s.tray = move tray
-    s.side = side
     s.plan_tray()
 }
 
@@ -95,8 +97,7 @@ priv fn State.plan_tray(mut s: State) {
             if one.saved || s.album.fates.contains(keys[i]) { continue }
             if one.kind is .Words && !sharp && !s.album.excerpts.contains(keys[i]) { s.begin(.Excerpt { source: one.source(), name: one.name.clone() }); return }
             if !(one.kind is .Picture) { continue }
-            let wanted = match s.album.find(keys[i]) { .Some(shot) => sharp && shot.soft, .None => !sharp }
-            if wanted { s.begin(.Tile { source: one.source(), side: s.side, sharp }); return }
+            if s.album.wants(keys[i], s.side, sharp) { s.begin(.Tile { source: one.source(), side: s.side, sharp }); return }
         }
     }
 }
@@ -126,8 +127,7 @@ pub fn State.plan(mut s: State, w: grayscale.World) {
         for i in 0..sources.len() {
             if s.running.len() >= HANDS { return }
             if s.album.fates.contains(keys[i]) { continue }
-            let wanted = match s.album.find(keys[i]) { .Some(shot) => sharp && shot.soft, .None => !sharp }
-            if !wanted || s.running.any({ glance => glance.errand is .Tile { source, .. } && key_of(source) == keys[i] }) { continue }
+            if !s.album.wants(keys[i], side, sharp) || s.running.any({ glance => glance.errand is .Tile { source, .. } && key_of(source) == keys[i] }) { continue }
             s.begin(.Tile { source: sources[i].clone(), side, sharp })
         }
     }

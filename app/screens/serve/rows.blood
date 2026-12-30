@@ -137,10 +137,7 @@ priv fn draw_empty(share: Share, mixed: bool, eligible: bool, s: State, w: grays
         v.describe(if checked { ui.CHECKED } else { 0 }, "${shown(address)}, $target, ${who_can(share)}")
         v.row("main", ui.Box { min_h: 38.0, gap: 8.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 4.0, bottom: 4.0 } }) { mut v =>
             if eligible {
-                let box = v.style(ui.Style { radius: 4.0, bg: if checked { .Some(t.c.accent) } else { .None }, border_w: if checked { 0.0 } else { 1.5 }, border: .Some(t.c.muted) })
-                v.row("check", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: box }) { mut v =>
-                    if checked { t.icon(mut v, "icon", .Check, 13.0, t.c.on_accent) }
-                }
+                t.check_box(mut v, checked)
             } else { v.spacer("space", .Fixed(16.0), .Fixed(1.0)) }
             v.col("words", ui.Box { w: .Fill }) { mut v =>
                 if stack {

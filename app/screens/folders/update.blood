@@ -17,7 +17,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .PressCurrent => if s.room() is .Some(room) && room.here() is .Some(at) && room.item(at) is .Some(item) { let path = room.path_to(item.name); return s.press(path, w, true) }
         .Step { across, down } => { s.in_room { mut r => r.step(across, down) }; s.plan(w) }
         .Search(query) => { s.in_room { mut r => { r.query = query.clone(); r.searching = true; r.at = "" } }; s.arrange(w); s.in_room { mut r => { let _ = r.list.scroll_to(0) } }; s.plan(w) }
-        .Seek => { if s.is_viewing() { return [] }; s.in_room { mut r => r.searching = true }; return [.Focus(field())] }
+        .Seek => { if s.is_viewing() { return [] }; s.in_room { mut r => r.searching = true }; s.arrange(w); return [.Focus(field())] }
         .EndSearch => {
             let .Some(room) = s.room() else { return [] }
             if !room.is_seeking() {
@@ -26,6 +26,13 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
             }
             s.in_room { mut r => { r.query = ""; r.searching = false; r.at = "" } }
             s.arrange(w)
+            return [.Focus(field())]
+        }
+        .Grid(on) => {
+            s.in_room { mut r => r.grid = on }
+            s.arrange(w)
+            s.in_room { mut r => if r.here() is .Some(at) { r.show(at) } }
+            s.plan(w)
             return [.Focus(field())]
         }
         .Sort(order) => { s.in_room { mut r => r.order = order }; s.arrange(w); return [.Focus(field())] }
@@ -46,7 +53,8 @@ priv fn State.in_room(mut s: State, change: |mut Room| -> ()) {
 
 priv fn State.enter(mut s: State, path: Vec<str>, w: grayscale.World) -> Vec<grayscale.Ask> {
     s.call_off { errand => errand is .List(_) || errand.fills() is .Some(_) }
-    s.rooms.push(Room { path: path.clone() })
+    let grid = if s.room() is .Some(parent) { parent.grid } else { w.room_width() >= 400.0 }
+    s.rooms.push(Room { path: path.clone(), grid })
     s.begin(.List(path.clone()))
     s.arrange(w)
     s.settling = true
