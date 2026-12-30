@@ -58,7 +58,7 @@ test "two different settings can change at the same time" {
     let job = asked(s)[0].clone()
     finished(mut s, job, .Forbidden)
     assert !prefs(s).ssh && !prefs(s).magic_dns
-    assert s.overlay is .Operator
+    assert s.overlay is .Operator(true)
 }
 
 test "removing a network can be undone" {

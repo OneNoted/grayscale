@@ -103,7 +103,7 @@ test "learning which account this is keeps what the person was typing" {
     told(mut s, .Settings(.Route("10.9.0.0/16")))
     told(mut s, .Ask(.ShowOperator))
     belong(mut s, .Barred)
-    assert s.overlay is .Operator
+    assert s.overlay is .Operator(false)
     belong(mut s, .Known { all: [account("a", "example.com")], current: "a" })
     assert s.overlay is .None
     assert s.serve.draft.words == "3000"

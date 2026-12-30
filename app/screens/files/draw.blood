@@ -21,9 +21,9 @@ pub fn draw(s: State, f: grayscale.folders.State, w: grayscale.World, t: graysca
                         t.word(mut v, "title", "Arrivals", .Name, .Text)
                         if !waiting.is_empty() { t.word(mut v, "count", "  ${waiting.len()}", .Fact, .Muted) }
                     } else {
-                        let shared = if f.others is .Ready { shares, .. } { shares.len() } else { 0 }
-                        let own = if f.own is .Ready(shares) { shares.len() } else { 0 }
-                        t.counted_tabs(mut v, "which", ["Arrivals", "Folders"], [waiting.len(), shared + own], if folders { 1 } else { 0 }) { at => .Folders(at == 1) }
+                        let arrivals: Option<u64> = if s.inbox is .Ready(_) { .Some(waiting.len()) } else { .None }
+                        let places: Option<u64> = if f.others is .Ready { shares, silent } && silent.is_empty() && f.own is .Ready(own) { .Some(shares.len() + own.len()) } else { .None }
+                        t.counted_tabs(mut v, "which", ["Arrivals", "Folders"], { i => if i == 0 { arrivals } else { places } }, if folders { 1 } else { 0 }) { at => .Folders(at == 1) }
                     }
                     v.space()
                     if !folders && !shelf.cells.is_empty() { t.layout_buttons(mut v, s.grid) { on => .Grid(on) } }

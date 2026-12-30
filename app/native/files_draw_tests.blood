@@ -123,3 +123,25 @@ test "the checkbox explains its action with Tab" {
     assert w.focused() == box && w.rect_of(box.child("tip")) is .None
     assert s.files.selected == [waiting("a.txt")]
 }
+
+test "Files shows a zero count only after the whole list has been read" {
+    let s = received()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    s.files.inbox = .Failed("Tailscale did not answer.")
+    s.folders.own = .Ready([])
+    s.folders.others = .Barred
+    let tabs = files_left().child("tabs").child("which")
+    let arrivals = tabs.index(0).child("count")
+    let folders = tabs.index(1).child("count")
+    let w = opened(mut s)
+    assert w.rect_of(arrivals).is_none() && w.rect_of(folders).is_none()
+    s.files.inbox = .Ready([])
+    s.folders.others = .Ready { shares: [], silent: ["workbench"] }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(arrivals).is_some() && w.rect_of(folders).is_none()
+    s.folders.others = .Ready { shares: [], silent: [] }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(folders).is_some()
+}

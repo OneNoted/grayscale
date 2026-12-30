@@ -3,7 +3,7 @@ namespace grayscale
 pub enum Overlay {
     None
     Palette { state: palette.State }
-    Operator
+    Operator { refused: bool }
     Navigation
     Shortcuts { offset: f32 }
     Confirm { question: Question }
@@ -203,7 +203,7 @@ priv fn State.receive(mut s: State, move event: Event, mut cmds: ui.Cmds<Msg>) {
                 for i in 0..s.devices.rows.len() { held.insert(s.world.devices()[s.devices.rows[i]].id.clone(), i) }
             }
             s.world.arrive(move look, asked, tick)
-            if was_barred && s.world.accounts is .Known { .. } && s.overlay is .Operator { s.overlay = .None }
+            if was_barred && s.world.accounts is .Known { .. } && s.overlay is .Operator(_) { s.overlay = .None }
             if someone_else {
                 let screen = s.screen
                 s.visit(screen, mut cmds)
@@ -308,6 +308,12 @@ pub fn State.moor(mut s: State, found: Option<ui.Rect>) -> Option<Msg> {
     if s.theme.moored == s.theme.open && s.theme.mooring == at { .None } else { .Some(.Moor { menu: s.theme.open, at }) }
 }
 
+priv fn State.show_operator(mut s: State, refused: bool, mut cmds: ui.Cmds<Msg>) {
+    s.shut(mut cmds)
+    s.overlay = .Operator(refused)
+    cmds.focus(ui.key("root").child("operator").child("place").child("panel").child("inner").child("command").child("copy"))
+}
+
 priv fn State.shut(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.theme.open.is_none() { return }
     s.theme.open = ui.Id.none()
@@ -355,7 +361,7 @@ priv fn State.open_first(mut s: State, mut cmds: ui.Cmds<Msg>) {
     cmds.focus(ui.Id.none())
     if parts[0] == "palette" { s.grant(.OpenPalette, mut cmds) }
     if parts[0] == "shortcuts" { s.overlay = .Shortcuts(0.0) }
-    if parts[0] == "operator" { s.overlay = .Operator }
+    if parts[0] == "operator" { s.show_operator(false, mut cmds) }
     if parts[0] == "sign-out" { s.grant(accounts.ask_to_sign_out(s.world), mut cmds) }
     if Screen.named(parts[0]) is .Some(screen) { s.visit(screen, mut cmds) }
     if parts.len() < 2 { return }
@@ -395,7 +401,7 @@ priv fn State.settle(mut s: State, job: Job, answer: Answer, at: u64, mut cmds: 
             s.still_desktop = calm
             s.wear()
         }
-        .Forbidden => { s.shut(mut cmds); s.overlay = .Operator }
+        .Forbidden => s.show_operator(job.is_change(), mut cmds)
         .Elsewhere => {
             s.forget()
             s.say("This device switched accounts, so nothing changed.", .Accent, .None, mut cmds)
@@ -518,7 +524,7 @@ pub fn State.grant(mut s: State, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
             s.overlay = .Palette(palette.State.open(s))
             focus_when_shown(palette.field(), mut cmds)
         }
-        .ShowOperator => s.overlay = .Operator
+        .ShowOperator => s.show_operator(false, mut cmds)
         .ShowShortcuts => s.overlay = .Shortcuts(0.0)
         .Dismiss => {
             if s.overlay is .Confirm(question) { cmds.focus(question.back) } else if s.overlay is .Navigation { cmds.focus(navigation_button(s.world)) } else { s.toast = .None }

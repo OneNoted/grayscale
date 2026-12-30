@@ -1778,3 +1778,19 @@ test "a small window leaves room to edit the computer name beside Save" {
     let save = w.rect_of(grayscale.settings.section_of(.Connection).child("name").child("edit").child("save")) ?? ui.Rect.zero()
     assert field.w > 185.0 && save.w > 40.0 && field.right() <= save.x
 }
+
+test "opening operator help from Accounts puts the command within reach of Enter" {
+    let s = connected()
+    s.screen = .Accounts
+    s.world.accounts = .Barred
+    let w = opened(mut s)
+    let how = content("accounts").child("columns").child("profiles").child("list").child("how")
+    focused(mut w, mut s, how)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.overlay is .Operator(false) && s.clipboard.is_none()
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.world.copied == grayscale.OPERATOR
+    press(mut w, mut s, .Escape, ui.Mods {})
+    assert s.overlay is .None
+}

@@ -81,10 +81,10 @@ test "becoming the operator and removing an account in a terminal show up by the
                 }
             }
             defer { nudges.close(); quit.notify_all(); std.tasks.Task.join_ok(move poller) }
-            let s = State { overlay: .Operator }
+            let s = State { overlay: .Operator(false) }
             hear(inbox, mut s) { s => s.world.accounts is .Barred }
             assert s.world.accounts is .Barred
-            assert s.overlay is .Operator
+            assert s.overlay is .Operator(false)
             provide { tailscale.Daemon.Unix(den.socket.clone()) } {
                 let _ = tailscale.Daemon.call(tailscale.Request { method: .Post, path: "pretend/operator" })?
                 hear(inbox, mut s) { s => s.world.others().len() == 1 }

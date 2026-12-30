@@ -93,7 +93,7 @@ priv fn draw_overlay(s: State, ways: Vec<Item>, t: Theme, mut v: ui.View<Msg>) {
         .None => {}
         .Palette(state) => palette.draw(state, s.world, t, mut v)
         .Navigation => draw_navigation(s, ways, t, mut v)
-        .Operator => draw_operator(s, t, mut v)
+        .Operator(refused) => draw_operator(s, refused, t, mut v)
         .Shortcuts(offset) => draw_shortcuts(s.world, offset, t, mut v)
         .Confirm(question) => draw_question(question, s.world, t, mut v)
     }
@@ -106,12 +106,12 @@ priv fn draw_heading(title: str, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_operator(s: State, t: Theme, mut v: ui.View<Msg>) {
+priv fn draw_operator(s: State, refused: bool, t: Theme, mut v: ui.View<Msg>) {
     t.dialog(mut v, "operator", std.f32.min(s.world.window.w - 24.0, 480.0), .None, .Ask(.Dismiss)) { mut v =>
         v.col("inner", ui.Box { gap: 14.0, pad: ui.Insets.all(24.0) }) { mut v =>
-            draw_heading("Operator access required", t, mut v)
-            t.prose(mut v, "words", "Only the operator can control Tailscale on this computer. Run this command in a terminal to become the operator, then try again.", .Small, .Secondary)
-            v.scope("command", { move ask => Msg.Ask(move ask) }) { mut v => t.command(mut v, "command", OPERATOR, s.world.copied) }
+            draw_heading(if refused { "Change not saved" } else { "Operator access required" }, t, mut v)
+            t.prose(mut v, "words", "Only the operator can control Tailscale on this computer. Run this command in a terminal to become the operator.", .Small, .Secondary)
+            t.command(mut v, "command", OPERATOR, s.world.copied)
         }
     }
 }
