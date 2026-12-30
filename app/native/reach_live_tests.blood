@@ -25,17 +25,67 @@ fn dead_ones() -> grayscale.State {
     move s
 }
 
-test "the button above a filtered list stops what the list shows, and nothing else" {
+test "changing audience clears the checks and reviewing only stops the addresses still selected" {
     let s = dead_ones()
-    let w = opened(mut s)
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    assert s.serve.selected.len() == 3
     told(mut s, .Serve(.Within(.Step(.Tailnet))))
-    w.invalidate()
-    wait(mut w, mut s)
-    let left = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left")
-    let (x, y) = middle(w, left.child("lists Reach.Tailnet").child("empty").child("head").child("stop"))
-    click(mut w, mut s, x, y)
+    assert s.serve.selected.is_empty()
+    told(mut s, .Serve(.SelectAll))
+    assert s.serve.selected == [shared(8443, "/", false), shared(10_000, "/", false)]
+    told(mut s, .Serve(.Select(shared(8443, "/", false))))
+    told(mut s, .Serve(.AskStop))
+    assert changes(s).is_empty()
+    told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
     let jobs = changes(s)
-    assert jobs.len() == 1 && jobs[0] is .Serve(.Change { change: .Remove(gone), .. }) && gone == [shared(8443, "/", false), shared(10_000, "/", false)]
+    assert jobs.len() == 1 && jobs[0] is .Serve(.Change { change: .StopIdle { entries: gone, .. }, .. }) && gone == [shared(10_000, "/", false)]
+}
+
+test "a listener returning during review needs another confirmation for the remaining addresses" {
+    let s = dead_ones()
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    let selected = s.serve.selected.clone()
+    told(mut s, .Serve(.AskStop))
+    let .Some(report) = s.world.watch.exposed else { assert false; return }
+    let fresh = report.clone()
+    fresh.things[0].about.life = .Running
+    s.world.watch.exposed = .Some(move fresh)
+    told(mut s, .Serve(.StopDead(selected.clone())))
+    assert changes(s).is_empty()
+    assert s.serve.dialog is .Stop(true) && s.serve.selected.len() == 2
+    assert !s.serve.selected.contains(selected[0])
+    told(mut s, .Serve(.StopDead(selected.clone())))
+    assert changes(s).is_empty()
+    told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
+    assert changes(s).len() == 1
+}
+
+test "a lost connection and a change of owner each keep an address out of the save" {
+    let s = dead_ones()
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    told(mut s, .Serve(.AskStop))
+    let entries = s.serve.entries()
+    entries[1].owner = .Command("a1")
+    finished(mut s, .Serve(.Read), .Serve(.Shares(entries)))
+    assert s.serve.selected.len() == 2 && s.serve.dialog is .Stop(true)
+    s.world.link = .Lost
+    told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
+    assert changes(s).is_empty() && s.serve.selected.is_empty()
+}
+
+test "search discards previous checks and Select all includes only matching paths" {
+    let s = dead_ones()
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    told(mut s, .Serve(.Search(":8443")))
+    assert s.serve.selected.is_empty()
+    told(mut s, .Serve(.SelectAll))
+    assert s.serve.selected == [shared(8443, "/", false)]
+    told(mut s, .Serve(.Show(.Local)))
+    assert s.serve.selected.is_empty() && !s.serve.reviewing
 }
 
 test "the viewer offers to save a new file, although one with its name was saved before" {
@@ -71,4 +121,17 @@ test "the title and the panel only promise that nothing is public when everythin
             }
         }
     }
+}
+
+test "the refreshed review saves against the entries shown after an owner change" {
+    let s = dead_ones()
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.SelectAll))
+    told(mut s, .Serve(.AskStop))
+    let entries = s.serve.entries()
+    entries[1].owner = .Command("a1")
+    finished(mut s, .Serve(.Read), .Serve(.Shares(entries.clone())))
+    told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
+    let jobs = changes(s)
+    assert jobs.len() == 1 && jobs[0] is .Serve(.Change { seen, change: .StopIdle { entries: gone, .. } }) && seen == entries && gone.len() == 2 && !gone.contains(entries[1])
 }

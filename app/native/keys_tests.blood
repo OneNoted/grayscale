@@ -653,6 +653,7 @@ test "Enter shares from the field, and Escape leaves the question about making i
 
 test "Tab completes a folder and only then moves on" {
     let s = serving([])
+    told(mut s, .Serve(.Add))
     let w = opened(mut s)
     focused(mut w, mut s, grayscale.serve.field())
     typed_text(mut w, mut s, "/sr")

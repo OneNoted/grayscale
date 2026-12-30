@@ -41,9 +41,9 @@ pub fn Theme.counted_tabs<Msg: Asks>(t: Theme, mut v: ui.View<Msg>, key: str, la
             let ink = v.style(ui.Style { hover_color: .Some(t.c.text), inherit_hover: true, ..t.type_style(.Label, if i == chosen { .Text } else { .Muted }) })
             v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 5.0, align: .Center, style: v.style(t.bare(v.scope_id().index(i))) }) { mut v =>
                 v.on_click(pick(i))
-                v.describe(ui.SELECTABLE | (if i == chosen { ui.SELECTED } else { 0 }), "${labels[i]}, ${counts[i]}")
+                v.describe(ui.SELECTABLE | (if i == chosen { ui.SELECTED } else { 0 }), if i < counts.len() { "${labels[i]}, ${counts[i]}" } else { labels[i].clone() })
                 v.text_box("words", labels[i], .Hug, .Fixed(Type.Label.line()), ink)
-                t.word(mut v, "count", "${counts[i]}", .Label, if i == chosen { .Secondary } else { .Muted })
+                if i < counts.len() { t.word(mut v, "count", "${counts[i]}", .Label, if i == chosen { .Secondary } else { .Muted }) }
             }
             takes_ring(mut v)
         }

@@ -108,9 +108,9 @@ pub fn Groups.public(g: Groups) -> Vec<Share> {
     move list
 }
 
-pub fn State.stops(s: State, shown: Vec<Share>) -> Vec<tailscale.Served> {
-    let here = s.entries()
-    [share.entry.clone() for share in shown if can_change(share.entry) && here.contains(share.entry)]
+pub fn State.stops(s: State, shown: [Share]) -> Vec<tailscale.Served> {
+    let .Ready(here) = s.shares else { return [] }
+    [share.entry.clone() for share in shown if can_change(share.entry) && !(share.entry.target is .Folder(_)) && here.contains(share.entry)]
 }
 
 pub fn Groups.maybe(g: Groups) -> Vec<str> {

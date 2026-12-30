@@ -1,43 +1,141 @@
 namespace grayscale.tests
 
-fn top_of(w: ui.Scene<grayscale.Msg>, group: str) -> f32 {
-    let lists = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists")
-    (w.rect_of(lists.child(group)) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y
-}
-
 fn redrawn(mut w: ui.Scene<grayscale.Msg>, mut s: grayscale.State, entries: Vec<tailscale.Served>) {
     s.serve.shares = .Ready(entries.clone())
     w.invalidate()
     let _ = ticked(mut w, mut s)
 }
 
-test "groups rise after a share has left, and make room for a new one at once" {
+test "the following share rises into an empty slot and makes room for a new one at once" {
     let all: Vec<tailscale.Served> = [shared(443, "/", false), shared(8443, "/", false), shared(10_000, "/", false)]
-    let s = showing(all, report_of([listening(22, "sshd", .Networks)]))
+    let s = showing(all, report_of([]))
     let w = opened(mut s)
     wait(mut w, mut s)
-    let low = top_of(w, "near")
-    assert low > 0.0
-    redrawn(mut w, mut s, [all[0].clone(), all[1].clone()])
-    let first = top_of(w, "near")
+    let id = share_row(all[2])
+    let .Some(before) = w.rect_of(id) else { assert false; return }
+    let .Some(slot) = w.rect_of(share_row(all[1])) else { assert false; return }
+    redrawn(mut w, mut s, [all[0].clone(), all[2].clone()])
+    let .Some(first) = w.rect_of(id) else { assert false; return }
     for _ in 0..200 { let _ = ticked(mut w, mut s) }
-    let high = top_of(w, "near")
-    assert std.f32.abs(low - high - 70.0) < 0.5
-    assert first > high + 20.0 && first <= low + 0.5
+    let .Some(after) = w.rect_of(id) else { assert false; return }
+    assert std.f32.abs(after.y - slot.y) < 0.5
+    assert first.y > after.y + 20.0 && first.y <= before.y + 0.5
     redrawn(mut w, mut s, all)
-    assert std.f32.abs(top_of(w, "near") - low) < 0.5
+    assert w.rect_of(id) == .Some(before)
 }
 
-test "another step of the reach shows its list at once" {
+test "choosing a local audience brings its ports into view at once" {
     let s = showing([shared(443, "/", false)], report_of([listening(22, "sshd", .Networks), listening(5432, "postgres", .ThisComputer)]))
     let w = opened(mut s)
     wait(mut w, mut s)
+    let groups = content("serve").child("main").child("left").child("lists")
+    assert w.rect_of(groups.child("near")) is .None
     told(mut s, .Serve(.Within(.Step(.Networks))))
     w.invalidate()
     let _ = ticked(mut w, mut s)
-    assert top_of(w, "near") < 0.0
-    let page = grayscale.page_id().child("serve").child("scroll").child("page").child("content").child("main").child("left").child("lists Reach.Networks").child("near")
-    let first = (w.rect_of(page) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y
-    for _ in 0..200 { let _ = ticked(mut w, mut s) }
-    assert first > 0.0 && (w.rect_of(page) ?? ui.Rect.new(0.0, -1.0, 0.0, 0.0)).y == first
+    assert w.rect_of(groups.child("here")) is .None
+    let .Some(first) = w.rect_of(groups.child("near")) else { assert false; return }
+    wait(mut w, mut s)
+    assert w.rect_of(groups.child("near")) == .Some(first)
+}
+
+fn share_row(entry: tailscale.Served) -> ui.Id {
+    content("serve").child("main").child("left").child("lists").child("shares").child("share ${entry.url()}")
+}
+
+test "a share keeps its target in place while the pointer reveals More" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    let w = opened(mut s)
+    let row = share_row(entry)
+    let target = row.child("main").child("target")
+    let .Some(before) = w.rect_of(target) else { assert false; return }
+    let (x, y) = middle(w, row)
+    feed(mut w, mut s, .Move { x, y })
+    assert w.rect_of(target) == .Some(before)
+    assert w.rect_of(row.child("main").child("actions").child("more").child("button")) is .Some(_)
+}
+
+test "there is room to read a share name at the smallest size" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let row = share_row(entry)
+    let .Some(name) = w.rect_of(row.child("main").child("words").child("name")) else { assert false; return }
+    assert name.w >= 118.0 && name.x + name.w <= 348.0
+}
+
+test "the small Services filter can reach local ports by name with the keyboard" {
+    let s = showing([], report_of([listening(22, "sshd", .Networks)]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let filter = content("serve").child("tools").child("filter")
+    focused(mut w, mut s, filter.child("button"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open == filter
+    for _ in 0..3 { press(mut w, mut s, .Down, ui.Mods {}) }
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.serve.within is .Step(.Networks)
+}
+
+test "the inactive summary offers review without a way to remove folded addresses" {
+    let entries = [shared(8000 + i, "/", false) for i in 0..36u64]
+    let s = looked_at(entries, [])
+    let w = opened(mut s)
+    let group = content("serve").child("main").child("left").child("lists").child("empty")
+    assert s.serve.groups(s.world).empty.len() == 36
+    assert w.rect_of(group.child("head").child("stop")) is .None
+    let review = group.child("head").child("review")
+    focused(mut w, mut s, review)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert changes(s).is_empty()
+    assert w.rect_of(group.child("head").child("all")) is .Some(_)
+}
+
+test "Space checks one address and cancelling the review keeps it checked" {
+    let entry = shared(8443, "/app", false)
+    let s = looked_at([entry.clone(), shared(10000, "/", false)], [])
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    told(mut s, .Serve(.ShowEmpty))
+    let w = opened(mut s)
+    let group = content("serve").child("main").child("left").child("lists").child("empty")
+    focused(mut w, mut s, group.child("empty ${entry.url()}"))
+    press(mut w, mut s, .Space, ui.Mods {})
+    assert s.serve.selected == [entry.clone()]
+    let stop = group.child("head").child("stop")
+    focused(mut w, mut s, stop)
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.serve.dialog is .Stop(false) && changes(s).is_empty()
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.serve.dialog is .None && s.serve.selected == [entry.clone()]
+    assert w.focused() == stop
+}
+
+test "the address field and Done fit together at the smallest size" {
+    let s = showing([], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    told(mut s, .Serve(.Type("6007")))
+    told(mut s, .Serve(.ChangePlace))
+    let w = opened(mut s)
+    let address = content("serve").child("main").child("left").child("share").child("said").child("where")
+    let .Some(done) = w.rect_of(address.child("done")) else { assert false; return }
+    let .Some(input) = w.rect_of(grayscale.serve.place_field()) else { assert false; return }
+    assert done.x + done.w <= 360.0 && input.w >= 120.0 && input.x + input.w <= done.x
+}
+
+test "keyboard users can reach a share’s menu from its row at 360 points" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    s.world.window = grayscale.Viewport { w: 360.0, h: 480.0 }
+    let w = opened(mut s)
+    let row = share_row(entry)
+    focused(mut w, mut s, row)
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == row.child("main").child("actions").child("more")
 }

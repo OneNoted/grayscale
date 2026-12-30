@@ -1,10 +1,9 @@
 namespace grayscale.serve
 
 pub const PUBLIC: grayscale.Ink = .Danger
-priv const SHARE: f32 = 70.0
+priv const SHARE: f32 = 56.0
 priv const SMALL: f32 = 38.0
 priv const MENU: f32 = 236.0
-const REACH_MENU: f32 = 324.0
 
 priv fn entry_menu(share: Share, w: grayscale.World) -> Vec<grayscale.Item> {
     let entry = share.entry
@@ -12,11 +11,13 @@ priv fn entry_menu(share: Share, w: grayscale.World) -> Vec<grayscale.Item> {
     let items: Vec<grayscale.Item> = []
     if opens(entry) { items.push(grayscale.Item { words: "Open in your browser", ask: .OpenPage(address.clone()) }) }
     items.push(grayscale.Item { words: "Copy address", ask: .Copy(address) })
+    if !(w.journey() is .Connected) { return move items }
     if entry.owner is .Device {
         if entry.funnel { items.push(grayscale.Item { words: "Make private", ask: .Serve(.Unpublish(entry.clone())) }) }
         else if can_publish(entry) {
             if !can_ever_publish(w) { items.push(grayscale.Item { words: "Allow public sharing…", note: "Admin", ask: .OpenPage(ACCESS) }) }
             else if w.known.allows_funnel(entry.listener.port()) { items.push(grayscale.Item { words: "Make public…", ask: .Serve(.AskPublish(entry.clone())) }) }
+            else { items.push(grayscale.Item { words: "Which ports can be public?", ask: .Say { words: public_ports(w), ink: .Accent, offer: .None } }) }
         }
     }
     if can_change(entry) { items.push(grayscale.Item { words: "Stop sharing", ask: .Serve(.Remove(entry.clone())) }) }
@@ -27,54 +28,137 @@ priv fn is_changing(w: grayscale.World, entry: tailscale.Served) -> bool {
     w.running.any { ticket => ticket.job is .Serve(.Change { change, .. }) && ((change is .Remove(entries) && entries.contains(entry)) || change is .Publish { entry: other, .. } && other.listener == entry.listener && other.owner == entry.owner) }
 }
 
-priv fn reacts(mut v: ui.View<Msg>, id: ui.Id, acts: ui.Id, has_menu: bool) {
-    v.on_input { move e => match e.kind {
-        .Down { button: .Right, .. } => if has_menu { .Send(.Ask(.Unfold { menu: id, first: 0, back: id })) } else { .Pass }
-        .Focus => .Send(.Ask(.Hold { id: acts }))
-        .Blur => .Send(.Ask(.Release))
-        _ => .Pass
-    } }
+priv fn suffix(entry: tailscale.Served, w: grayscale.World) -> str {
+    let place = shown(url(entry, w))
+    let name = host(w)
+    if name.is_empty() || !(place == name || place.starts_with("$name:") || place.starts_with("$name/")) { return place }
+    let rest = place[name.len()..place.len()]
+    if rest.starts_with(":") { return rest.clone() }
+    ":${entry.listener.port()}$rest"
 }
 
-priv fn draw_share(share: Share, s: State, w: grayscale.World, t: grayscale.Theme, width: f32, moves: bool, mut v: ui.View<Msg>) {
+priv fn audience(share: Share, mixed: bool) -> str {
+    let entry = share.entry
+    if entry.funnel { return "Public" }
+    if share.everywhere { return "Also on local networks" }
+    match entry.owner {
+        .Command(_) => "From a running command"
+        .Service(name) => name.replace("svc:", "")
+        .Device => if mixed { "Your tailnet" } else { "" }
+    }
+}
+
+priv fn row_input(id: ui.Id, has_menu: bool, mut v: ui.View<Msg>) {
+    let actions = id.child("main").child("actions")
+    if has_menu { v.on_right_click(.Ask(.Unfold { menu: actions.child("more"), first: 0, back: id })) }
+    grayscale.holds(mut v, actions)
+}
+
+priv fn draw_buttons(share: Share, w: grayscale.World, t: grayscale.Theme, id: ui.Id, mut v: ui.View<Msg>) {
+    let entry = share.entry
+    let address = url(entry, w)
+    let acts = id.child("main").child("actions")
+    let menu = acts.child("more")
+    let over = v.hover_within(id) || t.held == acts || t.held == menu || t.open == menu
+    v.row("actions", ui.Box { w: .Fixed(grayscale.SIGN * 2.0), align: .Center, justify: .End }) { mut v =>
+        if is_changing(w, entry) { t.spinner(mut v, "busy", 16.0, t.c.muted); return }
+        if opens(entry) { t.sign(mut v, "open", .External, "Open in browser", .Ask(.OpenPage(address.clone())), .AboveRight) }
+        else { v.spacer("space", .Fixed(grayscale.SIGN), .Fixed(1.0)) }
+        if over { t.more(mut v, "more", "More for ${shown(address)}", MENU, entry_menu(share, w)) }
+        else { v.spacer("slot", .Fixed(grayscale.SIGN), .Fixed(1.0)) }
+    }
+}
+
+priv fn draw_share(share: Share, mixed: bool, s: State, w: grayscale.World, t: grayscale.Theme, width: f32, moves: bool, mut v: ui.View<Msg>) {
     let entry = share.entry
     let address = url(entry, w)
     let key = "share $address"
     let id = v.scope_id().child(key)
-    let acts = id.child("main").child("side").child("low").child("acts")
-    let menu = entry_menu(share, w)
-    let over = v.hover_within(id) || t.held == acts || t.held == acts.child("reach") || t.open == id || t.open == acts.child("reach")
-    let lit = v.spring("$key-lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
     let name = shared_name(share)
-    let side = std.f32.clamp(width * 0.46, 160.0, 372.0)
-    let style = v.style(ui.Style {
-        radius: grayscale.RADIUS_FLOAT, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: .Some(t.c.pressed)
-        animate: moves, fade_enter: !w.window.resized, snap_children: true
-    })
-    v.stack(key, ui.Box { h: .Fixed(SHARE), style }) { mut v =>
-        v.on_click(.Ask(if opens(entry) { .OpenPage(address.clone()) } else { .Copy(address.clone()) }))
-        v.describe(0, "$name, ${shown(address)}, ${who_can(share)}")
-        v.row("main", ui.Box { h: .Fill, gap: 16.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
-            if entry.target is .Proxy(_) | .Forward(_) { t.letter(mut v, "tile", name) } else { t.emblem(mut v, "tile", target_icon(entry.target)) }
-            v.col("words", ui.Box { w: .Fill, h: .Fixed(56.0), pad: ui.Insets { top: 6.0 } }) { mut v =>
-                t.line(mut v, "name", name, .Strong, .Text)
-                draw_fact(share, s.home, w, t, mut v)
-            }
-            v.stack("side", ui.Box { w: .Fixed(side + grayscale.REACH), h: .Fixed(56.0) }) { mut v =>
-                let place = grayscale.shortened(mut v, shown(address), grayscale.Type.Code.font(), side)
-                v.row("address", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets { top: 6.0 } }) { mut v => t.cell(mut v, "text", side, place, .Code, .Text, true) }
-                v.col("low", ui.Box { pad: ui.Insets { top: 26.0 } }) { mut v =>
-                    v.row("acts", ui.Box { h: .Fixed(28.0), gap: 2.0, align: .Center, justify: .End }) { mut v =>
-                        if is_changing(w, entry) { v.row("busy", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.spinner(mut v, "sign", 16.0, t.c.muted) } }
-                        else if over { draw_acts(share, address, w, t, side, mut v) }
-                        else { t.cell(mut v, "who", side, who_can(share), .Fact, if entry.funnel { PUBLIC } else { .Muted }, true); v.spacer("air", .Fixed(grayscale.REACH - 2.0), .Fixed(1.0)) }
-                    }
+    let path = suffix(entry, w)
+    let target = named(entry.target)
+    let who = audience(share, mixed)
+    let narrow = width < 540.0
+    let room = if narrow { std.f32.min(width * 0.39, 170.0) } else { width * 0.28 }
+    let long = v.measure_text(who, grayscale.Type.Fact.font()) > room || v.measure_text(target, grayscale.Type.Code.font()) > room || v.measure_text(path, grayscale.Type.Code.font()) > (if narrow || name == target { width - room - 74.0 } else { width * 0.21 })
+    let style = v.style(ui.Style { animate: moves, snap_children: true, ..t.pressable(id) })
+    v.stack(key, ui.Box { min_h: SHARE, style }) { mut v =>
+        v.on_click(.Ask(.Copy(address.clone())))
+        v.describe(0, "$name, ${shown(address)}, ${who_can(share)}, copy address")
+        v.row("main", ui.Box { min_h: SHARE, gap: 6.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 6.0, bottom: 6.0 } }) { mut v =>
+            if long {
+                v.col("words", ui.Box { w: .Fill }) { mut v =>
+                    if name != target { t.line(mut v, "name", name, .Label, .Text) }
+                    t.prose(mut v, "path", path, .Code, .Text)
+                    t.prose(mut v, "target", target, .Code, .Secondary)
+                    if !who.is_empty() { t.prose(mut v, "who", who, .Fact, if entry.funnel { PUBLIC } else if share.everywhere { .Warning } else { .Muted }) }
                 }
+                draw_buttons(share, w, t, id, mut v)
+                return
+            }
+            v.col("words", ui.Box { w: .Fill }) { mut v =>
+                t.line(mut v, "name", if name == target { path.clone() } else { name.clone() }, .Label, .Text)
+                if name != target && narrow { t.line(mut v, "path", path, .Code, .Secondary) }
+                else if !narrow { draw_fact(share, s.home, w, t, mut v) }
+            }
+            if !narrow && name != target { t.cell(mut v, "path", width * 0.21, path, .Code, .Secondary) }
+            v.col("target", ui.Box { w: .Fixed(room), align: .End }) { mut v =>
+                t.cell(mut v, "to", room, target, .Code, .Secondary, true)
+                if !who.is_empty() { t.cell(mut v, "who", room, who, .Fact, if entry.funnel { PUBLIC } else if share.everywhere { .Warning } else { .Muted }, true) }
+            }
+            draw_buttons(share, w, t, id, mut v)
+        }
+        let actions = id.child("main").child("actions")
+        if t.open.is_none() && !v.hover_within(actions) && t.held != actions.child("more") {
+            if w.copied == address { t.tip(mut v, "Copied", .Above, width, SHARE) }
+            else if v.is_hovered(id) || (t.held == actions && t.button.is_none()) {
+                let detail = if share.about.program.is_empty() { fact_of(share, s.home) } else { "${share.about.program}${ran_by(share.about, w.now)}" }
+                let more = if detail.is_empty() || (!long && !narrow && v.measure_text(detail, grayscale.Type.Fact.font()) < width - room - width * 0.21 - 74.0) { "" } else { "\n$detail" }
+                t.tip(mut v, "Copy ${shown(address)}$more", .Above, width, SHARE)
             }
         }
-        t.menu_from(mut v, id, .Right, MENU, SHARE, menu)
     }
-    reacts(mut v, id, acts, true)
+    row_input(id, true, mut v)
+}
+
+priv fn draw_empty(share: Share, mixed: bool, eligible: bool, s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
+    let entry = share.entry
+    let address = url(entry, w)
+    let key = "empty $address"
+    let id = v.scope_id().child(key)
+    let checked = s.selected.contains(entry)
+    let who = audience(share, mixed)
+    let target = named(entry.target)
+    let path = suffix(entry, w)
+    let size = (width - 100.0) * 0.5
+    let stack = v.measure_text(path, grayscale.Type.Code.font()) > size || v.measure_text(target, grayscale.Type.Code.font()) > size
+    v.stack(key, ui.Box { min_h: 38.0, style: v.style(t.pressable(id)) }) { mut v =>
+        v.on_click(if eligible { .Select(entry.clone()) } else { .Ask(.Copy(address.clone())) })
+        v.describe(if checked { ui.CHECKED } else { 0 }, "${shown(address)}, $target, ${who_can(share)}")
+        v.row("main", ui.Box { min_h: 38.0, gap: 8.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 4.0, bottom: 4.0 } }) { mut v =>
+            if eligible {
+                let box = v.style(ui.Style { radius: 4.0, bg: if checked { .Some(t.c.accent) } else { .None }, border_w: if checked { 0.0 } else { 1.5 }, border: .Some(t.c.muted) })
+                v.row("check", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: box }) { mut v =>
+                    if checked { t.icon(mut v, "icon", .Check, 13.0, t.c.on_accent) }
+                }
+            } else { v.spacer("space", .Fixed(16.0), .Fixed(1.0)) }
+            v.col("words", ui.Box { w: .Fill }) { mut v =>
+                if stack {
+                    t.prose(mut v, "address", path, .Code, .Text)
+                    t.prose(mut v, "target", target, .Code, .Secondary)
+                } else {
+                    v.row("values", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        t.cell(mut v, "address", size, path, .Code, .Text)
+                        t.line(mut v, "target", target, .Code, .Secondary)
+                    }
+                }
+                if !who.is_empty() { t.line(mut v, "owner", who, .Fact, if entry.funnel { PUBLIC } else { .Muted }) }
+            }
+            draw_buttons(share, w, t, id, mut v)
+        }
+        if w.copied == address && t.open.is_none() { t.tip(mut v, "Copied", .Above, width, SMALL) }
+    }
+    row_input(id, true, mut v)
 }
 
 priv fn draw_fact(share: Share, home: str, w: grayscale.World, t: grayscale.Theme, mut v: ui.View<Msg>) {
@@ -87,73 +171,39 @@ priv fn draw_fact(share: Share, home: str, w: grayscale.World, t: grayscale.Them
     }
 }
 
-priv fn draw_acts(share: Share, address: str, w: grayscale.World, t: grayscale.Theme, side: f32, mut v: ui.View<Msg>) {
-    let entry = share.entry
-    let done = w.copied == address
-    let roomy = side >= 330.0
-    if entry.owner is .Device && (can_publish(entry) || entry.funnel) {
-        t.value(mut v, "reach", grayscale.Value { words: if entry.funnel { "Anyone" } else { "Your tailnet" }, name: "Who can open it", ink: if entry.funnel { PUBLIC } else { .Secondary } }, .Right, REACH_MENU, reach_menu(entry.funnel, .Some(entry.clone()), w))
-    }
-    if roomy && opens(entry) { t.act(mut v, "open", "Open", .Part, .Ask(.OpenPage(address.clone()))) }
-    t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())), .AboveRight)
-    if can_change(entry) {
-        if roomy { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Remove(entry.clone())) }
-        else { t.sign(mut v, "stop", .Trash, "Stop sharing", .Remove(entry.clone()), .AboveRight) }
-    }
-}
-
-priv fn target_icon(target: tailscale.ServeTarget) -> grayscale.Icon {
-    match target { .Proxy(_) => .Terminal, .Folder(_) => .Files, .Text(_) => .Document, .Redirect(_) => .External, .Forward(_) => .Route }
-}
-
-struct Small { key: str, hollow: bool = false, icon: Option<grayscale.Icon> = .None, name: str, mono: bool = false, port: str = "", fact: str = "", value: str = "", value_type: grayscale.Type = .Code, value_ink: grayscale.Ink = .Muted, spoken: str = "", always: bool = false }
+struct Small { key: str, hollow: bool = false, icon: Option<grayscale.Icon> = .None, name: str, port: str = "", fact: str = "", spoken: str = "", always: bool = false }
 
 @inline
 priv fn draw_small(one: Small, t: grayscale.Theme, width: f32, move press: Option<Msg>, menu: Vec<grayscale.Item>, mut v: ui.View<Msg>, actions: |mut ui.View<Msg>| -> ()) {
     let id = v.scope_id().child(one.key)
-    let acts = id.child("main").child("acts")
+    let acts = id.child("main").child("actions")
+    let more = acts.child("more")
     let live = press is .Some(_) || !menu.is_empty()
-    let over = live && (v.hover_within(id) || t.held == acts || t.open == id)
+    let over = live && (v.hover_within(id) || t.held == acts || t.held == more || t.open == more)
     let lit = v.spring("${one.key}-lit", if over { 1.0 } else { 0.0 }, grayscale.POINT)
     let style = v.style(ui.Style { radius: grayscale.RADIUS_ROW, corners: .Squircle, focus_for: id, bg: .Some(t.c.hover.with_alpha(lit)), pressed_bg: if live { .Some(t.c.pressed) } else { .None } })
     let key = one.key.clone()
     v.stack(key, ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(SMALL), style }) { mut v =>
-        if live { v.on_click(move press ?? .Ask(.Unfold { menu: id, first: 0, back: id })) }
+        if live { v.on_click(move press ?? .Ask(.Unfold { menu: more, first: 0, back: id })) }
         v.describe(0, if one.spoken.is_empty() { "${one.name}${if one.port.is_empty() { "" } else { ", port ${one.port[1..one.port.len()]}" }}${if one.fact.is_empty() { "" } else { ", ${one.fact}" }}" } else { one.spoken })
         v.row("main", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: if one.hollow { grayscale.EDGE - 4.0 } else { grayscale.EDGE }, right: grayscale.EDGE - grayscale.REACH } }) { mut v =>
             if one.hollow { t.status(mut v, "state", .Hollow(.Warning)) }
             if one.icon is .Some(icon) { t.icon(mut v, "icon", icon, 18.0, t.c.muted) }
-            let kind: grayscale.Type = if one.mono { .Code } else { .Label }
+            let kind = grayscale.Type.Label
             let name = grayscale.shortened(mut v, one.name, kind.font(), width * 0.56)
-            t.word(mut v, "name", name, kind, if one.mono { .Secondary } else { .Text })
+            t.word(mut v, "name", name, kind, .Text)
             if !one.port.is_empty() { t.word(mut v, "port", one.port, .Code, .Muted) }
             t.line(mut v, "fact", one.fact, .Fact, .Muted)
-            v.row("acts", ui.Box { w: .Hug, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
+            v.row("actions", ui.Box { w: .Hug, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
                 if over || one.always { actions(mut v) }
-                else if !one.value.is_empty() { v.row("value", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.word(mut v, "words", one.value, one.value_type, one.value_ink) } }
+                if !menu.is_empty() {
+                    if over { t.more(mut v, "more", "More for ${one.name}", MENU, menu) }
+                    else { v.spacer("slot", .Fixed(grayscale.SIGN), .Fixed(1.0)) }
+                }
             }
         }
-        if !menu.is_empty() { t.menu_from(mut v, id, .Right, MENU, SMALL, menu) }
     }
-    if live { reacts(mut v, id, acts, !menu.is_empty()) }
-}
-
-priv fn draw_empty(share: Share, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let entry = share.entry
-    let address = url(entry, w)
-    let done = w.copied == address
-    let place = shown(address)
-    let tail = if place.starts_with(host(w)) { place[host(w).len()..place.len()].clone() } else { place.clone() }
-    let owner = match entry.owner { .Command(_) => "running command", .Service(name) => name.replace("svc:", ""), .Device => "" }
-    let one = Small {
-        key: "empty $address", hollow: true, name: named(entry.target), mono: true, fact: owner, spoken: "${named(entry.target)}, $place, ${fact_of(share, "")}${if entry.funnel { ", anyone on the internet" } else { "" }}"
-        value: if entry.funnel { "Anyone on the internet" } else if tail.is_empty() { place.clone() } else { tail }, value_type: if entry.funnel { .Fact } else { .Code }, value_ink: if entry.funnel { PUBLIC } else { .Muted }
-    }
-    draw_small(one, t, width, .Some(.Ask(if opens(entry) { .OpenPage(address.clone()) } else { .Copy(address.clone()) })), entry_menu(share, w), mut v) { mut v =>
-        if is_changing(w, entry) { v.row("busy", ui.Box { w: .Hug, pad: ui.Insets { right: grayscale.REACH } }) { mut v => t.spinner(mut v, "sign", 16.0, t.c.muted) }; return }
-        t.sign(mut v, "copy", if done { .Check } else { .Copy }, if done { "Copied" } else { "Copy address" }, .Ask(.Copy(address.clone())))
-        if can_change(entry) { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Remove(entry.clone())) }
-    }
+    if live { row_input(id, !menu.is_empty(), mut v) }
 }
 
 priv fn draw_folder(thing: exposure.Thing, s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
@@ -163,10 +213,10 @@ priv fn draw_folder(thing: exposure.Thing, s: State, w: grayscale.World, t: gray
     let gone = thing.about.life is .Nothing
     let stop: grayscale.Ask = .Run(.DropShare(share.clone()))
     let busy = w.is_running(.DropShare(share.clone()))
-    let menu = [grayscale.Item { words: "Stop sharing", ask: stop.clone() }].to_vec()
+    let menu = [grayscale.Item { words: "Stop sharing", ask: stop }].to_vec()
     if !gone { menu.insert(0, grayscale.Item { words: "Open the folder", ask: .Files(.Open(path.clone())) }) ?? () }
     draw_small(Small { key: thing.key(), icon: if gone { .None } else { .Some(.Files) }, hollow: gone, name: name.clone(), fact: if gone { "This folder is gone" } else { short(path, s.home) } }, t, width, if gone { .None } else { .Some(.Ask(.Files(.Open(path.clone())))) }, menu, mut v) { mut v =>
-        if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) } else { t.quiet_act(mut v, "stop", "Stop sharing", .Part, .Ask(stop.clone())) }
+        if busy { t.spinner(mut v, "busy", 16.0, t.c.muted) }
     }
 }
 

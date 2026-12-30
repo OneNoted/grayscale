@@ -298,7 +298,7 @@ test "a survey brings along the tailnet that is already known, without this devi
     assert survey.status == .Some(tailscale.Status { servers: [], ..status })
 }
 
-test "the dead ones land together from Overview, and the button says how many it stops" {
+test "Overview opens inactive shares unchecked and never includes a removed folder" {
     let entries: Vec<tailscale.Served> = [shared(8443, "/", false), shared(10_000, "/", true)]
     let things: Vec<exposure.Thing> = [exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .App("http://127.0.0.1:3000"), url: entry.url(), listens: entry.listener.port(), public: entry.funnel }, behind: .None }, reach: if entry.funnel { .Internet } else { .Tailnet }, about: exposure.About { life: .Nothing } } for entry in entries]
     things.push(exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "music", path: "/home/mira/Music" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } })
@@ -308,11 +308,14 @@ test "the dead ones land together from Overview, and the button says how many it
     assert g.empty.len() == 2 && g.gone.len() == 1 && g.empty[0].entry.funnel
     assert led(s) == "Anyone who has the address can open it without signing in."
     assert s.serve.stops(g.empty).len() == 2
-    assert grayscale.serve.stop_words(2, 3) == "Stop sharing 2 of them" && grayscale.serve.stop_words(8, 8) == "Stop sharing all 8"
     s.screen = .Overview
     told(mut s, .Ask(grayscale.overview.place(s.world, .Serve(.ShowEmpty))))
-    assert s.screen is .Serve && s.serve.within is .Empty
-    told(mut s, .Serve(.StopDead(s.serve.stops(g.empty))))
+    assert s.screen is .Serve && s.serve.reviewing && s.serve.selected.is_empty()
+    told(mut s, .Serve(.SelectAll))
+    assert s.serve.selected.len() == 2
+    told(mut s, .Serve(.AskStop))
+    assert s.serve.dialog is .Stop(false) && changes(s).is_empty()
+    told(mut s, .Serve(.StopDead(s.serve.selected.clone())))
     assert changes(s).len() == 1
 }
 

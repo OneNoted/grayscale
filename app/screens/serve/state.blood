@@ -12,13 +12,17 @@ pub enum Shares {
 
 pub enum Dialog {
     None
+    Stop { changed: bool }
     Share { entry: tailscale.Served }
     Publish { entry: tailscale.Served }
     Restore { removed: Vec<tailscale.Removed> }
 }
 
 @derive(Copy, Eq)
-pub enum Within { Everything, Step { reach: exposure.Reach }, Empty }
+pub enum Within { Everything, Step { reach: exposure.Reach } }
+
+@derive(Copy, Eq)
+pub enum Tab { Shares, Local, Tailnet }
 
 pub struct State {
     pub shares: Shares = .Unread
@@ -28,6 +32,12 @@ pub struct State {
     pub shown: Vec<tailscale.Served> = []
     pub changing: bool = false
     pub home: str = ""
+    pub tab: Tab = .Shares
+    pub editing: bool = false
+    pub searching: bool = false
+    pub query: str = ""
+    pub reviewing: bool = false
+    pub selected: Vec<tailscale.Served> = []
     pub within: Within = .Everything
     from_list: bool = false
     services_at: i64 = 0
@@ -37,6 +47,15 @@ pub struct State {
 pub enum Msg {
     Ask { ask: grayscale.Ask }
     Add
+    Cancel
+    Show { tab: Tab }
+    Seek
+    Search { query: str }
+    EndSearch
+    Review
+    Select { entry: tailscale.Served }
+    SelectAll
+    AskStop
     Type { words: str }
     Complete
     Pick { by: i64 }
