@@ -2,37 +2,63 @@ namespace grayscale.devices
 
 pub fn field() -> ui.Id { grayscale.page_id().child("devices").child("page").child("list").child("head").child("title").child("find").child("search").child("field") }
 
-priv const FIND: f32 = 300.0
-priv const TABS_FROM: f32 = 560.0
+priv const TOOLS_FROM: f32 = 720.0
 
-priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    v.col("head", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(head_height(w)), gap: 10.0, pad: ui.Insets { top: w.page_pad() } }) { mut v =>
-        v.row("title", ui.Box { h: .Fixed(36.0), gap: 16.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
+priv fn head(s: State, w: grayscale.World, t: grayscale.Theme, width: f32, cells: Columns, mut v: ui.View<Msg>) {
+    let compact = width < TOOLS_FROM
+    let traffic = !(s.view is .Directory)
+    v.col("head", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(head_height(w)), pad: ui.Insets { top: w.page_pad() } }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(40.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE, 0.0) }) { mut v =>
             t.line(mut v, "name", "Devices", .Heading, .Text)
-            let room = std.f32.min(width - 128.0, FIND)
+            if !compact {
+                let choices: Vec<grayscale.Item> = [s.view_item("Directory", .Directory), s.view_item("Traffic", if traffic { s.view } else { .Rates })]
+                t.value(mut v, "view", grayscale.Value { words: if traffic { "Traffic" } else { "Directory" }, name: "View" }, .Right, 166.0, choices)
+                if traffic {
+                    t.value(mut v, "amount", grayscale.Value { words: if s.view is .Rates { "Rates" } else { "Totals" }, name: "Traffic" }, .Right, 152.0, [s.view_item("Rates", .Rates), s.view_item("Totals", .Totals)])
+                }
+            }
+            let room = std.f32.min(width - 128.0, 300.0)
             let style = v.style(ui.Style { bg: .Some(t.c.panel), radius: grayscale.RADIUS_ROW, corners: .Squircle })
             v.col("find", ui.Box { w: .Fixed(room), h: .Fixed(38.0), justify: .Center, pad: ui.Insets { left: 12.0, right: 5.0 }, style }) { mut v =>
                 t.find(mut v, "search", if room < 250.0 { "Find a device" } else { "Name, tag, person or address" }, s.query, [], .EndSearch, .Enter) { move query => .Search(move query) }
             }
         }
-        v.row("tools", ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
+        v.row("tools", ui.Box { h: .Fixed(44.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(grayscale.EDGE - grayscale.REACH, 0.0) }) { mut v =>
             let labels = [filter.title() for filter in FILTERS]
             let counts = [s.counts.get(i) ?? 0 for i in 0..FILTERS.len()]
             let at = FILTERS.find_index({ filter => filter == s.filter }) ?? 0
-            if width >= TABS_FROM { t.counted_tabs(mut v, "tabs", labels, counts, at) { i => .Show(FILTERS[i]) } }
+            let short = width < 536.0 || (width < 600.0 && counts[0] >= 100)
+            if !short { t.counted_tabs(mut v, "tabs", labels, counts, at) { i => .Show(FILTERS[i]) } }
             else { t.value(mut v, "filter", grayscale.Value { words: "${labels[at]} ${counts[at]}", name: "Show" }, .Left, 190.0, [grayscale.Item { words: labels[i].clone(), note: "${counts[i]}", chosen: i == at, ask: .Devices(.Show(FILTERS[i])) } for i in 0..FILTERS.len()]) }
             v.space()
-            if !s.tags.is_empty() || !(s.whose is .Anyone) {
-                let name = grayscale.shortened(mut v, s.whose.title(), grayscale.Type.Fact.font(), 118.0)
-                t.value(mut v, "whose", grayscale.Value { words: name, name: "Tag", ink: if s.whose is .Anyone { .Secondary } else { .Accent } }, .Right, 208.0, tag_items(s))
+            let orders = [grayscale.Item { words: order.title(), chosen: s.order == order, ask: .Devices(.Sort(order)) } for order in ORDERS]
+            let items = filters(s, w)
+            let active = !(s.whose is .Anyone)
+            let title = if active { s.whose.title(w) } else if compact && (short || width >= 600.0) { "View and filters" } else { "Filters" }
+            let name = grayscale.shortened(mut v, title, grayscale.Type.Fact.font(), if compact && !short { width - 450.0 } else { 124.0 })
+            if compact {
+                let all = [s.view_item("Directory", .Directory), s.view_item("Traffic rates", .Rates), s.view_item("Traffic totals", .Totals)].to_vec()
+                all.append_move(orders)
+                all.append_move(items)
+                t.value(mut v, "whose", grayscale.Value { words: name, name: "View, order and filters", ink: if active { .Accent } else { .Secondary } }, .Right, 256.0, all)
+            } else {
+                t.value(mut v, "whose", grayscale.Value { words: name, name: "Filter", ink: if active { .Accent } else { .Secondary } }, .Right, 256.0, items)
+                t.value(mut v, "order", grayscale.Value { words: s.order.title(), name: "Order" }, .Right, 176.0, orders)
             }
-            t.value(mut v, "order", grayscale.Value { words: s.order.title(), name: "Order" }, .Right, 176.0, [grayscale.Item { words: order.title(), chosen: s.order == order, ask: .Devices(.Sort(order)) } for order in ORDERS])
         }
+        labels(cells, s.view, t, mut v)
     }
 }
 
-priv fn tag_items(s: State) -> Vec<grayscale.Item> {
-    let items = [grayscale.Item { words: whose.title(), chosen: s.whose == whose, ask: .Devices(.Narrow(whose.clone())) } for whose in [Whose.Anyone, .Mine, .Tagged]]
+priv fn State.view_item(s: State, words: str, view: View) -> grayscale.Item {
+    grayscale.Item { words: words.clone(), chosen: s.view == view, ask: .Devices(.View(view)) }
+}
+
+priv fn filters(s: State, w: grayscale.World) -> Vec<grayscale.Item> {
+    let items = [grayscale.Item { words: whose.title(w), chosen: s.whose == whose, ask: .Devices(.Narrow(whose.clone())) } for whose in [Whose.Anyone, .Mine, .Tagged, .Ssh, .Subnets, .Exit]]
+    for (id, name) in s.owners {
+        items.push(grayscale.Item { words: name.clone(), note: "Owner", chosen: s.whose == Whose.Owner(id), ask: .Devices(.Narrow(.Owner(id))) })
+    }
     for (tag, count) in s.tags {
         items.push(grayscale.Item { words: bare(tag), note: "$count", chosen: s.whose == Whose.Tag(tag.clone()), ask: .Devices(.Narrow(.Tag(tag.clone()))) })
     }

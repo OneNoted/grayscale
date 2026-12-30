@@ -189,10 +189,13 @@ test "the wheel scrolls a long list and stops at its end" {
 test "clicking a row opens its details, and clicking it again closes them" {
     let s = crowd()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 169.0)
+    let id = grayscale.devices.row_id("n4").child("name")
+    let (x, y) = middle(w, id)
+    click(mut w, mut s, x, y)
     assert s.devices.chosen == .Some("n4")
     wait(mut w, mut s)
-    click(mut w, mut s, 400.0, 169.0)
+    let (left, top) = middle(w, id)
+    click(mut w, mut s, left, top)
     assert s.devices.chosen is .None
 }
 
@@ -255,7 +258,9 @@ test "closing details gives the list its space back on the same frame" {
 test "the wheel scrolls the list with the pointer on a row, and leaves it alone over the details" {
     let s = crowd()
     let w = opened(mut s)
-    click(mut w, mut s, 600.0, 169.0)
+    let id = grayscale.devices.row_id("n4").child("name")
+    let (x, y) = middle(w, id)
+    click(mut w, mut s, x, y)
     wait(mut w, mut s)
     feed(mut w, mut s, .Move { x: 420.0, y: 300.0 })
     feed(mut w, mut s, .Wheel { x: 420.0, y: 300.0, dy: 96.0 })
@@ -1164,7 +1169,7 @@ test "returning focus to a task in the details restores its shortcuts" {
     let w = opened(mut s)
     wait(mut w, mut s)
     focused(mut w, mut s, grayscale.devices.row_id("n4"))
-    let copy = nas_panel().child("deeds").child("copy")
+    let copy = nas_panel().child("addresses").child("100.64.0.2")
     focused(mut w, mut s, copy)
     assert w.focused() == copy
     press(mut w, mut s, .Char { ch: 'c' }, ui.Mods { cmd: true })
@@ -1186,10 +1191,10 @@ test "a menu that lost its device leaves the next device's shortcuts alone" {
     let status = network(.Running)
     status.peers[0].online = false
     synced(mut s, move status)
+    assert s.theme.open.is_none() && s.moor(w.rect_of(menu)) is .None
     w.invalidate()
     wait(mut w, mut s)
     assert w.rect_of(menu) is .None
-    if s.moor(w.rect_of(menu)) is .Some(msg) { told(mut s, msg) }
     let row = w.rect_of(grayscale.devices.row_id("n4")) ?? ui.Rect.zero()
     click(mut w, mut s, row.x + 60.0, row.y + 16.0)
     assert s.devices.chosen == .Some("n4")
@@ -1377,8 +1382,7 @@ test "copying twice keeps the address in place and the check lasts from the seco
     told(mut s, .Ask(.Reveal("n2")))
     let w = opened(mut s)
     wait(mut w, mut s)
-    let facts = grayscale.page_id().child("devices").child("page").child("detail").child("surface").child("about-n2").child("inner").child("facts")
-    let value = facts.child("Address").child("value")
+    let value = nas_panel().child("addresses").child("100.64.0.2").child("text")
     let initial = w.rect_of(value) ?? ui.Rect.zero()
     assert initial.w > 0.0
     for _ in 0..2 {
@@ -1388,6 +1392,69 @@ test "copying twice keeps the address in place and the check lasts from the seco
     }
     feed(mut w, mut s, .Tick { now_ns: w.now_ns + 750_000_000 })
     assert s.world.copied.is_empty() && w.rect_of(value) == .Some(initial)
+}
+
+test "a vanished device menu never takes focus back from another row" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    let row = grayscale.devices.row_id("n2")
+    let menu = row.child("main").child("side")
+    told(mut s, .Ask(.Unfold { menu, first: 0, back: row }))
+    let status = network(.Running)
+    status.peers.retain { peer => peer.id != "n2" }
+    synced(mut s, move status)
+    assert s.theme.open.is_none() && s.moor(w.rect_of(menu)) is .None
+    w.invalidate()
+    let other = grayscale.devices.row_id("n4")
+    focused(mut w, mut s, other)
+    wait(mut w, mut s)
+    assert w.focused() == other
+}
+
+test "a narrow directory shows the address and clicking it copies without opening details" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let row = grayscale.devices.row_id("n2")
+    let address = row.child("address")
+    assert w.rect_of(address) is .Some(_)
+    let (x, y) = middle(w, address)
+    click(mut w, mut s, x, y)
+    assert s.clipboard == .Some("100.64.0.2") && s.devices.chosen is .None
+}
+
+test "the keyboard shows the full device beside the row and keeps both rates in a short window" {
+    let s = connected()
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Go(.Devices)))
+    told(mut s, .Devices(.View(.Totals)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    press(mut w, mut s, .Down, ui.Mods {})
+    wait(mut w, mut s)
+    let id = grayscale.devices.row_id("n2")
+    let .Some(row) = w.rect_of(id) else { assert false; return }
+    let side = id.child("main").child("side")
+    let .Some(facts) = w.rect_of(side.child("peek").child("facts")) else { assert false; return }
+    assert facts.y >= row.bottom() || facts.bottom() <= row.y
+    assert facts.x >= 0.0 && facts.right() <= s.world.window.w && facts.bottom() <= s.world.window.h
+    let .Some(down) = w.rect_of(id.child("down")) else { assert false; return }
+    let .Some(up) = w.rect_of(id.child("up")) else { assert false; return }
+    assert down.right() <= up.x && up.right() <= row.right()
+    let more = side.child("buttons").child("more").child("button")
+    let .Some(place) = w.rect_of(more) else { assert false; return }
+    assert up.right() <= place.x && place.right() <= row.right()
+    press(mut w, mut s, .Tab, ui.Mods {})
+    assert w.focused() == more
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.theme.open == side
+    press(mut w, mut s, .Escape, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open.is_none()
+    assert w.focused() == id
 }
 
 test "the filter menu is gone for good when the list gets room for tabs" {
@@ -1438,4 +1505,39 @@ test "Ctrl F in the navigation gives the keyboard back when a file is open and t
     press(mut w, mut s, .Char { ch: 'f' }, ctrl)
     wait(mut w, mut s)
     assert s.overlay is .None && !w.focused().is_none()
+}
+
+test "moving between transfers keeps the list steady until the pointer leaves" {
+    let s = connected()
+    told(mut s, .Ask(.Go(.Devices)))
+    told(mut s, .Devices(.View(.Totals)))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let (x, y) = middle(w, grayscale.devices.row_id("n2"))
+    feed(mut w, mut s, .Move { x, y })
+    let (left, top) = middle(w, grayscale.devices.row_id("n4"))
+    feed(mut w, mut s, .Move { x: left, y: top })
+    let status = network(.Running)
+    status.peers[2].sent = 600
+    synced(mut s, status.clone())
+    assert names(s)[0] == "nas"
+    feed(mut w, mut s, .Move { x: 8.0, y: 8.0 })
+    synced(mut s, move status)
+    assert names(s)[0] == "amsterdam-exit"
+}
+
+test "the address and actions are in reach before the graphs in short details" {
+    let status = network(.Running)
+    status.peers[0].runs_ssh = true
+    let s = grayscale.State { screen: .Devices }
+    synced(mut s, move status)
+    told(mut s, .Resized(ui.WindowInfo { w: 360.0, h: 480.0, ..ui.WindowInfo {} }))
+    told(mut s, .Ask(.Reveal("n2")))
+    let w = opened(mut s)
+    wait(mut w, mut s)
+    let inner = grayscale.page_id().child("devices").child("page").child("alone").child("about-n2").child("inner")
+    let .Some(ip) = w.rect_of(inner.child("addresses").child("100.64.0.2")) else { assert false; return }
+    let .Some(ping) = w.rect_of(inner.child("deeds").child("ping")) else { assert false; return }
+    let .Some(reach) = w.rect_of(inner.child("reach")) else { assert false; return }
+    assert ip.bottom() <= ping.y && ping.bottom() <= s.world.window.h && ping.bottom() <= reach.y
 }

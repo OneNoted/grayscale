@@ -25,7 +25,7 @@ pub enum Msg {
     Search { query: str }
     Step { by: i64 }
     Scroll { dy: f32 }
-    Pick { entry: u64 }
+    Pick { ask: grayscale.Ask }
     PickCurrent
 }
 
@@ -33,8 +33,21 @@ pub fn State.open(window: grayscale.State) -> State {
     let entries = entries(window)
     let lines = [if e.ask is .Reveal(_) { "${e.also}\n" } else { grayscale.exits.plain("${e.title}\n${e.hint}\n${e.also}\n") } for e in entries]
     let s = State { entries: move entries, lines: move lines }
+    if window.overlay is .Palette(old) { s.query = old.query.clone() }
     s.rank()
+    if window.overlay is .Palette(old) && old.current() is .Some(marked) {
+        if s.hits.find_index({ i => same_action(s.entries[i].ask, marked) }) is .Some(at) {
+            s.roll = old.roll.clone()
+            s.roll.fit(s.hits.len(), s.height())
+            if at != old.roll.at { s.roll.to(at) }
+        }
+    }
     move s
+}
+
+priv fn same_action(a: grayscale.Ask, b: grayscale.Ask) -> bool {
+    if a is .Change(edit) && b is .Change(other) { return grayscale.subject(edit) == grayscale.subject(other) }
+    (a is .Connect(_) && b is .Connect(_)) || a == b
 }
 
 pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
@@ -45,7 +58,7 @@ pub fn update(mut s: State, move msg: Msg) -> Option<grayscale.Ask> {
             s.roll.to(((s.roll.at.to_i64() + by + count) % count).to_u64())
         }
         .Scroll(dy) => s.roll.scroll(dy)
-        .Pick(entry) => return .Some(s.entries[entry].ask.clone())
+        .Pick(ask) => if s.entries.any({ entry => entry.ask == ask }) { return .Some(move ask) }
         .PickCurrent => return s.current()
     }
     .None
@@ -210,7 +223,7 @@ priv fn draw_hit(s: State, hit: u64, t: grayscale.Theme, mut v: ui.View<grayscal
     let entry = s.entries[s.hits[hit]]
     let here = hit == s.roll.at
     v.row("hit", ui.Box { h: .Fixed(HIT - 2.0), gap: 14.0, align: .Center, style: v.style(t.picked(here)) }) { mut v =>
-        v.on_click(.Palette(.Pick(s.hits[hit])))
+        v.on_click(.Palette(.Pick(entry.ask.clone())))
         v.describe(ui.SELECTABLE | (if here { ui.SELECTED } else { 0 }), "${entry.title}, ${entry.hint}")
         t.icon(mut v, "icon", entry.icon, 20.0, if here { t.c.text } else { t.c.muted })
         t.line(mut v, "title", entry.title, .Label, .Text)

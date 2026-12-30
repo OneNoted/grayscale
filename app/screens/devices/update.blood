@@ -1,6 +1,6 @@
 namespace grayscale.devices
 
-priv const TOOLS: f32 = 80.0
+priv const TOOLS: f32 = 112.0
 
 pub fn head_height(w: grayscale.World) -> f32 { w.page_pad() + TOOLS }
 
@@ -28,7 +28,16 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
         .Browse(filter) => { s.chosen = .None; s.query = ""; s.whose = .Anyone; s.filter = filter }
         .Show(filter) => s.filter = filter
         .Narrow(whose) => s.whose = move whose
-        .Sort(order) => s.order = order
+        .Sort(order) => {
+            s.order = order
+            if order is .Traffic && s.view is .Directory { s.view = .Rates }
+        }
+        .View(view) => {
+            s.view = view
+            if !(view is .Directory) { s.order = .Traffic }
+            else if s.order is .Traffic { s.order = .Activity }
+        }
+        .Point(over) => { s.pointed = over; return [] }
         .Unfold => { s.unfolded = !s.unfolded; s.arrange(w); return [.Focus(field())] }
         .Choose(device) => {
             if s.chosen is .Some(open) && open == device { s.chosen = .None; s.cursor = .None } else { s.choose(device, w) }
@@ -52,6 +61,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World) -> Vec<grayscale.
 }
 
 priv fn State.begin_again(mut s: State, w: grayscale.World) {
+    s.pointed = false
     s.cursor = .None
     s.arrange(w)
     let _ = s.list.scroll_to(0)
@@ -66,29 +76,34 @@ pub fn State.top_device(s: State, w: grayscale.World) -> Option<(str, i64)> {
     .None
 }
 
-pub fn State.refresh(mut s: State, w: grayscale.World, top: Option<(str, i64)>) {
-    s.arrange(w)
+pub fn State.refresh(mut s: State, w: grayscale.World, top: Option<(str, i64)>, held: Map<str, u64>) {
+    s.arrange(w, held)
     if top is .Some((id, within)) && s.row_of(id, w) is .Some(row) {
         let _ = s.list.scroll_to(s.list.rows.top(s.places[row]) + within)
     }
 }
 
-pub fn State.arrange(mut s: State, w: grayscale.World) {
+pub fn State.arrange(mut s: State, w: grayscale.World, held: Map<str, u64> = Map.new()) {
     let devices = w.devices()
     let words = grayscale.exits.words_of(s.query)
     let tags: Map<str, u64> = Map.new()
+    let owners: Map<u64, str> = Map.new()
     let counts = Vec.filled(FILTERS.len(), 0u64)
     let rows: Vec<u64> = []
     for i in 0..devices.len() {
+        let user = devices[i].user_id
+        if devices[i].tags.is_empty() && !owners.contains(user) { owners.insert(user, w.user_name(user)) }
         for tag in devices[i].tags { tags.insert(tag.clone(), (tags.lookup(tag) ?? 0) + 1) }
         if !s.whose.keeps(w, devices[i]) || !(words.is_empty() || matches(search_text(w, devices[i]), words)) { continue }
         for f in 0..FILTERS.len() { if FILTERS[f].keeps(devices[i]) { counts[f] += 1 } }
         if s.filter.keeps(devices[i]) { rows.push(i) }
     }
     s.counts = move counts
+    s.owners = owners.into_entries()
+    s.owners.sort_by { a, b => a.1.cmp(b.1) }
     s.tags = tags.into_entries()
     s.tags.sort_by { a, b => if a.1 != b.1 { b.1.cmp(a.1) } else { a.0.cmp(b.0) } }
-    sort(mut rows, s.order, words, w)
+    sort(mut rows, s.order, s.view, words, w, held)
     s.lay_out(move rows, w)
     let offset = s.list.offset()
     let count = s.lines.len()
@@ -109,6 +124,12 @@ priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {
     let devices = w.devices()
     s.lines = []
     s.places = []
+    if !s.grouped() {
+        s.places = [i for i in 0..rows.len()]
+        s.lines = [Line.Device(i) for i in rows]
+        s.rows = move rows
+        return
+    }
     let start: u64 = 0
     while start < rows.len() {
         let same = group(devices[rows[start]])
@@ -122,8 +143,23 @@ priv fn State.lay_out(mut s: State, move rows: Vec<u64>, w: grayscale.World) {
     s.rows = move rows
 }
 
-pub fn row_id(device: str) -> ui.Id {
-    grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list").child(device)
+fn row_list() -> ui.Id { grayscale.page_id().child("devices").child("page").child("list").child("rows").child("list") }
+
+pub fn row_id(device: str) -> ui.Id { row_list().child(device) }
+
+pub fn State.has_menu(s: State, menu: ui.Id, w: grayscale.World) -> bool {
+    if w.journey().has_page() { return false }
+    if s.chosen is .Some(id) {
+        let page = grayscale.page_id().child("devices").child("page")
+        let detail = if stands_beside(w) { page.child("detail").child("surface") } else { page.child("alone") }
+        if menu == detail.child("about-$id").child("inner").child("who").child("signs").child("more") { return true }
+        if !stands_beside(w) { return false }
+    }
+    let at = s.list.shown()
+    for i in at.first..at.end {
+        if s.lines[i] is .Device(index) && menu == row_id(w.devices()[index].id).child("main").child("side") { return true }
+    }
+    false
 }
 
 pub fn State.lose_focus(mut s: State) { if s.query.is_empty() { s.cursor = .None } }
@@ -199,6 +235,10 @@ pub fn Whose.keeps(o: Whose, w: grayscale.World, peer: tailscale.Peer) -> bool {
         .Mine => w.is_mine(peer)
         .Tagged => !peer.tags.is_empty()
         .Tag(tag) => peer.tags.contains(tag)
+        .Owner(id) => peer.tags.is_empty() && peer.user_id == id
+        .Ssh => peer.runs_ssh
+        .Subnets => !peer.subnets.is_empty()
+        .Exit => peer.offers_exit
     }
 }
 
@@ -221,20 +261,34 @@ priv fn distance(name: str, words: Vec<str>) -> u64 {
     if words.is_empty() || name.starts_with(words[0]) { 0 } else if name.contains(words[0]) { 1 } else { 2 }
 }
 
-priv fn sort(mut rows: Vec<u64>, order: Order, words: Vec<str>, w: grayscale.World) {
+priv fn sort(mut rows: Vec<u64>, order: Order, view: View, words: Vec<str>, w: grayscale.World, held: Map<str, u64>) {
     let devices = w.devices()
     let names = [std.text.lower(peer.name) for peer in devices]
     let far = [distance(name, words) for name in names]
-    let ranks = [group(peer).rank() for peer in devices]
+    let ranks = [if order is .Activity | .Recent { group(peer).rank() } else { held.lookup(peer.id) ?? held.len() } for peer in devices]
+    let owners = if order is .Owner { [std.text.lower(owner(peer, w)) for peer in devices] } else { [] }
+    let amounts: Vec<f64> = []
+    if order is .Traffic {
+        for peer in devices {
+            if view is .Totals { amounts.push(peer.received.to_f64() + peer.sent.to_f64()) }
+            else {
+                let now = w.traffic.now(peer.id) ?? grayscale.Sample {}
+                amounts.push((now.down + now.up).to_f64())
+            }
+        }
+    }
     rows.sort_by { (a: u64, b: u64) -> Ordering =>
         if ranks[a] != ranks[b] { return ranks[a].cmp(ranks[b]) }
-        if far[a] != far[b] { return far[a].cmp(far[b]) }
+        if order is .Activity && far[a] != far[b] { return far[a].cmp(far[b]) }
         let first = match order {
-            .Name => Ordering.Equal
+            .Activity | .Name => Ordering.Equal
             .Recent => devices[b].last_seen.cmp(devices[a].last_seen)
-            .Traffic => (devices[b].received + devices[b].sent).cmp(devices[a].received + devices[a].sent)
-            .Owner => w.owner_name(devices[a]).cmp(w.owner_name(devices[b]))
+            .Traffic => {
+                if amounts[a] == amounts[b] { Ordering.Equal } else if amounts[a] > amounts[b] { Ordering.Less } else { Ordering.Greater }
+            }
+            .Owner => owners[a].cmp(owners[b])
         }
-        if first is .Equal { names[a].cmp(names[b]) } else { first }
+        if !(first is .Equal) { return first }
+        if names[a] == names[b] { devices[a].id.cmp(devices[b].id) } else { names[a].cmp(names[b]) }
     }
 }

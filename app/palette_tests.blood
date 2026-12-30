@@ -93,7 +93,7 @@ test "the wheel moves the palette’s list and leaves the choice where it was" {
 test "a press picks the line that was drawn, whatever was typed since" {
     let s = searched("")
     let .Palette(state) = s.overlay else { assert false; return }
-    let drawn = state.hits[1]
+    let drawn = state.entries[state.hits[1]].ask.clone()
     told(mut s, .Palette(.Search("jonas")))
     told(mut s, .Palette(.Pick(drawn)))
     assert s.screen is .Exits
@@ -188,6 +188,40 @@ test "a whole device name comes before the same word in a longer name" {
     synced(mut s, move status)
     picked(mut s, "nas")
     assert s.devices.chosen == .Some("another")
+}
+
+test "the marked switch in an open search follows a change from another window" {
+    let s = connected()
+    prefer(mut s, tailscale.Prefs {})
+    told(mut s, .Ask(.OpenPalette))
+    told(mut s, .Palette(.Search("lan")))
+    prefer(mut s, tailscale.Prefs { allow_lan: true })
+    let .Palette(p) = s.overlay else { assert false; return }
+    assert p.query == "lan" && p.entries[p.hits[p.roll.at]].hint == "On"
+    told(mut s, .Palette(.PickCurrent))
+    assert asked(s).contains(.Change { edit: .AllowLan(false), undo: .Some(.AllowLan(true)) })
+}
+
+test "a connection change keeps the marked result when commands above it disappear" {
+    let s = searched("")
+    let .Palette(p) = s.overlay else { assert false; return }
+    let at = p.hits.find_index({ i => p.entries[i].ask == .Go(.Devices) }) ?? 0
+    told(mut s, .Palette(.Step(at.to_i64())))
+    synced(mut s, network(.Stopped))
+    assert titles(s).contains("Connect") && !titles(s).contains("Disconnect")
+    told(mut s, .Palette(.PickCurrent))
+    assert s.screen is .Devices
+}
+
+test "a click on a device that has left the palette never opens its replacement" {
+    let s = searched("nas")
+    let .Palette(p) = s.overlay else { assert false; return }
+    let pressed = p.entries[p.hits[0]].ask.clone()
+    let status = network(.Running)
+    status.peers[0].id = "replacement"
+    synced(mut s, move status)
+    told(mut s, .Palette(.Pick(pressed)))
+    assert s.overlay is .Palette(_) && s.devices.chosen is .None
 }
 
 test "a word that only describes a switch never puts the switch before what was meant" {

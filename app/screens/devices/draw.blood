@@ -17,10 +17,10 @@ pub fn draw(s: State, w: grayscale.World, folders: grayscale.folders.State, t: g
     let width = if chosen is .Some(_) { room.width - PANEL - BETWEEN } else { room.width }
     let bar = w.eased(mut v, "sidebar", w.window.w - w.page_width())
     let left = (w.window.w - bar - room.width) * 0.5
-    let cells = widths(width)
+    let cells = columns(width, s.view)
     v.row("page", ui.Box { h: .Fill, pad: ui.Insets { left: left - grayscale.EDGE } }) { mut v =>
         v.col("list", ui.Box { w: .Fixed(width + grayscale.EDGE + (if chosen is .Some(_) { BETWEEN } else { left })), h: .Fill }) { mut v =>
-            head(s, w, t, width, mut v)
+            head(s, w, t, width, cells, mut v)
             if s.lines.is_empty() { draw_none(s, t, width, mut v) } else { draw_lines(s, w, t.rolling(), cells, width, span, mut v) }
         }
         let .Some(peer) = chosen else { return }
@@ -31,26 +31,23 @@ pub fn draw(s: State, w: grayscale.World, folders: grayscale.folders.State, t: g
 }
 
 priv fn draw_none(s: State, t: grayscale.Theme, width: f32, mut v: ui.View<Msg>) {
-    let everything = s.filter is .All && s.whose is .Anyone
-    let (title, words) = if !s.query.is_empty() {
-        ("No results for “${s.query}”", if everything { "Try a name, a person, a tag, an address or what it runs." } else { "Only looking at ${std.text.lower(s.filter.title())} devices${if s.whose is .Anyone { "" } else { ", ${std.text.lower(s.whose.title())}" }}." })
+    let filtered = !(s.whose is .Anyone) || !s.query.is_empty() || !(s.filter is .All)
+    let (title, words) = if !s.query.is_empty() || !(s.whose is .Anyone) {
+        ("No matching devices", "Try another name, person, tag or address.")
     } else {
         match s.filter {
             .Offline => ("No offline devices", "All your signed-in devices are online.")
             .SignedOut => ("No signed-out devices", "Devices appear here when their key expires.")
             .Online => ("Nothing is online", "Devices show up here when they connect.")
-            .All => match s.whose {
-                .Tagged | .Tag(_) => ("No tagged devices", "Admins tag servers and other shared devices in the admin console.")
-                .Mine | .Anyone => ("No devices yet", "Install Tailscale on another device and sign in with the same account.")
-            }
+            .All => ("No devices yet", "Install Tailscale on another device and sign in with the same account.")
         }
     }
     v.col("empty", ui.Box { w: .Fixed(width + grayscale.EDGE * 2.0), h: .Fixed(240.0) }) { mut v =>
-        t.blank(mut v, "none", title, words) { mut v => if !everything { t.act(mut v, "all", "Look at all devices", .Label, .Browse(.All)) } }
+        t.blank(mut v, "none", title, words) { mut v => if filtered { t.act(mut v, "all", "Clear filters", .Label, .Browse(.All)) } }
     }
 }
 
-priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: [f32], width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
+priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: Columns, width: f32, span: grayscale.TimeSpan, mut v: ui.View<Msg>) {
     let height = list_height(w)
     let at = s.list.shown()
     let devices = w.devices()
@@ -60,7 +57,7 @@ priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: [f32
             for line in at.first..at.end {
                 match s.lines[line] {
                     .Heading { group, count } => draw_group(s, w, group, count, t, mut v)
-                    .Device(index) => draw_device(s, devices[index], w, t, cells, span, mut v)
+                    .Device(index) => draw_device(s, devices[index], w, t, cells, span, s.list.rows.top(line) - s.list.offset() > ui.engine.units(height * 0.45), mut v)
                 }
             }
         }
@@ -68,15 +65,22 @@ priv fn draw_lines(s: State, w: grayscale.World, t: grayscale.Theme, cells: [f32
             t.scrollbar(mut v, height, grayscale.TABLE_ROW * s.list.len().to_f32(), offset) { dy => .Scroll(dy) }
         }
     }
-    v.on_input { move e => match e.kind { .Wheel { dy, .. } => .Send(.Scroll(dy)), _ => .Pass } }
+    let tracking = s.order is .Traffic
+    let pointed = s.pointed
+    v.on_input { move e => match e.kind {
+        .Move if tracking && !pointed => .Send(.Point(true))
+        .Leave if pointed => .Send(.Point(false))
+        .Wheel { dy, .. } => .Send(.Scroll(dy))
+        _ => .Pass
+    } }
 }
 
 priv fn draw_group(s: State, w: grayscale.World, group: Group, count: u64, t: grayscale.Theme, mut v: ui.View<Msg>) {
     let folds = group is .SignedOut && (s.is_folding() || s.unfolded) && s.filter is .All
     v.row("group-${group.rank()}", ui.Box { h: .Fixed(grayscale.TABLE_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: grayscale.EDGE, right: grayscale.EDGE - grayscale.REACH, top: 6.0 } }) { mut v =>
-        t.word(mut v, "title", group.title(), .Part, .Muted)
+        t.word(mut v, "title", if group is .Online && s.lines[0] is .Heading { group: .Talking, .. } { "Other online" } else { group.title() }, .Part, .Muted)
         t.word(mut v, "count", "$count", .Fact, .Muted)
-        if group is .SignedOut { t.word(mut v, "since", latest(w), .Fact, .Muted) }
+        if group is .SignedOut && w.room_width() >= 416.0 { t.word(mut v, "since", latest(w), .Fact, .Muted) }
         v.space()
         if folds { t.act(mut v, "fold", if s.unfolded { "Hide" } else { "Show" }, .Part, .Unfold) }
     }
