@@ -9,7 +9,7 @@ priv fn entry_menu(share: Share, w: grayscale.World) -> Vec<grayscale.Item> {
     let entry = share.entry
     let address = url(entry, w)
     let items: Vec<grayscale.Item> = []
-    if opens(entry) { items.push(grayscale.Item { words: "Open in your browser", ask: .OpenPage(address.clone()) }) }
+    if share.opens() { items.push(grayscale.Item { words: "Open in your browser", ask: .OpenPage(address.clone()) }) }
     items.push(grayscale.Item { words: "Copy address", ask: .Copy(address) })
     if !(w.journey() is .Connected) { return move items }
     if entry.owner is .Device {
@@ -62,10 +62,10 @@ priv fn draw_buttons(share: Share, w: grayscale.World, t: grayscale.Theme, id: u
     let over = v.hover_within(id) || t.held == acts || t.held == menu || t.open == menu
     v.row("actions", ui.Box { w: .Fixed(grayscale.SIGN * 2.0), align: .Center, justify: .End }) { mut v =>
         if is_changing(w, entry) { t.spinner(mut v, "busy", 16.0, t.c.muted); return }
-        if opens(entry) { t.sign(mut v, "open", .External, "Open in browser", .Ask(.OpenPage(address.clone())), .AboveRight) }
+        if share.opens() { t.sign(mut v, "open", .External, "Open in browser", .Ask(.OpenPage(address.clone())), .AboveRight) }
         else { v.spacer("space", .Fixed(grayscale.SIGN), .Fixed(1.0)) }
-        if over { t.more(mut v, "more", "More for ${shown(address)}", MENU, entry_menu(share, w)) }
-        else { v.spacer("slot", .Fixed(grayscale.SIGN), .Fixed(1.0)) }
+        if over { t.more(mut v, "more", "More for ${shown(address)}", MENU, if t.open == menu { entry_menu(share, w) } else { [] }) }
+        else { v.spacer("more", .Fixed(grayscale.SIGN), .Fixed(grayscale.SIGN)) }
     }
 }
 
@@ -198,7 +198,7 @@ priv fn draw_small(one: Small, t: grayscale.Theme, width: f32, move press: Optio
                 if over || one.always { actions(mut v) }
                 if !menu.is_empty() {
                     if over { t.more(mut v, "more", "More for ${one.name}", MENU, menu) }
-                    else { v.spacer("slot", .Fixed(grayscale.SIGN), .Fixed(1.0)) }
+                    else { v.spacer("more", .Fixed(grayscale.SIGN), .Fixed(grayscale.SIGN)) }
                 }
             }
         }

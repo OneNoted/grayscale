@@ -111,7 +111,7 @@ pub fn shown(url: str) -> str {
     tailscale.bare(words)
 }
 
-pub fn opens(entry: tailscale.Served) -> bool { entry.listener is .Web { .. } }
+fn Share.opens(share: Share) -> bool { share.entry.listener is .Web { .. } && !(share.about.life is .Nothing) }
 
 pub fn folder_name(path: str) -> str {
     let name = grayscale.files.file_name(tailscale.bare(path))

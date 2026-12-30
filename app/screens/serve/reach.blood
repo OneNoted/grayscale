@@ -87,9 +87,6 @@ priv fn draw_tools(s: State, totals: [u64], steps: [Step], t: grayscale.Theme, w
             if step.reach == reach { t.heading(mut v, "scope", step.title, "") { mut v => t.act(mut v, "clear", "Clear", .Part, .Within(.Everything)) } }
         }
     }
-    if s.searching {
-        t.finder(mut v, "find", width + grayscale.EDGE * 2.0, "Find a name, port or path", s.query, [(.Escape, ui.Mods {}, Msg.EndSearch)], .EndSearch, .Seek) { move words => .Search(move words) }
-    }
 }
 
 pub struct Way { pub fact: str, pub page: str = "", pub address: str }

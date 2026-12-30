@@ -9,11 +9,20 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
             return [.Go(.Serve), .FocusSoon(field())]
         }
         .Cancel => { s.editing = false; s.draft = Draft {} }
-        .Show(tab) => s.show(tab)
+        .Show(tab) => {
+            s.show(tab)
+            if tab is .Local && together(w) {
+                let missing = s.groups(w).gone
+                if missing.is_empty() { return [] }
+                let rows = content().child("main").child("left").child("lists").child("gone").child("grid")
+                return [.FocusSoon(rows.index(0).child(missing[0].key()))]
+            }
+        }
         .Seek => { s.searching = true; return [.FocusSoon(search_field())] }
-        .Search(query) => { s.selected = []; s.query = move query }
+        .Search(query) => { s.selected = []; s.query = move query; s.find_tab(w) }
         .EndSearch => { s.selected = []; s.query = ""; s.searching = false }
         .Review => {
+            s.tab = .Shares
             s.selected = []
             s.reviewing = !s.reviewing
             if s.reviewing { return [.FocusSoon(s.review_action(w))] }
@@ -85,6 +94,7 @@ pub fn update(mut s: State, move msg: Msg, w: grayscale.World, proc: str) -> Vec
             if s.tab is .Tailnet { s.tab = .Shares }
             if within is .Step(.Networks) | .Step(.ThisComputer) { s.tab = .Local; s.reviewing = false }
             if within is .Step(.Internet) | .Step(.Tailnet) { s.tab = .Shares }
+            s.find_tab(w)
         }
         .ShowEmpty => {
             s.show(.Shares)

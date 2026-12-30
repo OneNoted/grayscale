@@ -273,3 +273,112 @@ test "closing Stop keeps focus in Services when the checked address can no longe
         assert w.focused() == back
     }
 }
+
+test "the first right click can open a share menu without a previous hover" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([]))
+    let w = opened(mut s)
+    let row = share_row(entry)
+    let menu = row.child("main").child("actions").child("more")
+    assert w.rect_of(menu.child("button")).is_none()
+    told(mut s, .Ask(.Unfold { menu, first: 0, back: row }))
+    if s.moor(w.rect_of(menu)) is .Some(moor) { told(mut s, moor) }
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(grayscale.menu_item_id(menu, 0)).is_some()
+}
+
+test "an inactive address offers Copy first and no browser button" {
+    let entry = shared(8443, "/app", false)
+    let s = looked_at([entry.clone()], [])
+    told(mut s, .Serve(.ShowEmpty))
+    let w = opened(mut s)
+    let row = content("serve").child("main").child("left").child("lists").child("empty").child("empty ${entry.url()}")
+    let actions = row.child("main").child("actions")
+    focused(mut w, mut s, row)
+    assert w.rect_of(actions.child("open")).is_none()
+    press(mut w, mut s, .Tab, ui.Mods {})
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    assert s.theme.open == actions.child("more")
+    press(mut w, mut s, .Enter, ui.Mods {})
+    assert s.world.copied == entry.url()
+}
+
+test "a tall Services window searches shares, ports and tailnet services together" {
+    let entry = shared(8443, "/app", false)
+    let s = showing([entry.clone()], report_of([listening(22, "sshd", .Networks), listening(443, "books", .Tailnet), listening(5432, "postgres", .ThisComputer)]))
+    s.serve.services = [tailscale.Service { id: "svc:recipes", name: "recipes", host: "recipes.example.com" }]
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1000.0 }
+    let page = content("serve")
+    let lists = page.child("main").child("left").child("lists")
+    let others = page.child("main").child("side").child("others")
+    let w = opened(mut s)
+    assert w.rect_of(page.child("tools").child("tabs")).is_none()
+    assert w.rect_of(share_row(entry)).is_some()
+    assert w.rect_of(lists.child("also")).is_some() && w.rect_of(lists.child("near")).is_some()
+    assert w.rect_of(lists.child("here")).is_none() && w.rect_of(others).is_some()
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("recipes")))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("near")).is_none() && w.rect_of(share_row(entry)).is_none()
+    assert w.rect_of(lists.child("others")).is_some()
+    feed(mut w, mut s, .Resize { width: 1400.0, height: 960.0 })
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 960.0, ..ui.WindowInfo {} }))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("others")).is_some() && s.serve.query == "recipes"
+    feed(mut w, mut s, .Resize { width: 1400.0, height: 1000.0 })
+    told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: 1000.0, ..ui.WindowInfo {} }))
+    told(mut s, .Serve(.Within(.Step(.Networks))))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("others")).is_none() && w.rect_of(others).is_none()
+    told(mut s, .Serve(.Search("postgres")))
+    told(mut s, .Serve(.Within(.Everything)))
+    w.invalidate()
+    wait(mut w, mut s)
+    assert w.rect_of(lists.child("here")).is_some()
+}
+
+test "the same checked row keeps focus when the Services tabs come and go" {
+    let entry = shared(8443, "/app", false)
+    let s = looked_at([entry.clone(), shared(10000, "/", false)], [])
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 960.0 }
+    told(mut s, .Serve(.ShowEmpty))
+    told(mut s, .Serve(.Within(.Step(.Tailnet))))
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("app")))
+    let w = opened(mut s)
+    let page = content("serve")
+    let row = page.child("main").child("left").child("lists").child("empty").child("empty ${entry.url()}")
+    focused(mut w, mut s, row)
+    press(mut w, mut s, .Space, ui.Mods {})
+    for height in [1000.0f32, 999.0, 1390.0, 720.0] {
+        feed(mut w, mut s, .Resize { width: 1400.0, height })
+        told(mut s, .Resized(ui.WindowInfo { w: 1400.0, h: height, ..ui.WindowInfo {} }))
+        w.invalidate()
+        wait(mut w, mut s)
+        assert w.rect_of(page.child("tools").child("tabs")).is_some() == (height < 1000.0)
+        assert w.focused() == row && w.rect_of(row).is_some()
+        assert s.serve.selected == [entry.clone()]
+        assert s.serve.within is .Step(.Tailnet) && s.serve.query == "app"
+    }
+}
+
+test "Show folders clears the search and focuses the missing folder on the combined page" {
+    let folder = exposure.Thing { what: .Offered { entry: exposure.Entry { offer: .Share { name: "recipes", path: "/home/maya/recipes" } }, behind: .None }, reach: .Tailnet, about: exposure.About { life: .Nothing } }
+    let s = showing([shared(443, "/", false)], report_of([folder.clone()]))
+    s.world.window = grayscale.Viewport { w: 1400.0, h: 1000.0 }
+    told(mut s, .Serve(.Seek))
+    told(mut s, .Serve(.Search("grafana")))
+    let w = opened(mut s)
+    let page = content("serve")
+    focused(mut w, mut s, page.child("missing").child("show"))
+    press(mut w, mut s, .Enter, ui.Mods {})
+    wait(mut w, mut s)
+    let row = page.child("main").child("left").child("lists").child("gone").child("grid").index(0).child(folder.key())
+    assert w.focused() == row && w.rect_of(row).is_some()
+    assert !s.serve.searching && w.rect_of(page.child("missing")).is_none()
+}

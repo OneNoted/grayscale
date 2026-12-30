@@ -1,11 +1,14 @@
 namespace grayscale.serve
 
-fn content() -> ui.Id { grayscale.page_id().child("serve").child("scroll").child("page").child("content") }
+fn content() -> ui.Id { grayscale.content_id("serve") }
 
 fn search_field() -> ui.Id { content().child("find").child("search").child("field") }
 
 fn State.review_action(s: State, w: grayscale.World) -> ui.Id {
-    if s.shares is .Failed(_) { return content().child("tools").child("tabs").index(0) }
+    if s.shares is .Failed(_) {
+        if together(w) { return content().child("main").child("side").child("reach").child(std.text.show(exposure.Reach.Tailnet)) }
+        return content().child("tools").child("tabs").index(0)
+    }
     let group = content().child("main").child("left").child("lists").child("empty")
     if s.eligible(w).is_empty() { return group.child("title").child("done") }
     group.child("head").child(if s.selected.is_empty() { "all" } else { "stop" })
@@ -50,6 +53,23 @@ fn Groups.filter(mut g: Groups, s: State, w: grayscale.World) {
     g.gone.retain { thing => (all || s.within is .Step(.Tailnet)) && matches_port(thing, query) }
     g.near.retain { thing => (all || s.within is .Step(.Networks)) && matches_port(thing, query) }
     g.here.retain { thing => (all || s.within is .Step(.ThisComputer)) && matches_port(thing, query) }
+}
+
+fn State.find_tab(mut s: State, w: grayscale.World) {
+    if s.reviewing || s.query.is_empty() || !(s.within is .Everything) || !together(w) { return }
+    let g = s.groups(w)
+    g.filter(s, w)
+    if s.tab is .Local && g.local() > 0 { return }
+    if s.tab is .Tailnet && !s.others().is_empty() { return }
+    if g.open() > 0 { s.tab = .Shares }
+    else if g.local() > 0 || !g.facing.is_empty() { s.tab = .Local }
+    else if !s.others().is_empty() { s.tab = .Tailnet }
+}
+
+fn State.others(s: State) -> Vec<tailscale.Service> {
+    if !(s.within is .Everything | .Step(.Tailnet)) { return [] }
+    let query = std.text.lower(s.query.trim())
+    [service.clone() for service in s.services if query.is_empty() || std.text.lower("${service.name} ${service.host} ${doors(service)}").contains(query)]
 }
 
 priv fn matches_port(thing: exposure.Thing, query: str) -> bool {
